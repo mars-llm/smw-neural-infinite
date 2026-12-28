@@ -1,0 +1,809 @@
+# Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com>
+# SPDX-License-Identifier: MIT
+"""65C816 In-WRAM Neural Level Generator & Map16 Writer for Unmodified Super Mario World.
+
+Assembles a self-contained ~1.5 KiB 65C816 neural engine (executable from either
+persistent WRAM $7F9000 on an unmodified ROM, or unused LoROM space in Mode 2)
+that uses the SNES Ricoh 5A22 hardware multiplier ($4202/$4203 -> $4216/$4217)
+to forge 14 full SMW screens (Screens 1..14 = 224 cols x 11 rows = 2,464 Map16
+tiles) directly into SMW's native Map16 buffers ($7EC800/$7FC800).
+
+Zero bytes of SMW's low WRAM ($7E0000-$7E1FFF) are modified.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+import numpy as np
+
+try:
+    from . import smw_spec as spec
+    from .train_smw_neural import smw_nn_forward_exact
+except ImportError:
+    import smw_spec as spec
+    from train_smw_neural import smw_nn_forward_exact
+
+# State & scratch addresses in Bank $7F ($7F:A800-$7F:A8FF, verified 0-write pocket, DBR=$7F)
+ST_LFSR_LO = 0xA800
+ST_LFSR_HI = 0xA801
+ST_STAGE_CNT = 0xA802
+ST_MAGIC_0 = 0xA803
+ST_MAGIC_1 = 0xA804
+ST_LAST_SEED_LO = 0xA805
+ST_LAST_SEED_HI = 0xA806
+ST_X_VEC = 0xA810       # 16 B ($A810-$A81F)
+ST_H_VEC = 0xA820       # 16 B ($A820-$A82F)
+ST_ACC_LO = 0xA830      # 2 B signed 16-bit accumulator
+ST_ACC_HI = 0xA831
+ST_BEST_LO = 0xA832     # 2 B signed 16-bit best score
+ST_BEST_HI = 0xA833
+ST_PREV_CLS = 0xA834
+ST_BEST_CLS = 0xA835
+ST_CHUNK_IDX = 0xA836
+ST_OUT_J = 0xA837
+ST_MAP_OFF_LO = 0xA838  # 2 B current screen/chunk base offset in $7EC800/$7FC800
+ST_MAP_OFF_HI = 0xA839
+ST_W_IDX_LO = 0xA83A    # 2 B weight table offset
+ST_W_IDX_HI = 0xA83B
+ST_CUR_CLS = 0xA83C
+ST_ROW_CNT = 0xA83D
+ST_TBL_IDX_LO = 0xA83E  # 2 B archetype table index
+ST_TBL_IDX_HI = 0xA83F
+ST_IN_I = 0xA840
+ST_SCR_IDX = 0xA841
+ST_SUB_CHUNK = 0xA842
+ST_LAST_F = 0xA843      # Debounce: last $7E:0013 frame when forge ran (1 forge per GM $12 load)
+
+
+def build_archetype_templates() -> tuple[bytes, bytes]:
+    """Build 8 SMW 4-col x 11-row (rows 16..26) Map16 templates -> (lo_352B, hi_352B).
+
+    Row index r in 0..10 maps to SMW level row (16 + r):
+      r=0..7  -> rows 16..23 (open air / blocks / pipes / coins)
+      r=8     -> row 24 (grass top floor)
+      r=9..10 -> rows 25..26 (dirt fill)
+    """
+    lo_all = bytearray()
+    hi_all = bytearray()
+
+    for cls_id in range(spec.NUM_CLASSES):
+        grid = [[spec.TILE_SKY for _ in range(4)] for _ in range(11)]
+        # Default solid grass + dirt floor on rows 24..26 (r=8..10)
+        for c in range(4):
+            grid[8][c] = spec.TILE_GRASS_TOP
+            grid[9][c] = spec.TILE_DIRT_FILL
+            grid[10][c] = spec.TILE_DIRT_FILL
+
+        if cls_id == 0:
+            # flat_run: clean grass runway + 1 coin at row 22
+            grid[6][2] = spec.TILE_COIN
+        elif cls_id == 1:
+            # coin_arc: parabolic 4-coin jump arc (rows 20..21)
+            grid[5][0] = spec.TILE_COIN
+            grid[4][1] = spec.TILE_COIN
+            grid[4][2] = spec.TILE_COIN
+            grid[5][3] = spec.TILE_COIN
+        elif cls_id == 2:
+            # q_coin_row: Turn / ?(Coin) / Turn at row 20 (r=4) + coin above
+            grid[4][0] = spec.TILE_TURN_BLOCK
+            grid[4][1] = spec.TILE_Q_COIN
+            grid[4][2] = spec.TILE_TURN_BLOCK
+            grid[2][1] = spec.TILE_COIN
+        elif cls_id == 3:
+            # q_powerup: Turn / ?(PowerUp) / Turn at row 20 (r=4)
+            grid[4][1] = spec.TILE_TURN_BLOCK
+            grid[4][2] = spec.TILE_Q_POWERUP
+            grid[4][3] = spec.TILE_TURN_BLOCK
+        elif cls_id == 4:
+            # pipe_low: 2-tile-wide Green Pipe (height 2: rows 22..23 -> r=6..7) at cols 1..2
+            grid[6][1] = spec.TILE_PIPE_TL
+            grid[6][2] = spec.TILE_PIPE_TR
+            grid[7][1] = spec.TILE_PIPE_BL
+            grid[7][2] = spec.TILE_PIPE_BR
+        elif cls_id == 5:
+            # pipe_tall: 2-tile-wide Green Pipe (height 3: rows 21..23 -> r=5..7) at cols 1..2
+            grid[5][1] = spec.TILE_PIPE_TL
+            grid[5][2] = spec.TILE_PIPE_TR
+            grid[6][1] = spec.TILE_PIPE_BL
+            grid[6][2] = spec.TILE_PIPE_BR
+            grid[7][1] = spec.TILE_PIPE_BL
+            grid[7][2] = spec.TILE_PIPE_BR
+        elif cls_id == 6:
+            # elevated_ledge: raised grass platform at row 21 (r=5) + dirt fill + 2 coins above
+            for c in range(4):
+                grid[5][c] = spec.TILE_GRASS_TOP
+                grid[6][c] = spec.TILE_DIRT_FILL
+                grid[7][c] = spec.TILE_DIRT_FILL
+                grid[8][c] = spec.TILE_DIRT_FILL
+            grid[3][1] = spec.TILE_COIN
+            grid[3][2] = spec.TILE_COIN
+        elif cls_id == 7:
+            # pit_gap: 2-tile bottomless pit on cols 1..2 (takeoff col 0 & landing col 3 solid!)
+            for r in (8, 9, 10):
+                grid[r][1] = spec.TILE_SKY
+                grid[r][2] = spec.TILE_SKY
+            grid[5][1] = spec.TILE_COIN
+            grid[5][2] = spec.TILE_COIN
+
+        for r in range(11):
+            for c in range(4):
+                t = grid[r][c]
+                lo_all.append(t & 0xFF)
+                hi_all.append((t >> 8) & 0xFF)
+
+    assert len(lo_all) == spec.NUM_CLASSES * 44
+    return bytes(lo_all), bytes(hi_all)
+
+
+class Asm65816:
+    """Minimal 2-pass 65C816 assembler supporting native 8/16-bit + 24-bit long ops."""
+
+    def __init__(self, origin_24: int) -> None:
+        self.origin_24 = origin_24
+        self.bank = (origin_24 >> 16) & 0xFF
+        self.origin_16 = origin_24 & 0xFFFF
+        self.ops: list[tuple[str, object]] = []
+        self.labels: dict[str, int] = {}
+
+    def label(self, name: str) -> None:
+        self.ops.append(("LABEL", name))
+
+    def raw(self, data: bytes | list[int]) -> None:
+        self.ops.append(("RAW", bytes(data)))
+
+    def op(self, opcode: int) -> None:
+        self.ops.append(("RAW", bytes([opcode])))
+
+    def imm8(self, opcode: int, val: int) -> None:
+        self.ops.append(("RAW", bytes([opcode, val & 0xFF])))
+
+    def imm16(self, opcode: int, val: int) -> None:
+        self.ops.append(("RAW", bytes([opcode, val & 0xFF, (val >> 8) & 0xFF])))
+
+    def abs16(self, opcode: int, target: int | str) -> None:
+        self.ops.append(("ABS16", (opcode, target)))
+
+    def long24(self, opcode: int, target: int | str) -> None:
+        self.ops.append(("LONG24", (opcode, target)))
+
+    def rel8(self, opcode: int, target: str) -> None:
+        self.ops.append(("REL8", (opcode, target)))
+
+    def rel16(self, opcode: int, target: str) -> None:
+        self.ops.append(("REL16", (opcode, target)))
+
+    def assemble(self) -> tuple[bytes, dict[str, int]]:
+        pc = self.origin_16
+        self.labels.clear()
+        for kind, arg in self.ops:
+            if kind == "LABEL":
+                self.labels[str(arg)] = pc
+            elif kind == "RAW":
+                pc += len(arg)  # type: ignore[arg-type]
+            elif kind in ("ABS16", "REL16"):
+                pc += 3
+            elif kind == "LONG24":
+                pc += 4
+            elif kind == "REL8":
+                pc += 2
+
+        out = bytearray()
+        pc = self.origin_16
+        for kind, arg in self.ops:
+            if kind == "LABEL":
+                continue
+            elif kind == "RAW":
+                b = arg  # type: ignore[assignment]
+                out.extend(b)
+                pc += len(b)
+            elif kind == "ABS16":
+                opcode, target = arg  # type: ignore[misc]
+                addr = self.labels[target] if isinstance(target, str) else int(target)
+                out.extend((opcode, addr & 0xFF, (addr >> 8) & 0xFF))
+                pc += 3
+            elif kind == "LONG24":
+                opcode, target = arg  # type: ignore[misc]
+                if isinstance(target, str):
+                    addr24 = (self.bank << 16) | self.labels[target]
+                else:
+                    addr24 = int(target)
+                out.extend((opcode, addr24 & 0xFF, (addr24 >> 8) & 0xFF, (addr24 >> 16) & 0xFF))
+                pc += 4
+            elif kind == "REL8":
+                opcode, target = arg  # type: ignore[misc]
+                addr = self.labels[str(target)]
+                off = addr - (pc + 2)
+                if not (-128 <= off <= 127):
+                    raise ValueError(f"REL8 branch to {target} out of range: {off}")
+                out.extend((opcode, off & 0xFF))
+                pc += 2
+            elif kind == "REL16":
+                opcode, target = arg  # type: ignore[misc]
+                addr = self.labels[str(target)]
+                off = addr - (pc + 3)
+                if not (-32768 <= off <= 32767):
+                    raise ValueError(f"REL16 branch to {target} out of range: {off}")
+                out.extend((opcode, off & 0xFF, (off >> 8) & 0xFF))
+                pc += 3
+        return bytes(out), dict(self.labels)
+
+
+@dataclass
+class SMW65816Payload:
+    origin_24: int
+    code_and_data: bytes
+    labels: dict[str, int]
+    w1: np.ndarray
+    b1: np.ndarray
+    w2: np.ndarray
+    b2: np.ndarray
+    arch_lo: bytes
+    arch_hi: bytes
+
+
+def build_smw_65816_payload(
+    origin_24: int = spec.SMW_WRAM_CODE_BASE,
+    weights_path: Path | None = None,
+) -> SMW65816Payload:
+    """Assemble the complete 65C816 Neural Level Forge + Map16 Writer at origin_24.
+
+    Works identically whether placed in persistent WRAM ($7F9000, Mode 1) or
+    unused LoROM space (e.g. $0F8000, Mode 2), because all code reads weights/tables
+    via 24-bit long addressing (`LDA.l tbl,X`) and state via DBR=$7F!
+    """
+    if weights_path is None:
+        weights_path = Path(__file__).resolve().parent / "weights" / "smw_neural_65816.npz"
+    npz = np.load(weights_path)
+    w1 = npz["w1"].astype(np.int8)
+    b1 = npz["b1"].astype(np.int8)
+    w2 = npz["w2"].astype(np.int8)
+    b2 = npz["b2"].astype(np.int8)
+    arch_lo, arch_hi = build_archetype_templates()
+
+    a = Asm65816(origin_24)
+
+    # ------------------------------------------------------------------
+    # Entry: save full 65C816 context (P, DBR, A16, X16, Y16), set DBR=$7F
+    # ------------------------------------------------------------------
+    a.op(0x08)                    # PHP
+    a.op(0x8B)                    # PHB
+    a.imm8(0xC2, 0x30)            # REP #$30 (16-bit A, X, Y)
+    a.op(0x48)                    # PHA
+    a.op(0xDA)                    # PHX
+    a.op(0x5A)                    # PHY
+    a.imm8(0xE2, 0x30)            # SEP #$30 (8-bit A, X, Y)
+
+    # Guard: only forge horizontal levels with >= 16 screens (skip Yoshi House / Intro!)
+    a.long24(0xAF, 0x7E0000 | spec.SMW_NUM_SCREENS)  # LDA.l $7E005D
+    a.imm8(0xC9, 16)              # CMP #16
+    a.rel8(0xB0, "do_forge")      # BCS do_forge
+    a.rel16(0x82, "exit_done")    # BRL exit_done
+
+    a.label("do_forge")
+    a.imm8(0xA9, 0x7F)            # LDA #$7F
+    a.op(0x48)                    # PHA
+    a.op(0xAB)                    # PLB (DBR = $7F -> $9800..$98FF is fast 16-bit abs!)
+
+    # Cold-boot magic check ('S','M' at $7F:9803..$9804)
+    a.abs16(0xAD, ST_MAGIC_0)
+    a.imm8(0xC9, 0x53)
+    a.rel8(0xD0, "init_state")
+    a.abs16(0xAD, ST_MAGIC_1)
+    a.imm8(0xC9, 0x4D)
+    a.rel8(0xF0, "check_debounce")
+
+    a.label("init_state")
+    a.imm8(0xA9, 0x53)
+    a.abs16(0x8D, ST_MAGIC_0)
+    a.imm8(0xA9, 0x4D)
+    a.abs16(0x8D, ST_MAGIC_1)
+    a.imm8(0xA9, 0x90)
+    a.abs16(0x8D, ST_LFSR_LO)
+    a.imm8(0xA9, 0x19)
+    a.abs16(0x8D, ST_LFSR_HI)
+    a.imm8(0xA9, 0x00)
+    a.abs16(0x8D, ST_STAGE_CNT)
+    a.rel8(0x80, "seed_mix")
+
+    # Debounce: GM $12 loops ~20 frames; skip if forged within last 40 frames
+    a.label("check_debounce")
+    a.long24(0xAF, 0x7E0000 | spec.SMW_FRAME_COUNTER)
+    a.op(0x38)                    # SEC
+    a.abs16(0xED, ST_LAST_F)      # SBC ST_LAST_F
+    a.imm8(0xC9, 40)
+    a.rel8(0xB0, "seed_mix")      # BCS seed_mix (>= 40 frames since last forge)
+    a.rel16(0x82, "exit_done")    # BRL exit_done
+
+    # Mix SMW frame counter ($7E:0013) + stage count into persistent 16-bit LFSR
+    a.label("seed_mix")
+    # Mask NMI/IRQ during atomic ~82 ms forge so SMW NMI cannot clobber $4202/$4203!
+    a.op(0x78)                    # SEI
+    a.imm8(0xA9, 0x00)
+    a.long24(0x8F, 0x004200)      # NMITIMEN = $00 (NMI OFF)
+    a.long24(0xAF, 0x7E0000 | spec.SMW_FRAME_COUNTER)
+    a.abs16(0x8D, ST_LAST_F)
+    a.abs16(0x4D, ST_LFSR_LO)
+    a.imm8(0x09, 0x01)            # Force odd -> guaranteed non-zero!
+    a.abs16(0x8D, ST_LFSR_LO)
+    a.abs16(0x8D, ST_LAST_SEED_LO)
+    a.abs16(0xAD, ST_STAGE_CNT)
+    a.abs16(0x4D, ST_LFSR_HI)
+    a.abs16(0x8D, ST_LFSR_HI)
+    a.abs16(0x8D, ST_LAST_SEED_HI)
+    a.abs16(0xEE, ST_STAGE_CNT)   # INC ST_STAGE_CNT
+
+    # Initialize stage loop: PREV_CLS = 0, CHUNK_IDX = 0, SCR_IDX = 1, SUB_CHUNK = 0
+    # MAP_OFF = Screen 1 row 16 col 0 = 1 * 0x1B0 + 16 * 16 = 0x02B0
+    a.imm8(0xA9, 0x00)
+    a.abs16(0x8D, ST_PREV_CLS)
+    a.abs16(0x8D, ST_CHUNK_IDX)
+    a.abs16(0x8D, ST_SUB_CHUNK)
+    a.imm8(0xA9, 0x01)
+    a.abs16(0x8D, ST_SCR_IDX)
+    a.imm8(0xA9, 0xB0)
+    a.abs16(0x8D, ST_MAP_OFF_LO)
+    a.imm8(0xA9, 0x02)
+    a.abs16(0x8D, ST_MAP_OFF_HI)
+
+    # ------------------------------------------------------------------
+    # Main 56-chunk autoregressive neural loop (Screens 1..14, 4 chunks/scr)
+    # ------------------------------------------------------------------
+    a.label("chunk_loop")
+    # 1. Step 16-bit Galois LFSR ($B400 poly)
+    a.imm8(0xC2, 0x20)            # REP #$20 (16-bit A)
+    a.abs16(0xAD, ST_LFSR_LO)
+    a.op(0x4A)                    # LSR A
+    a.rel8(0x90, "lfsr_noxor")
+    a.imm16(0x49, 0xB400)         # EOR #$B400
+    a.label("lfsr_noxor")
+    a.abs16(0x8D, ST_LFSR_LO)
+    a.imm8(0xE2, 0x20)            # SEP #$20 (8-bit A)
+
+    # 2. Build X_VEC[0..15] from LFSR_LO bits (0 or 15) + one-hot PREV_CLS
+    a.abs16(0xAD, ST_LFSR_LO)
+    a.imm8(0xA2, 0x00)
+    a.label("x_bit_lp")
+    a.op(0x4A)                    # LSR A -> bit into Carry
+    a.op(0x48)                    # PHA (save shifted z)
+    a.rel8(0xB0, "x_bit_one")
+    a.imm8(0xA9, 0x00)
+    a.rel8(0x80, "x_bit_st")      # BRA x_bit_st
+    a.label("x_bit_one")
+    a.imm8(0xA9, 15)
+    a.label("x_bit_st")
+    a.abs16(0x9D, ST_X_VEC)       # STA ST_X_VEC,X
+    a.op(0x68)                    # PLA
+    a.op(0xE8)                    # INX
+    a.imm8(0xE0, 0x08)
+    a.rel8(0xD0, "x_bit_lp")
+
+    a.imm8(0xA9, 0x00)
+    a.label("x_clr_lp")
+    a.abs16(0x9D, ST_X_VEC)       # Clear X_VEC[8..15]
+    a.op(0xE8)
+    a.imm8(0xE0, 0x10)
+    a.rel8(0xD0, "x_clr_lp")
+
+    a.abs16(0xAD, ST_PREV_CLS)
+    a.imm8(0x29, 0x07)
+    a.op(0xAA)                    # TAX
+    a.imm8(0xA9, 15)
+    a.abs16(0x9D, ST_X_VEC + 8)   # X_VEC[8 + PREV_CLS] = 15
+
+    # ------------------------------------------------------------------
+    # 3. Layer 1 (FC1: 16 -> 16, ReLU, >> 4, clamp [0..15]) using $4202/$4203
+    # ------------------------------------------------------------------
+    a.imm8(0xA9, 0x00)
+    a.abs16(0x8D, ST_OUT_J)
+    a.abs16(0x8D, ST_W_IDX_LO)
+    a.abs16(0x8D, ST_W_IDX_HI)
+
+    a.label("fc1_j_lp")
+    # Sign-extend B1[j] into 16-bit ST_ACC
+    a.imm8(0xC2, 0x10)            # REP #$10 (16-bit X, Y)
+    a.abs16(0xAD, ST_OUT_J)
+    a.imm8(0xC2, 0x20)            # REP #$20
+    a.imm16(0x29, 0x00FF)
+    a.op(0xAA)                    # TAX (16-bit j)
+    a.imm8(0xE2, 0x20)            # SEP #$20
+    a.long24(0xBF, "tbl_b1")      # LDA.l tbl_b1,X
+    a.abs16(0x8D, ST_ACC_LO)
+    a.rel8(0x10, "b1_pos")
+    a.imm8(0xA9, 0xFF)
+    a.rel8(0x80, "b1_hi")
+    a.label("b1_pos")
+    a.imm8(0xA9, 0x00)
+    a.label("b1_hi")
+    a.abs16(0x8D, ST_ACC_HI)
+
+    a.imm8(0xA9, 0x00)
+    a.abs16(0x8D, ST_IN_I)
+
+    a.label("fc1_i_lp")
+    # Load X_VEC[i]
+    a.abs16(0xAD, ST_IN_I)
+    a.imm8(0xC2, 0x20)
+    a.imm16(0x29, 0x00FF)
+    a.op(0xA8)                    # TAY (16-bit i)
+    a.imm8(0xE2, 0x20)
+    a.abs16(0xB9, ST_X_VEC)       # LDA ST_X_VEC,Y
+    a.rel8(0xF0, "fc1_i_next")    # Skip if x == 0!
+    a.long24(0x8F, 0x004202)      # STA.l WRMPYA ($4202 = x)
+
+    # Load W1[w_idx]
+    a.abs16(0xAE, ST_W_IDX_LO)    # LDX ST_W_IDX (16-bit!)
+    a.long24(0xBF, "tbl_w1")      # LDA.l tbl_w1,X
+    a.rel8(0xF0, "fc1_i_next")    # Skip if w == 0!
+    a.rel8(0x30, "fc1_w_neg")     # BMI fc1_w_neg
+
+    # Positive w: multiply and add
+    a.long24(0x8F, 0x004203)      # STA.l WRMPYB ($4203 = w) -> starts 8-cycle mul!
+    a.op(0xEA); a.op(0xEA); a.op(0xEA); a.op(0xEA)  # 4 x NOP (8 cycles exact wait)
+    a.imm8(0xC2, 0x20)            # REP #$20
+    a.op(0x18)                    # CLC
+    a.abs16(0xAD, ST_ACC_LO)
+    a.long24(0x6F, 0x004216)      # ADC.l RDMPYL ($4216/$4217)
+    a.abs16(0x8D, ST_ACC_LO)
+    a.imm8(0xE2, 0x20)            # SEP #$20
+    a.rel8(0x80, "fc1_i_next")
+
+    # Negative w: negate |w|, multiply and subtract
+    a.label("fc1_w_neg")
+    a.imm8(0x49, 0xFF)
+    a.op(0x1A)                    # INC A (65C816!)
+    a.long24(0x8F, 0x004203)      # STA.l WRMPYB ($4203 = |w|)
+    a.op(0xEA); a.op(0xEA); a.op(0xEA); a.op(0xEA)
+    a.imm8(0xC2, 0x20)            # REP #$20
+    a.op(0x38)                    # SEC
+    a.abs16(0xAD, ST_ACC_LO)
+    a.long24(0xEF, 0x004216)      # SBC.l RDMPYL ($4216/$4217)
+    a.abs16(0x8D, ST_ACC_LO)
+    a.imm8(0xE2, 0x20)            # SEP #$20
+
+    a.label("fc1_i_next")
+    # w_idx++ (16-bit), i++ (8-bit)
+    a.imm8(0xC2, 0x20)
+    a.abs16(0xEE, ST_W_IDX_LO)    # INC 16-bit ST_W_IDX
+    a.imm8(0xE2, 0x20)
+    a.abs16(0xEE, ST_IN_I)
+    a.abs16(0xAD, ST_IN_I)
+    a.imm8(0xC9, 16)
+    a.rel8(0xD0, "fc1_i_lp")
+
+    # ReLU + >> 4 + clamp [0..15] -> H_VEC[j]
+    a.abs16(0xAD, ST_ACC_HI)
+    a.rel8(0x10, "fc1_pos")
+    a.imm8(0xA9, 0x00)
+    a.rel8(0x80, "fc1_st_h")
+    a.label("fc1_pos")
+    a.imm8(0xC2, 0x20)            # REP #$20
+    a.abs16(0xAD, ST_ACC_LO)
+    a.op(0x4A); a.op(0x4A); a.op(0x4A); a.op(0x4A)  # >> 4
+    a.imm16(0xC9, 15)
+    a.rel8(0x90, "fc1_noclamp")
+    a.imm16(0xA9, 15)
+    a.label("fc1_noclamp")
+    a.imm8(0xE2, 0x20)            # SEP #$20
+    a.label("fc1_st_h")
+    a.op(0x48)                    # PHA (save h_q)
+    a.abs16(0xAD, ST_OUT_J)
+    a.imm8(0xC2, 0x20)
+    a.imm16(0x29, 0x00FF)
+    a.op(0xAA)                    # TAX (16-bit j)
+    a.imm8(0xE2, 0x20)
+    a.op(0x68)                    # PLA
+    a.abs16(0x9D, ST_H_VEC)       # STA ST_H_VEC,X
+
+    a.abs16(0xEE, ST_OUT_J)
+    a.abs16(0xAD, ST_OUT_J)
+    a.imm8(0xC9, 16)
+    a.rel8(0xF0, "fc1_done")
+    a.rel16(0x82, "fc1_j_lp")
+
+    a.label("fc1_done")
+
+    # ------------------------------------------------------------------
+    # 4. Layer 2 (FC2: 16 -> 8 + signed 16-bit argmax) using $4202/$4203
+    # ------------------------------------------------------------------
+    a.imm8(0xA9, 0x00)
+    a.abs16(0x8D, ST_OUT_J)
+    a.abs16(0x8D, ST_W_IDX_LO)
+    a.abs16(0x8D, ST_W_IDX_HI)
+    a.abs16(0x8D, ST_BEST_CLS)
+    a.abs16(0x8D, ST_BEST_LO)
+    a.imm8(0xA9, 0x80)            # BEST_SC = $8000 (-32768)
+    a.abs16(0x8D, ST_BEST_HI)
+
+    a.label("fc2_c_lp")
+    a.abs16(0xAD, ST_OUT_J)
+    a.imm8(0xC2, 0x20)
+    a.imm16(0x29, 0x00FF)
+    a.op(0xAA)                    # TAX (16-bit c)
+    a.imm8(0xE2, 0x20)
+    a.long24(0xBF, "tbl_b2")
+    a.abs16(0x8D, ST_ACC_LO)
+    a.rel8(0x10, "b2_pos")
+    a.imm8(0xA9, 0xFF)
+    a.rel8(0x80, "b2_hi")
+    a.label("b2_pos")
+    a.imm8(0xA9, 0x00)
+    a.label("b2_hi")
+    a.abs16(0x8D, ST_ACC_HI)
+
+    a.imm8(0xA9, 0x00)
+    a.abs16(0x8D, ST_IN_I)
+
+    a.label("fc2_j_lp")
+    a.abs16(0xAD, ST_IN_I)
+    a.imm8(0xC2, 0x20)
+    a.imm16(0x29, 0x00FF)
+    a.op(0xA8)                    # TAY (16-bit j)
+    a.imm8(0xE2, 0x20)
+    a.abs16(0xB9, ST_H_VEC)       # LDA ST_H_VEC,Y
+    a.rel8(0xF0, "fc2_j_next")
+    a.long24(0x8F, 0x004202)      # WRMPYA = h[j]
+
+    a.abs16(0xAE, ST_W_IDX_LO)    # LDX ST_W_IDX
+    a.long24(0xBF, "tbl_w2")
+    a.rel8(0xF0, "fc2_j_next")
+    a.rel8(0x30, "fc2_w_neg")
+
+    a.long24(0x8F, 0x004203)
+    a.op(0xEA); a.op(0xEA); a.op(0xEA); a.op(0xEA)
+    a.imm8(0xC2, 0x20)
+    a.op(0x18)
+    a.abs16(0xAD, ST_ACC_LO)
+    a.long24(0x6F, 0x004216)
+    a.abs16(0x8D, ST_ACC_LO)
+    a.imm8(0xE2, 0x20)
+    a.rel8(0x80, "fc2_j_next")
+
+    a.label("fc2_w_neg")
+    a.imm8(0x49, 0xFF)
+    a.op(0x1A)
+    a.long24(0x8F, 0x004203)
+    a.op(0xEA); a.op(0xEA); a.op(0xEA); a.op(0xEA)
+    a.imm8(0xC2, 0x20)
+    a.op(0x38)
+    a.abs16(0xAD, ST_ACC_LO)
+    a.long24(0xEF, 0x004216)
+    a.abs16(0x8D, ST_ACC_LO)
+    a.imm8(0xE2, 0x20)
+
+    a.label("fc2_j_next")
+    a.imm8(0xC2, 0x20)
+    a.abs16(0xEE, ST_W_IDX_LO)
+    a.imm8(0xE2, 0x20)
+    a.abs16(0xEE, ST_IN_I)
+    a.abs16(0xAD, ST_IN_I)
+    a.imm8(0xC9, 16)
+    a.rel8(0xD0, "fc2_j_lp")
+
+    # Signed 16-bit compare: is ST_ACC > ST_BEST ?
+    # Compute (ST_BEST - ST_ACC): if signed < 0 (N ^ V == 1), then ST_ACC > ST_BEST!
+    a.imm8(0xC2, 0x20)            # REP #$20
+    a.op(0x38)                    # SEC
+    a.abs16(0xAD, ST_BEST_LO)
+    a.abs16(0xED, ST_ACC_LO)      # SBC ST_ACC (sets N and V)
+    a.rel8(0x70, "cmp_ovf")       # BVS cmp_ovf
+    a.rel8(0x10, "fc2_not_better")# BPL -> BEST >= ACC
+    a.rel8(0x80, "fc2_is_better")
+    a.label("cmp_ovf")
+    a.rel8(0x30, "fc2_not_better")# BMI with V=1 -> BEST >= ACC
+
+    a.label("fc2_is_better")
+    a.abs16(0xAD, ST_ACC_LO)
+    a.abs16(0x8D, ST_BEST_LO)
+    a.imm8(0xE2, 0x20)            # SEP #$20
+    a.abs16(0xAD, ST_OUT_J)
+    a.abs16(0x8D, ST_BEST_CLS)
+    a.rel8(0x80, "fc2_c_next")
+
+    a.label("fc2_not_better")
+    a.imm8(0xE2, 0x20)            # SEP #$20
+
+    a.label("fc2_c_next")
+    a.abs16(0xEE, ST_OUT_J)
+    a.abs16(0xAD, ST_OUT_J)
+    a.imm8(0xC9, 8)
+    a.rel8(0xF0, "fc2_done")
+    a.rel16(0x82, "fc2_c_lp")
+
+    a.label("fc2_done")
+    # ------------------------------------------------------------------
+    # 5. Kinematic Guardrail: prevent consecutive pits or boundary pits
+    # ------------------------------------------------------------------
+    a.abs16(0xAD, ST_BEST_CLS)
+    a.imm8(0xC9, spec.PIT_CLASS_ID)
+    a.rel8(0xD0, "guard_ok")
+    a.abs16(0xAD, ST_PREV_CLS)
+    a.imm8(0xC9, spec.PIT_CLASS_ID)
+    a.rel8(0xF0, "guard_clamp")
+    a.abs16(0xAD, ST_CHUNK_IDX)
+    a.rel8(0xF0, "guard_clamp")
+    a.imm8(0xC9, spec.SMW_TOTAL_CHUNKS - 1)
+    a.rel8(0xD0, "guard_ok")
+    a.label("guard_clamp")
+    a.imm8(0xA9, 0x00)
+    a.abs16(0x8D, ST_BEST_CLS)
+
+    a.label("guard_ok")
+    a.abs16(0xAD, ST_BEST_CLS)
+    a.abs16(0x8D, ST_PREV_CLS)
+    a.abs16(0x8D, ST_CUR_CLS)
+
+    # ------------------------------------------------------------------
+    # 6. Emit 4 cols x 11 rows (rows 16..26) into $7EC800 / $7FC800
+    # ------------------------------------------------------------------
+    # tbl_idx = CUR_CLS * 44 using $4202/$4203!
+    a.abs16(0xAD, ST_CUR_CLS)
+    a.long24(0x8F, 0x004202)
+    a.imm8(0xA9, 44)
+    a.long24(0x8F, 0x004203)
+    a.op(0xEA); a.op(0xEA); a.op(0xEA); a.op(0xEA)
+    a.imm8(0xC2, 0x20)
+    a.long24(0xAF, 0x004216)
+    a.abs16(0x8D, ST_TBL_IDX_LO)
+    a.imm8(0xE2, 0x20)
+
+    # Y = MAP_OFF (16-bit), X = TBL_IDX (16-bit)
+    a.abs16(0xAE, ST_TBL_IDX_LO)  # LDX 16-bit
+    a.abs16(0xAC, ST_MAP_OFF_LO)  # LDY 16-bit
+    a.imm8(0xA9, 11)
+    a.abs16(0x8D, ST_ROW_CNT)
+
+    a.label("emit_row_lp")
+    # Write 4 columns for this row (unrolled 4x for speed!)
+    for _col in range(4):
+        a.long24(0xBF, "tbl_arch_lo")        # LDA.l tbl_arch_lo,X
+        a.op(0xDA)                           # PHX
+        a.op(0xBB)                           # TYX
+        a.long24(0x9F, spec.SMW_MAP16_LO_BASE)  # STA.l $7EC800,X
+        a.op(0xFA)                           # PLX
+        a.long24(0xBF, "tbl_arch_hi")        # LDA.l tbl_arch_hi,X
+        a.op(0xDA)                           # PHX
+        a.op(0xBB)                           # TYX
+        a.long24(0x9F, spec.SMW_MAP16_HI_BASE)  # STA.l $7FC800,X
+        a.op(0xFA)                           # PLX
+        a.op(0xE8)                           # INX
+        a.op(0xC8)                           # INY
+
+    # Advance Y by (16 - 4) = 12 to next row
+    a.imm8(0xC2, 0x20)
+    a.op(0x98)                    # TYA
+    a.op(0x18)                    # CLC
+    a.imm16(0x69, 12)
+    a.op(0xA8)                    # TAY
+    a.imm8(0xE2, 0x20)
+
+    a.abs16(0xCE, ST_ROW_CNT)     # DEC ST_ROW_CNT
+    a.rel8(0xD0, "emit_row_lp")
+
+    # Advance SUB_CHUNK (0..3) and MAP_OFF (+4 within screen, or next screen)
+    a.abs16(0xEE, ST_SUB_CHUNK)
+    a.abs16(0xAD, ST_SUB_CHUNK)
+    a.imm8(0xC9, 4)
+    a.rel8(0xF0, "next_screen")
+
+    # Same screen: MAP_OFF += 4
+    a.imm8(0xC2, 0x20)
+    a.op(0x18)
+    a.abs16(0xAD, ST_MAP_OFF_LO)
+    a.imm16(0x69, 4)
+    a.abs16(0x8D, ST_MAP_OFF_LO)
+    a.imm8(0xE2, 0x20)
+    a.rel8(0x80, "next_chunk")
+
+    a.label("next_screen")
+    a.imm8(0xA9, 0x00)
+    a.abs16(0x8D, ST_SUB_CHUNK)
+    # Next screen: MAP_OFF += (0x1B0 - 12) = 0x1A4!
+    a.imm8(0xC2, 0x20)
+    a.op(0x18)
+    a.abs16(0xAD, ST_MAP_OFF_LO)
+    a.imm16(0x69, spec.SMW_SCREEN_STRIDE - 12)
+    a.abs16(0x8D, ST_MAP_OFF_LO)
+    a.imm8(0xE2, 0x20)
+
+    a.label("next_chunk")
+    a.imm8(0xE2, 0x10)            # SEP #$10 (8-bit X, Y for x_bit_lp!)
+    a.abs16(0xEE, ST_CHUNK_IDX)
+    a.abs16(0xAD, ST_CHUNK_IDX)
+    a.imm8(0xC9, spec.SMW_TOTAL_CHUNKS)
+    a.rel8(0xF0, "restore_nmi")
+    a.rel16(0x82, "chunk_loop")
+
+    a.label("restore_nmi")
+    a.long24(0xAF, 0x004210)      # Read RDNMI ($4210) to clear pending NMI latch
+    a.imm8(0xA9, 0x81)
+    a.long24(0x8F, 0x004200)      # Restore NMI + Auto-Joypad ($4200 = $81)
+
+    # ------------------------------------------------------------------
+    # Clean exit: restore full 65C816 context and RTL
+    # ------------------------------------------------------------------
+    a.label("exit_done")
+    a.imm8(0xC2, 0x30)            # REP #$30
+    a.op(0x7A)                    # PLY
+    a.op(0xFA)                    # PLX
+    a.op(0x68)                    # PLA
+    a.op(0xAB)                    # PLB
+    a.op(0x28)                    # PLP
+    a.op(0x6B)                    # RTL
+
+    # ------------------------------------------------------------------
+    # Embedded Quantized Weights (408 B) & Map16 Templates (704 B)
+    # ------------------------------------------------------------------
+    a.label("tbl_w1")
+    a.raw(w1.astype(np.uint8).tobytes())
+    a.label("tbl_b1")
+    a.raw(b1.astype(np.uint8).tobytes())
+    a.label("tbl_w2")
+    a.raw(w2.astype(np.uint8).tobytes())
+    a.label("tbl_b2")
+    a.raw(b2.astype(np.uint8).tobytes())
+    a.label("tbl_arch_lo")
+    a.raw(arch_lo)
+    a.label("tbl_arch_hi")
+    a.raw(arch_hi)
+
+    raw_bytes, labels = a.assemble()
+    return SMW65816Payload(
+        origin_24=origin_24,
+        code_and_data=raw_bytes,
+        labels=labels,
+        w1=w1,
+        b1=b1,
+        w2=w2,
+        b2=b2,
+        arch_lo=arch_lo,
+        arch_hi=arch_hi,
+    )
+
+
+def simulate_smw_stage_python(
+    seed_u16: int,
+    payload: SMW65816Payload,
+) -> tuple[bytes, bytes, list[int], int]:
+    """Bit-exact Python reference matching our 65C816 WRAM forge.
+
+    Returns (expected_lo_2464B, expected_hi_2464B, archetypes_56, lfsr_end_u16).
+    """
+    lfsr = seed_u16 & 0xFFFF
+    prev_cls = 0
+    archetypes: list[int] = []
+    out_lo = bytearray()
+    out_hi = bytearray()
+
+    for chunk_idx in range(spec.SMW_TOTAL_CHUNKS):
+        carry = lfsr & 1
+        lfsr >>= 1
+        if carry:
+            lfsr ^= 0xB400
+        z_byte = lfsr & 0xFF
+        cls_id = smw_nn_forward_exact(
+            z_byte, prev_cls, payload.w1, payload.b1, payload.w2, payload.b2
+        )
+        if cls_id == spec.PIT_CLASS_ID and (
+            prev_cls == spec.PIT_CLASS_ID
+            or chunk_idx == 0
+            or chunk_idx == spec.SMW_TOTAL_CHUNKS - 1
+        ):
+            cls_id = 0
+        prev_cls = cls_id
+        archetypes.append(cls_id)
+
+        base = cls_id * 44
+        out_lo.extend(payload.arch_lo[base : base + 44])
+        out_hi.extend(payload.arch_hi[base : base + 44])
+
+    return bytes(out_lo), bytes(out_hi), archetypes, lfsr
+
+
+if __name__ == "__main__":
+    p = build_smw_65816_payload()
+    code_only = p.labels["tbl_w1"] - (p.origin_24 & 0xFFFF)
+    print(
+        f"Assembled 65C816 SMW Neural Engine @ ${p.origin_24:06X}: "
+        f"{len(p.code_and_data):,} B total ({code_only} B code + 408 B weights + 704 B Map16 templates)"
+    )

@@ -1,0 +1,45 @@
+# Clean-room protection: never commit ROM binaries, patches, or local dumps
+*.sfc
+*.smc
+*.swc
+*.fig
+*.ips
+*.bps
+*.ups
+*.xdelta
+*.srm
+*.sav
+*.zip
+*.7z
+roms/
+dumps/
+
+# Python environments and caches
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+
+# Training artifacts and checkpoints
+checkpoints/
+generated/
+*.pt
+*.pth
+*.onnx
+
+# Compiled C test binaries and debug artifacts
+*.o
+*.so
+*.dylib
+*.out
+build/
+dist/
+
+# Local OS and editor metadata
+.DS_Store
+.state/
+*.swp
+*.swo

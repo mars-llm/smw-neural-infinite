@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com>
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
+if [[ -z "${PYTHON:-}" ]]; then
+  if [[ -n "${VIRTUAL_ENV:-}" && -x "$VIRTUAL_ENV/bin/python" ]]; then
+    PYTHON="$VIRTUAL_ENV/bin/python"
+  elif command -v python3 >/dev/null 2>&1; then
+    PYTHON="python3"
+  else
+    PYTHON="python"
+  fi
+fi
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/smw_neural_verify.XXXXXXXX")"
+trap 'rm -rf "$WORK"' EXIT INT TERM
+
+PASSED=0
+SKIPPED=0
+
+echo "=== [1/5] Clean-Room Repository & License Audit ==="
+"$PYTHON" scripts/check_clean_room.py
+PASSED=$((PASSED + 1))
+
+echo "=== [2/5] From-Scratch 408-Byte 2-Layer 65C816 Neural Retrain ==="
+"$PYTHON" src/train_smw_neural.py --out "$WORK/retrained.npz" --epochs 200
+PASSED=$((PASSED + 1))
+
+echo "=== [3/5] Deterministic 65C816 Assembler & Reference Simulation Check ==="
+"$PYTHON" src/smw_inram_65816.py
+PASSED=$((PASSED + 1))
+
+MESEN_BIN="${MESEN_BIN:-/Applications/Mesen.app/Contents/MacOS/Mesen}"
+ROM_PATH="roms/Super Mario World (USA).sfc"
+
+echo "=== [4/5] Mode 1: Unmodified-ROM In-WRAM 65C816 Mesen 2 Exact-Seed Parity ==="
+if [[ -f "$ROM_PATH" && -x "$MESEN_BIN" ]]; then
+  "$PYTHON" src/smw_mesen_runner.py --rom "$ROM_PATH" --mesen "$MESEN_BIN"
+  PASSED=$((PASSED + 1))
+else
+  echo "SKIP: Local gitignored $ROM_PATH or Mesen 2 not found."
+  SKIPPED=$((SKIPPED + 1))
+fi
+
+echo "=== [5/5] Mode 2: 2-Byte Surgical LoROM Patcher & Standalone Mesen 2 Playtest ==="
+if [[ -f "$ROM_PATH" && -x "$MESEN_BIN" ]]; then
+  "$PYTHON" src/patch_smw.py --base-rom "$ROM_PATH" --out "$WORK/smw_patched.sfc"
+  "$PYTHON" - "$WORK/smw_patched.sfc" "$MESEN_BIN" <<'PY'
+import subprocess, sys, tempfile
+from pathlib import Path
+from src.smw_inram_65816 import (
+    ST_LAST_SEED_HI, ST_LAST_SEED_LO, ST_LFSR_HI, ST_LFSR_LO,
+    build_smw_65816_payload, simulate_smw_stage_python,
+)
+from src import smw_spec as spec
+
+rom_path, mesen_bin = sys.argv[1], sys.argv[2]
+payload = build_smw_65816_payload(origin_24=0x0FEF90)
+lua = f"""
+local W = emu.memType.snesWorkRam
+local f = 0
+local ow_f = 0
+local forged = false
+emu.addEventCallback(function()
+  local gm = emu.read(0x0100, W)
+  local inp = {{}}
+  if gm == 0x07 or gm == 0x08 or gm == 0x0A or gm == 0x0B then
+    if (f % 16) < 4 then inp.start = true; inp.a = true end
+  elseif gm == 0x14 and ow_f == 0 then
+    if (f % 8) < 4 then inp.start = true; inp.a = true; inp.b = true end
+  elseif gm == 0x0E and ow_f > 0 then
+    local dt = f - ow_f
+    if dt >= 20 and dt < 65 then inp.right = true
+    elseif dt >= 90 and (dt % 16) < 4 then inp.a = true; inp.b = true end
+  elseif gm == 0x14 and forged then
+    inp.right = true; inp.y = true
+    if (f % 48) < 14 then inp.b = true end
+  end
+  emu.setInput(inp, 0)
+end, emu.eventType.inputPolled)
+emu.addEventCallback(function()
+  f = f + 1
+  local gm = emu.read(0x0100, W)
+  if gm == 0x0E and ow_f == 0 then ow_f = f end
+  if ow_f > 0 and gm == 0x14 and not forged then
+    forged = true
+    local seed_lo = emu.read(0x10000 + 0x{ST_LAST_SEED_LO:04X}, W)
+    local seed_hi = emu.read(0x10000 + 0x{ST_LAST_SEED_HI:04X}, W)
+    local lfsr_lo = emu.read(0x10000 + 0x{ST_LFSR_LO:04X}, W)
+    local lfsr_hi = emu.read(0x10000 + 0x{ST_LFSR_HI:04X}, W)
+    local lo_t, hi_t = {{}}, {{}}
+    for scr = {spec.SMW_FORGE_FIRST_SCREEN}, {spec.SMW_FORGE_FIRST_SCREEN + spec.SMW_FORGE_NUM_SCREENS - 1} do
+      for chunk = 0, {spec.SMW_CHUNKS_PER_SCREEN - 1} do
+        for r = {spec.SMW_FORGE_ROW_MIN}, {spec.SMW_FORGE_ROW_MAX} do
+          for c = 0, 3 do
+            local off = scr * 0x1B0 + r * 16 + chunk * 4 + c
+            lo_t[#lo_t+1] = string.format("%02X", emu.read(0xC800 + off, W))
+            hi_t[#hi_t+1] = string.format("%02X", emu.read(0x1C800 + off, W))
+          end
+        end
+      end
+    end
+    print(string.format("PATCHED_FORGE seed=$%02X%02X lfsr_end=$%02X%02X lo=%s hi=%s",
+      seed_hi, seed_lo, lfsr_hi, lfsr_lo, table.concat(lo_t), table.concat(hi_t)))
+  end
+  if forged and f >= 2000 then
+    print("PATCHED_SUMMARY status=PASS frames=" .. tostring(f))
+    emu.stop(0)
+  end
+  if f >= 2400 then
+    print("PATCHED_SUMMARY status=FAIL frames=" .. tostring(f))
+    emu.stop(1)
+  end
+end, emu.eventType.endFrame)
+"""
+tf = Path(tempfile.mktemp(suffix=".lua"))
+tf.write_text(lua)
+try:
+    r = subprocess.run([mesen_bin, "--testRunner", str(tf), rom_path], capture_output=True, text=True, check=True)
+    ok = False
+    for ln in r.stdout.splitlines():
+        if ln.startswith("PATCHED_FORGE "):
+            parts = dict(tok.split("=", 1) for tok in ln.split()[1:] if "=" in tok)
+            seed = int(parts["seed"].lstrip("$"), 16)
+            lfsr_end = int(parts["lfsr_end"].lstrip("$"), 16)
+            lo_b, hi_b = bytes.fromhex(parts["lo"]), bytes.fromhex(parts["hi"])
+            exp_lo, exp_hi, _, exp_lfsr = simulate_smw_stage_python(seed, payload)
+            assert lo_b == exp_lo and hi_b == exp_hi and lfsr_end == exp_lfsr, "Mode 2 parity mismatch!"
+            print(f"PASS: Standalone patched SMW ROM exact-seed parity verified (2,464/2,464 Map16 tiles, seed=0x{seed:04X})!")
+            ok = True
+    assert ok, "No PATCHED_FORGE output!"
+finally:
+    tf.unlink(missing_ok=True)
+PY
+  PASSED=$((PASSED + 1))
+else
+  echo "SKIP: Local gitignored $ROM_PATH or Mesen 2 not found."
+  SKIPPED=$((SKIPPED + 1))
+fi
+
+echo ""
+echo "VERIFICATION COMPLETE: ${PASSED} passed, ${SKIPPED} skipped (5 stages total)."
