@@ -28,10 +28,12 @@ except ImportError:
 ST_LFSR_LO = 0xA800
 ST_LFSR_HI = 0xA801
 ST_STAGE_CNT = 0xA802
-ST_MAGIC_0 = 0xA803
-ST_MAGIC_1 = 0xA804
+ST_MAGIC_0 = 0xA803     # 'S'
+ST_MAGIC_1 = 0xA804     # 'M'
 ST_LAST_SEED_LO = 0xA805
 ST_LAST_SEED_HI = 0xA806
+ST_MAGIC_2 = 0xA807     # 'W'
+ST_MAGIC_3 = 0xA808     # '1'
 ST_X_VEC = 0xA810       # 16 B ($A810-$A81F)
 ST_H_VEC = 0xA820       # 16 B ($A820-$A82F)
 ST_ACC_LO = 0xA830      # 2 B signed 16-bit accumulator
@@ -285,12 +287,18 @@ def build_smw_65816_payload(
     a.op(0x48)                    # PHA
     a.op(0xAB)                    # PLB (DBR = $7F -> $9800..$98FF is fast 16-bit abs!)
 
-    # Cold-boot magic check ('S','M' at $7F:9803..$9804)
+    # Cold-boot 4-byte magic check ('S','M','W','1' at $7F:A803..$A804, $A807..$A808)
     a.abs16(0xAD, ST_MAGIC_0)
     a.imm8(0xC9, 0x53)
     a.rel8(0xD0, "init_state")
     a.abs16(0xAD, ST_MAGIC_1)
     a.imm8(0xC9, 0x4D)
+    a.rel8(0xD0, "init_state")
+    a.abs16(0xAD, ST_MAGIC_2)
+    a.imm8(0xC9, 0x57)
+    a.rel8(0xD0, "init_state")
+    a.abs16(0xAD, ST_MAGIC_3)
+    a.imm8(0xC9, 0x31)
     a.rel8(0xF0, "check_debounce")
 
     a.label("init_state")
@@ -298,6 +306,10 @@ def build_smw_65816_payload(
     a.abs16(0x8D, ST_MAGIC_0)
     a.imm8(0xA9, 0x4D)
     a.abs16(0x8D, ST_MAGIC_1)
+    a.imm8(0xA9, 0x57)
+    a.abs16(0x8D, ST_MAGIC_2)
+    a.imm8(0xA9, 0x31)
+    a.abs16(0x8D, ST_MAGIC_3)
     a.imm8(0xA9, 0x90)
     a.abs16(0x8D, ST_LFSR_LO)
     a.imm8(0xA9, 0x19)
@@ -306,13 +318,15 @@ def build_smw_65816_payload(
     a.abs16(0x8D, ST_STAGE_CNT)
     a.rel8(0x80, "seed_mix")
 
-    # Debounce: GM $12 loops ~20 frames; skip if forged within last 40 frames
+    # Consecutive-frame debounce: GM $12 runs ~20 consecutive frames; update ST_LAST_F on skip
     a.label("check_debounce")
     a.long24(0xAF, 0x7E0000 | spec.SMW_FRAME_COUNTER)
     a.op(0x38)                    # SEC
     a.abs16(0xED, ST_LAST_F)      # SBC ST_LAST_F
-    a.imm8(0xC9, 40)
-    a.rel8(0xB0, "seed_mix")      # BCS seed_mix (>= 40 frames since last forge)
+    a.imm8(0xC9, 8)
+    a.rel8(0xB0, "seed_mix")      # BCS seed_mix (>= 8 frames gap -> new level load!)
+    a.long24(0xAF, 0x7E0000 | spec.SMW_FRAME_COUNTER)
+    a.abs16(0x8D, ST_LAST_F)      # Keep tracking consecutive GM $12 frames
     a.rel16(0x82, "exit_done")    # BRL exit_done
 
     # Mix SMW frame counter ($7E:0013) + stage count into persistent 16-bit LFSR

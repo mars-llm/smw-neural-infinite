@@ -22,22 +22,22 @@ trap 'rm -rf "$WORK"' EXIT INT TERM
 PASSED=0
 SKIPPED=0
 
-echo "=== [1/5] Clean-Room Repository & License Audit ==="
+echo "=== [1/6] Clean-Room Repository & License Audit ==="
 "$PYTHON" scripts/check_clean_room.py
 PASSED=$((PASSED + 1))
 
-echo "=== [2/5] From-Scratch 408-Byte 2-Layer 65C816 Neural Retrain ==="
+echo "=== [2/6] From-Scratch 408-Byte 2-Layer 65C816 Neural Retrain ==="
 "$PYTHON" src/train_smw_neural.py --out "$WORK/retrained.npz" --epochs 200
 PASSED=$((PASSED + 1))
 
-echo "=== [3/5] Deterministic 65C816 Assembler & Reference Simulation Check ==="
+echo "=== [3/6] Deterministic 65C816 Assembler & Reference Simulation Check ==="
 "$PYTHON" src/smw_inram_65816.py
 PASSED=$((PASSED + 1))
 
 MESEN_BIN="${MESEN_BIN:-/Applications/Mesen.app/Contents/MacOS/Mesen}"
 ROM_PATH="roms/Super Mario World (USA).sfc"
 
-echo "=== [4/5] Mode 1: Unmodified-ROM In-WRAM 65C816 Mesen 2 Exact-Seed Parity ==="
+echo "=== [4/6] Mode 1: Unmodified-ROM In-WRAM 65C816 Mesen 2 Exact-Seed Parity ==="
 if [[ -f "$ROM_PATH" && -x "$MESEN_BIN" ]]; then
   "$PYTHON" src/smw_mesen_runner.py --rom "$ROM_PATH" --mesen "$MESEN_BIN"
   PASSED=$((PASSED + 1))
@@ -46,7 +46,7 @@ else
   SKIPPED=$((SKIPPED + 1))
 fi
 
-echo "=== [5/5] Mode 2: 2-Byte Surgical LoROM Patcher & Standalone Mesen 2 Playtest ==="
+echo "=== [5/6] Mode 2: 2-Byte Surgical LoROM Patcher & Standalone Mesen 2 Playtest ==="
 if [[ -f "$ROM_PATH" && -x "$MESEN_BIN" ]]; then
   "$PYTHON" src/patch_smw.py --base-rom "$ROM_PATH" --out "$WORK/smw_patched.sfc"
   "$PYTHON" - "$WORK/smw_patched.sfc" "$MESEN_BIN" <<'PY'
@@ -142,5 +142,12 @@ else
   SKIPPED=$((SKIPPED + 1))
 fi
 
+echo "=== [6/6] Pure-Controller .r16m SMW ACE Movie Determinism Check ==="
+"$PYTHON" src/build_smw_pure_ace_r16m.py --out "$WORK/smw_ace_1.r16m"
+"$PYTHON" src/build_smw_pure_ace_r16m.py --out "$WORK/smw_ace_2.r16m"
+cmp -s "$WORK/smw_ace_1.r16m" "$WORK/smw_ace_2.r16m"
+echo "PASS: Deterministic pure-controller .r16m SMW ACE movie build verified bit-for-bit!"
+PASSED=$((PASSED + 1))
+
 echo ""
-echo "VERIFICATION COMPLETE: ${PASSED} passed, ${SKIPPED} skipped (5 stages total)."
+echo "VERIFICATION COMPLETE: ${PASSED} passed, ${SKIPPED} skipped (6 stages total)."
