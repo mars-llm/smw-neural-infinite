@@ -73,13 +73,17 @@ def load_font(size: int) -> ImageFont.ImageFont:
     return ImageFont.load_default()
 
 
-def draw_snes_pad(d: ImageDraw.ImageDraw, x0: int, y0: int, btn_mask: int, control_live: bool, fs) -> None:
+def draw_snes_pad(d: ImageDraw.ImageDraw, x0: int, y0: int, btn_mask: int, control_live: bool, forging: bool, fs) -> None:
     """Draw a clean compact live SNES controller widget showing real button presses."""
     d.rounded_rectangle([x0, y0, x0 + 472, y0 + 74], radius=6, fill=(22, 27, 34), outline=(48, 54, 61), width=1)
-    status_col = (74, 222, 128) if control_live else (148, 163, 184)
-    status_txt = "PLAYER CONTROL LIVE" if control_live else "BOOT / TRANSITION"
+    if control_live:
+        status_col, status_txt = (74, 222, 128), "PLAYER CONTROL LIVE"
+    elif forging:
+        status_col, status_txt = (250, 204, 21), "65C816 FORGING (~41 ms)"
+    else:
+        status_col, status_txt = (125, 211, 252), "STOCK SMW BOOT / OW"
     d.text((x0 + 14, y0 + 8), "SNES CONTROLLER", fill=(139, 148, 158), font=fs)
-    d.text((x0 + 306, y0 + 8), status_txt, fill=status_col, font=fs)
+    d.text((x0 + 276, y0 + 8), status_txt, fill=status_col, font=fs)
 
     # D-pad (LEFT / RIGHT)
     l_on = (btn_mask & BTN_LEFT) != 0
@@ -131,27 +135,32 @@ def render_hud(
     d.rectangle([0, 0, 2, OUT_H], fill=(48, 54, 61))
 
     control_live = (stage_cnt >= 1) and (gm == 0x14) and (end_t == 0)
+    forging_now = (stage_cnt >= 1) and (gm in (0x11, 0x12, 0x13))
 
     if stage_cnt == 0:
         accent = (56, 189, 248)
         p_bg, p_fg = (23, 37, 64), (125, 211, 252)
-        p_txt = "1. STOCK 1990 SMW -> YOSHI'S ISLAND 2" + (" (4x)" if ff_mode else "")
+        p_txt = "1. STOCK 1990 SMW -> YOSHI'S ISLAND 2" + (" (2x)" if ff_mode else "")
+    elif forging_now:
+        accent = (250, 204, 21)
+        p_bg, p_fg = (66, 48, 12), (253, 224, 71)
+        p_txt = f"2. 65C816 NEURAL FORGE #{stage_cnt} (~41 ms, $4202/$4203)"
     elif end_t > 0:
         accent = (250, 204, 21)
         p_bg, p_fg = (66, 48, 12), (253, 224, 71)
-        p_txt = f"★ GOAL TAPE CLEARED! -> FORGING STAGE #{stage_cnt + 1}"
+        p_txt = f"4. ★ GOAL TAPE CLEARED! -> OVERWORLD"
     elif gm == 0x0E and stage_cnt >= 1:
         accent = (168, 85, 247)
         p_bg, p_fg = (58, 28, 84), (216, 180, 254)
-        p_txt = f"OVERWORLD -> ENTERING NEURAL STAGE #{stage_cnt + 1}" + (" (4x)" if ff_mode else "")
+        p_txt = f"4. OVERWORLD -> ENTERING STAGE #{stage_cnt + 1}" + (" (3x)" if ff_mode else "")
     elif stage_cnt == 1:
         accent = (16, 185, 129)
         p_bg, p_fg = (16, 62, 42), (74, 222, 128)
-        p_txt = "▶ PLAYER CONTROL: NEURAL STAGE #1 (★ x 1)"
+        p_txt = "3. ▶ PLAYER CONTROL: NEURAL STAGE #1 (★ x 1)"
     else:
         accent = (168, 85, 247)
         p_bg, p_fg = (58, 28, 84), (216, 180, 254)
-        p_txt = f"▶ PLAYER CONTROL: NEURAL STAGE #{stage_cnt} (★ x {stage_cnt})"
+        p_txt = f"5. ▶ PLAYER CONTROL: NEURAL STAGE #{stage_cnt} (★ x {stage_cnt})"
 
     d.rectangle([0, 0, HUD_W, 6], fill=accent)
     d.text((20, 16), "SMW NEURAL INFINITE (1990 SNES)", fill=(240, 246, 252), font=ft)
@@ -179,7 +188,7 @@ def render_hud(
         ry += 23
 
     # Live SNES Controller Handover Panel
-    draw_snes_pad(d, 20, 304, btn_mask, control_live, fs)
+    draw_snes_pad(d, 20, 304, btn_mask, control_live, forging_now, fs)
 
     y2 = 390
     d.rounded_rectangle([20, y2, HUD_W - 20, y2 + 236], radius=6, fill=(22, 27, 34), outline=(48, 54, 61), width=1)
@@ -369,9 +378,20 @@ emu.addEventCallback(function()
     print(string.format("FORGE_EVT cnt=%d f=%d seed=$%02X%02X lfsr=$%02X%02X", cnt, f, seed_hi, seed_lo, lfsr_hi, lfsr_lo))
   end
 
-  -- Pacing: 4x during intro/Overworld transitions, 1x during real gameplay & Goal Tape celebration!
-  local ff_mode = (cnt == 0 and f > 200) or (ow2_f > 0 and stg2_f == 0)
-  local emit = (f >= 180) and ((ff_mode and (f % 8 == 0)) or ((not ff_mode) and (f % 2 == 0)))
+  -- Story pacing:
+  --   * Start at f=220 (iconic SMW Title Screen, zero black boot frames)
+  --   * 2x during Title Screen / File Select / Overworld (cnt == 0) so the viewer clearly sees stock 1990 SMW!
+  --   * 3x during Overworld transition between Stage 1 and Stage 2
+  --   * 1x real-time during GameMode $12/$13 Neural Forge, full gameplay, and Goal Tape clear!
+  local ff_intro = (cnt == 0 and f >= 220)
+  local ff_ow2   = (ow2_f > 0 and cnt == 1 and gm == 0x0E)
+  local ff_mode  = ff_intro or ff_ow2
+  local emit = false
+  if f >= 220 then
+    if ff_intro then emit = (f % 4 == 0)
+    elseif ff_ow2 then emit = (f % 6 == 0)
+    else emit = (f % 2 == 0) end
+  end
   if emit then
     local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
     local my = emu.read(0x0096, W) + emu.read(0x0097, W) * 256
@@ -474,12 +494,30 @@ end, emu.eventType.endFrame)
                 )
                 canvas[:, VIEW_W:, :] = hud
 
-                # Crisp transient handover banners on the gameplay viewport so the viewer NEVER misses control handoff
-                if cnt == 1 and stg1_f > 0 and 0 <= (snes_f - stg1_f) < 165:
+                # 5-Act Story Banners on gameplay viewport: Stock SMW -> 65C816 Forge -> Player Control -> Goal -> Stage #2
+                if cnt == 0:
                     overlay_handover_banner(
                         canvas,
-                        "▶ PLAYER TAKES CONTROL — NEURAL STAGE #1 READY",
-                        "65C816 forged 7 screens + Goal Gate in ~41 ms (HUD shows ★ x 1 + 1-UP chime)",
+                        "1. STOCK 1990 SUPER MARIO WORLD (USA) — 512 KiB LoROM",
+                        "Authentic SMW Title & Overworld -> walking Mario into Yoshi's Island 2",
+                        (56, 189, 248),
+                        fh,
+                        fs,
+                    )
+                elif cnt >= 1 and gm in (0x11, 0x12, 0x13):
+                    overlay_handover_banner(
+                        canvas,
+                        f"2. 65C816 NEURAL FORGE #{cnt} — ~41 ms ON 1990 SNES CPU",
+                        "Real $4202/$4203 multiplier writing 1,232 Map16 tiles + sprites + Goal Gate...",
+                        (250, 204, 21),
+                        fh,
+                        fs,
+                    )
+                elif cnt == 1 and gm == 0x14 and stg1_f > 0 and 0 <= (snes_f - stg1_f) < 165:
+                    overlay_handover_banner(
+                        canvas,
+                        "3. ▶ PLAYER TAKES CONTROL — NEURAL STAGE #1 READY",
+                        "Forge complete (~41 ms) · HUD shows ★ x 1 + 1-UP chime · full 60 FPS control",
                         (74, 222, 128),
                         fh,
                         fs,
@@ -487,16 +525,16 @@ end, emu.eventType.endFrame)
                 elif cnt == 1 and end_t > 0:
                     overlay_handover_banner(
                         canvas,
-                        "★ GOAL TAPE CLEARED — NEURAL STAGE #1 COMPLETE!",
+                        "4. ★ GOAL TAPE CLEARED — NEURAL STAGE #1 COMPLETE!",
                         "Authentic SMW Giant Goal Gate + Goal Tape ($7B) -> Overworld -> Forge Stage #2",
                         (250, 204, 21),
                         fh,
                         fs,
                     )
-                elif cnt >= 2 and stg2_f > 0 and 0 <= (snes_f - stg2_f) < 180:
+                elif cnt >= 2 and gm == 0x14 and stg2_f > 0 and 0 <= (snes_f - stg2_f) < 180:
                     overlay_handover_banner(
                         canvas,
-                        f"▶ PLAYER TAKES CONTROL — NEURAL STAGE #{cnt} (NEW LAYOUT)",
+                        f"5. ▶ PLAYER TAKES CONTROL — NEURAL STAGE #{cnt} (NEW BIOME)",
                         f"Fresh LFSR seed ${seed_u16:04X} -> new 65C816 Map16 terrain & sprites (HUD ★ x {cnt})",
                         (216, 180, 254),
                         fh,
