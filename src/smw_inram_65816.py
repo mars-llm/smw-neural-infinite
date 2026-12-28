@@ -24,38 +24,41 @@ except ImportError:
     import smw_spec as spec
     from train_smw_neural import smw_nn_forward_exact
 
-# State & scratch addresses in Bank $7F ($7F:A800-$7F:A8FF, verified 0-write pocket, DBR=$7F)
-ST_LFSR_LO = 0xA800
-ST_LFSR_HI = 0xA801
-ST_STAGE_CNT = 0xA802
-ST_MAGIC_0 = 0xA803     # 'S'
-ST_MAGIC_1 = 0xA804     # 'M'
-ST_LAST_SEED_LO = 0xA805
-ST_LAST_SEED_HI = 0xA806
-ST_MAGIC_2 = 0xA807     # 'W'
-ST_MAGIC_3 = 0xA808     # '1'
-ST_X_VEC = 0xA810       # 16 B ($A810-$A81F)
-ST_H_VEC = 0xA820       # 16 B ($A820-$A82F)
-ST_ACC_LO = 0xA830      # 2 B signed 16-bit accumulator
-ST_ACC_HI = 0xA831
-ST_BEST_LO = 0xA832     # 2 B signed 16-bit best score
-ST_BEST_HI = 0xA833
-ST_PREV_CLS = 0xA834
-ST_BEST_CLS = 0xA835
-ST_CHUNK_IDX = 0xA836
-ST_OUT_J = 0xA837
-ST_MAP_OFF_LO = 0xA838  # 2 B current screen/chunk base offset in $7EC800/$7FC800
-ST_MAP_OFF_HI = 0xA839
-ST_W_IDX_LO = 0xA83A    # 2 B weight table offset
-ST_W_IDX_HI = 0xA83B
-ST_CUR_CLS = 0xA83C
-ST_ROW_CNT = 0xA83D
-ST_TBL_IDX_LO = 0xA83E  # 2 B archetype table index
-ST_TBL_IDX_HI = 0xA83F
-ST_IN_I = 0xA840
-ST_SCR_IDX = 0xA841
-ST_SUB_CHUNK = 0xA842
-ST_LAST_F = 0xA843      # Debounce: last $7E:0013 frame when forge ran (1 forge per GM $12 load)
+# State & scratch addresses in Bank $7F ($7F:B000-$7F:B1FF, verified 0-write pocket, DBR=$7F)
+ST_LFSR_LO = 0xB000
+ST_LFSR_HI = 0xB001
+ST_STAGE_CNT = 0xB002
+ST_MAGIC_0 = 0xB003     # 'S'
+ST_MAGIC_1 = 0xB004     # 'M'
+ST_LAST_SEED_LO = 0xB005
+ST_LAST_SEED_HI = 0xB006
+ST_MAGIC_2 = 0xB007     # 'W'
+ST_MAGIC_3 = 0xB008     # '1'
+ST_X_VEC = 0xB010       # 16 B ($B010-$B01F)
+ST_H_VEC = 0xB020       # 16 B ($B020-$B02F)
+ST_ACC_LO = 0xB030      # 2 B signed 16-bit accumulator
+ST_ACC_HI = 0xB031
+ST_BEST_LO = 0xB032     # 2 B signed 16-bit best score
+ST_BEST_HI = 0xB033
+ST_PREV_CLS = 0xB034
+ST_BEST_CLS = 0xB035
+ST_CHUNK_IDX = 0xB036
+ST_OUT_J = 0xB037
+ST_MAP_OFF_LO = 0xB038  # 2 B current screen/chunk base offset in $7EC800/$7FC800
+ST_MAP_OFF_HI = 0xB039
+ST_W_IDX_LO = 0xB03A    # 2 B weight table offset
+ST_W_IDX_HI = 0xB03B
+ST_CUR_CLS = 0xB03C
+ST_ROW_CNT = 0xB03D
+ST_TBL_IDX_LO = 0xB03E  # 2 B archetype table index
+ST_TBL_IDX_HI = 0xB03F
+ST_IN_I = 0xB040
+ST_SCR_IDX = 0xB041
+ST_SUB_CHUNK = 0xB042
+ST_LAST_F = 0xB043      # Debounce: last $7E:0013 frame when forge ran (1 forge per GM $12 load)
+ST_SPR_IDX = 0xB044     # Current write offset into $7F:B100 WRAM sprite list!
+ST_OLD_PREV = 0xB045    # Previous chunk class before current chunk (for fair post-pit enemy guard)
+ST_SPR_BUF = 0xB100     # $7F:B100-$7F:B1FF: generated SMW sprite list (header + 3B entries + $FF)
 
 
 def build_archetype_templates() -> tuple[bytes, bytes]:
@@ -78,8 +81,9 @@ def build_archetype_templates() -> tuple[bytes, bytes]:
             grid[10][c] = spec.TILE_DIRT_FILL
 
         if cls_id == 0:
-            # flat_run: clean grass runway + 1 coin at row 22
-            grid[6][2] = spec.TILE_COIN
+            # flat_run: clean grass runway + floating cement step + coin above
+            grid[5][2] = spec.TILE_CEMENT
+            grid[3][2] = spec.TILE_COIN
         elif cls_id == 1:
             # coin_arc: parabolic 4-coin jump arc (rows 20..21)
             grid[5][0] = spec.TILE_COIN
@@ -87,39 +91,43 @@ def build_archetype_templates() -> tuple[bytes, bytes]:
             grid[4][2] = spec.TILE_COIN
             grid[5][3] = spec.TILE_COIN
         elif cls_id == 2:
-            # q_coin_row: Turn / ?(Coin) / Turn at row 20 (r=4) + coin above
+            # q_coin_row: Turn / ?(Coin) / Turn at row 20 (r=4) + 2 coins above
             grid[4][0] = spec.TILE_TURN_BLOCK
             grid[4][1] = spec.TILE_Q_COIN
             grid[4][2] = spec.TILE_TURN_BLOCK
             grid[2][1] = spec.TILE_COIN
+            grid[2][2] = spec.TILE_COIN
         elif cls_id == 3:
-            # q_powerup: Turn / ?(PowerUp) / Turn at row 20 (r=4)
-            grid[4][1] = spec.TILE_TURN_BLOCK
-            grid[4][2] = spec.TILE_Q_POWERUP
-            grid[4][3] = spec.TILE_TURN_BLOCK
+            # q_powerup: Turn / ?(PowerUp $0126) / Turn at row 20 (r=4), col 3 open for jump clearance
+            grid[4][0] = spec.TILE_TURN_BLOCK
+            grid[4][1] = spec.TILE_Q_POWERUP
+            grid[4][2] = spec.TILE_TURN_BLOCK
+            grid[2][1] = spec.TILE_COIN
         elif cls_id == 4:
-            # pipe_low: 2-tile-wide Green Pipe (height 2: rows 22..23 -> r=6..7) at cols 1..2
+            # pipe_low: 2-tile-wide Green Pipe (height 2: rows 22..23 -> r=6..7) + guide coins
             grid[6][1] = spec.TILE_PIPE_TL
             grid[6][2] = spec.TILE_PIPE_TR
             grid[7][1] = spec.TILE_PIPE_BL
             grid[7][2] = spec.TILE_PIPE_BR
+            grid[4][1] = spec.TILE_COIN
+            grid[4][2] = spec.TILE_COIN
         elif cls_id == 5:
-            # pipe_tall: 2-tile-wide Green Pipe (height 3: rows 21..23 -> r=5..7) at cols 1..2
+            # pipe_tall: 2-tile-wide Green Pipe (height 3: rows 21..23 -> r=5..7) + guide coin
             grid[5][1] = spec.TILE_PIPE_TL
             grid[5][2] = spec.TILE_PIPE_TR
             grid[6][1] = spec.TILE_PIPE_BL
             grid[6][2] = spec.TILE_PIPE_BR
             grid[7][1] = spec.TILE_PIPE_BL
             grid[7][2] = spec.TILE_PIPE_BR
+            grid[3][1] = spec.TILE_COIN
         elif cls_id == 6:
-            # elevated_ledge: raised grass platform at row 21 (r=5) + dirt fill + 2 coins above
+            # elevated_ledge: 2-tile-high grass platform at row 22 (r=6) -> full 2-tile clearance under row-20 blocks!
             for c in range(4):
-                grid[5][c] = spec.TILE_GRASS_TOP
-                grid[6][c] = spec.TILE_DIRT_FILL
+                grid[6][c] = spec.TILE_GRASS_TOP
                 grid[7][c] = spec.TILE_DIRT_FILL
                 grid[8][c] = spec.TILE_DIRT_FILL
-            grid[3][1] = spec.TILE_COIN
-            grid[3][2] = spec.TILE_COIN
+            grid[4][1] = spec.TILE_COIN
+            grid[4][2] = spec.TILE_COIN
         elif cls_id == 7:
             # pit_gap: 2-tile bottomless pit on cols 1..2 (takeoff col 0 & landing col 3 solid!)
             for r in (8, 9, 10):
@@ -276,9 +284,9 @@ def build_smw_65816_payload(
     a.op(0x5A)                    # PHY
     a.imm8(0xE2, 0x30)            # SEP #$30 (8-bit A, X, Y)
 
-    # Guard: only forge horizontal levels with >= 16 screens (skip Yoshi House / Intro!)
+    # Guard: only forge horizontal levels with >= 10 screens (skip Yoshi House / Intro!)
     a.long24(0xAF, 0x7E0000 | spec.SMW_NUM_SCREENS)  # LDA.l $7E005D
-    a.imm8(0xC9, 16)              # CMP #16
+    a.imm8(0xC9, 10)              # CMP #10
     a.rel8(0xB0, "do_forge")      # BCS do_forge
     a.rel16(0x82, "exit_done")    # BRL exit_done
 
@@ -348,13 +356,16 @@ def build_smw_65816_payload(
     a.abs16(0xEE, ST_STAGE_CNT)   # INC ST_STAGE_CNT
 
     # Initialize stage loop: PREV_CLS = 0, CHUNK_IDX = 0, SCR_IDX = 1, SUB_CHUNK = 0
+    # Initialize WRAM sprite list at $7F:A900 (byte 0 = $00 header, ST_SPR_IDX = 1)
     # MAP_OFF = Screen 1 row 16 col 0 = 1 * 0x1B0 + 16 * 16 = 0x02B0
     a.imm8(0xA9, 0x00)
     a.abs16(0x8D, ST_PREV_CLS)
     a.abs16(0x8D, ST_CHUNK_IDX)
     a.abs16(0x8D, ST_SUB_CHUNK)
+    a.abs16(0x8D, ST_SPR_BUF)     # Sprite list header byte = $00
     a.imm8(0xA9, 0x01)
     a.abs16(0x8D, ST_SCR_IDX)
+    a.abs16(0x8D, ST_SPR_IDX)
     a.imm8(0xA9, 0xB0)
     a.abs16(0x8D, ST_MAP_OFF_LO)
     a.imm8(0xA9, 0x02)
@@ -643,6 +654,8 @@ def build_smw_65816_payload(
     a.abs16(0x8D, ST_BEST_CLS)
 
     a.label("guard_ok")
+    a.abs16(0xAD, ST_PREV_CLS)
+    a.abs16(0x8D, ST_OLD_PREV)    # Preserve previous chunk class for fair enemy placement!
     a.abs16(0xAD, ST_BEST_CLS)
     a.abs16(0x8D, ST_PREV_CLS)
     a.abs16(0x8D, ST_CUR_CLS)
@@ -694,6 +707,53 @@ def build_smw_65816_payload(
     a.abs16(0xCE, ST_ROW_CNT)     # DEC ST_ROW_CNT
     a.rel8(0xD0, "emit_row_lp")
 
+    # Terrain-matched enemy spawn: 1 clean enemy per screen at SUB_CHUNK == 3 (col 13 = $D0)
+    # Never on a pipe, never on a pit, and NEVER immediately after a pit (fair landing pad!)
+    a.imm8(0xE2, 0x10)            # SEP #$10 (8-bit X, Y)
+    a.abs16(0xAD, ST_SUB_CHUNK)
+    a.imm8(0xC9, 3)
+    a.rel8(0xD0, "skip_enemy")
+    a.abs16(0xAD, ST_OLD_PREV)
+    a.imm8(0xC9, spec.PIT_CLASS_ID)
+    a.rel8(0xF0, "skip_enemy")    # Never spawn enemy right after a pit!
+    a.abs16(0xAD, ST_CUR_CLS)
+    a.imm8(0xC9, 4)               # cls 4 (pipe_low), 5 (pipe_tall), 7 (pit) -> skip!
+    a.rel8(0x90, "spawn_ground_e")
+    a.imm8(0xC9, 6)               # cls 6 (elevated_ledge) -> spawn Red Koopa ($05, stays on ledge!)
+    a.rel8(0xD0, "skip_enemy")
+    a.abs16(0xAE, ST_SPR_IDX)
+    a.imm8(0xA9, 0x41)            # y=20 (on 2-tile elevated grass ledge at row 22)
+    a.abs16(0x9D, ST_SPR_BUF)
+    a.op(0xE8)
+    a.abs16(0xAD, ST_SCR_IDX)
+    a.imm8(0x09, 0xD0)
+    a.abs16(0x9D, ST_SPR_BUF)
+    a.op(0xE8)
+    a.imm8(0xA9, spec.SPR_RED_KOOPA)
+    a.abs16(0x9D, ST_SPR_BUF)
+    a.op(0xE8)
+    a.abs16(0x8E, ST_SPR_IDX)
+    a.rel8(0x80, "skip_enemy")
+    a.label("spawn_ground_e")
+    a.imm8(0xA9, 0x61)            # y=22 (on ground floor)
+    a.abs16(0xAE, ST_SPR_IDX)     # LDX ST_SPR_IDX (8-bit)
+    a.abs16(0x9D, ST_SPR_BUF)     # b0 = Y byte ($61)
+    a.op(0xE8)                    # INX
+    a.abs16(0xAD, ST_SCR_IDX)
+    a.imm8(0x09, 0xD0)            # x=13 (col 13, clean fair runway) | scr_lo4
+    a.abs16(0x9D, ST_SPR_BUF)     # b1 = (x<<4) | scr
+    a.op(0xE8)                    # INX
+    a.abs16(0xAD, ST_LFSR_HI)
+    a.imm8(0x29, 0x03)            # Select enemy from 4 authentic SMW enemies
+    a.op(0xDA)                    # PHX (save spr write index)
+    a.op(0xAA)                    # TAX (enemy idx 0..3)
+    a.long24(0xBF, "tbl_enemies") # LDA.l tbl_enemies,X
+    a.op(0xFA)                    # PLX (restore spr write index)
+    a.abs16(0x9D, ST_SPR_BUF)     # b2 = sprite ID ($04, $05, $0F, or $AB)
+    a.op(0xE8)                    # INX
+    a.abs16(0x8E, ST_SPR_IDX)     # Save updated ST_SPR_IDX
+    a.label("skip_enemy")
+
     # Advance SUB_CHUNK (0..3) and MAP_OFF (+4 within screen, or next screen)
     a.abs16(0xEE, ST_SUB_CHUNK)
     a.abs16(0xAD, ST_SUB_CHUNK)
@@ -712,6 +772,7 @@ def build_smw_65816_payload(
     a.label("next_screen")
     a.imm8(0xA9, 0x00)
     a.abs16(0x8D, ST_SUB_CHUNK)
+    a.abs16(0xEE, ST_SCR_IDX)     # INC ST_SCR_IDX
     # Next screen: MAP_OFF += (0x1B0 - 12) = 0x1A4!
     a.imm8(0xC2, 0x20)
     a.op(0x18)
@@ -725,8 +786,99 @@ def build_smw_65816_payload(
     a.abs16(0xEE, ST_CHUNK_IDX)
     a.abs16(0xAD, ST_CHUNK_IDX)
     a.imm8(0xC9, spec.SMW_TOTAL_CHUNKS)
-    a.rel8(0xF0, "restore_nmi")
+    a.rel8(0xF0, "build_goal_and_handover")
     a.rel16(0x82, "chunk_loop")
+
+    # ------------------------------------------------------------------
+    # 7. Build Authentic SMW Giant Goal Gate on Screen 8 + Flat Screen 9
+    #    + Goal Tape Sprite ($7B) + Player Handover Cue (Stage Star + Chime)
+    # ------------------------------------------------------------------
+    a.label("build_goal_and_handover")
+    a.imm8(0xC2, 0x10)            # REP #$10 (16-bit X, Y)
+    # Clear rows 15..23 of Screens 8 & 9 to SKY ($0025), rows 24=$100, 25..26=$03F
+    # Screen 8 starts at 8 * 0x1B0 = 0x0D80; row 15 = +0x0F0 -> 0x0E70 (12 rows * 16 = 192 B)
+    # Screen 9 starts at 9 * 0x1B0 = 0x0F30; row 15 = +0x0F0 -> 0x1020
+    for scr_base in (spec.SMW_GOAL_SCREEN * spec.SMW_SCREEN_STRIDE, (spec.SMW_GOAL_SCREEN + 1) * spec.SMW_SCREEN_STRIDE):
+        # Rows 15..23 = 9*16 = 144 tiles -> SKY ($0025)
+        a.imm16(0xA2, scr_base + 15 * 16)
+        a.imm16(0xA0, 144)
+        lbl_sky = f"goal_sky_{scr_base:04x}"
+        a.label(lbl_sky)
+        a.imm8(0xA9, spec.TILE_SKY & 0xFF)
+        a.long24(0x9F, spec.SMW_MAP16_LO_BASE)
+        a.imm8(0xA9, (spec.TILE_SKY >> 8) & 0xFF)
+        a.long24(0x9F, spec.SMW_MAP16_HI_BASE)
+        a.op(0xE8)
+        a.op(0x88)
+        a.rel8(0xD0, lbl_sky)
+        # Row 24 = 16 tiles -> GRASS TOP ($0100)
+        a.imm16(0xA0, 16)
+        lbl_gr = f"goal_gr_{scr_base:04x}"
+        a.label(lbl_gr)
+        a.imm8(0xA9, spec.TILE_GRASS_TOP & 0xFF)
+        a.long24(0x9F, spec.SMW_MAP16_LO_BASE)
+        a.imm8(0xA9, (spec.TILE_GRASS_TOP >> 8) & 0xFF)
+        a.long24(0x9F, spec.SMW_MAP16_HI_BASE)
+        a.op(0xE8)
+        a.op(0x88)
+        a.rel8(0xD0, lbl_gr)
+        # Rows 25..26 = 32 tiles -> DIRT FILL ($003F)
+        a.imm16(0xA0, 32)
+        lbl_dt = f"goal_dt_{scr_base:04x}"
+        a.label(lbl_dt)
+        a.imm8(0xA9, spec.TILE_DIRT_FILL & 0xFF)
+        a.long24(0x9F, spec.SMW_MAP16_LO_BASE)
+        a.imm8(0xA9, (spec.TILE_DIRT_FILL >> 8) & 0xFF)
+        a.long24(0x9F, spec.SMW_MAP16_HI_BASE)
+        a.op(0xE8)
+        a.op(0x88)
+        a.rel8(0xD0, lbl_dt)
+
+    # Stamp Giant Goal Gate posts on Screen 8 (col 13 & col 15, rows 15..23)
+    g8_r15 = spec.SMW_GOAL_SCREEN * spec.SMW_SCREEN_STRIDE + 15 * 16
+    a.imm8(0xA9, spec.TILE_GOAL_LT & 0xFF)
+    a.long24(0x8F, spec.SMW_MAP16_LO_BASE + g8_r15 + 13)
+    a.imm8(0xA9, spec.TILE_GOAL_RT & 0xFF)
+    a.long24(0x8F, spec.SMW_MAP16_LO_BASE + g8_r15 + 15)
+    for gr in range(16, 24):
+        row_off = spec.SMW_GOAL_SCREEN * spec.SMW_SCREEN_STRIDE + gr * 16
+        a.imm8(0xA9, spec.TILE_GOAL_LB & 0xFF)
+        a.long24(0x8F, spec.SMW_MAP16_LO_BASE + row_off + 13)
+        a.imm8(0xA9, spec.TILE_GOAL_RB & 0xFF)
+        a.long24(0x8F, spec.SMW_MAP16_LO_BASE + row_off + 15)
+
+    # Append authentic Goal Tape Sprite ($7B) at (scr=8, x=14, y=23) + $FF terminator
+    a.imm8(0xE2, 0x10)            # SEP #$10 (8-bit X)
+    a.abs16(0xAE, ST_SPR_IDX)
+    a.imm8(0xA9, 0x71)            # y=23 ($71)
+    a.abs16(0x9D, ST_SPR_BUF)
+    a.op(0xE8)
+    a.imm8(0xA9, 0xE0 | spec.SMW_GOAL_SCREEN)  # x=14, scr=8 ($E8)
+    a.abs16(0x9D, ST_SPR_BUF)
+    a.op(0xE8)
+    a.imm8(0xA9, spec.SPR_GOAL_TAPE)  # $7B Goal Tape!
+    a.abs16(0x9D, ST_SPR_BUF)
+    a.op(0xE8)
+    a.imm8(0xA9, 0xFF)            # End of SMW sprite list
+    a.abs16(0x9D, ST_SPR_BUF)
+
+    # Point SMW's 24-bit Sprite List Pointer ($7E:00CE..$00D0) to $7F:A900!
+    a.imm8(0xA9, ST_SPR_BUF & 0xFF)
+    a.long24(0x8F, 0x7E0000 | spec.SMW_SPRITE_PTR_LO)
+    a.imm8(0xA9, (ST_SPR_BUF >> 8) & 0xFF)
+    a.long24(0x8F, 0x7E0000 | (spec.SMW_SPRITE_PTR_LO + 1))
+    a.imm8(0xA9, 0x7F)
+    a.long24(0x8F, 0x7E0000 | (spec.SMW_SPRITE_PTR_LO + 2))
+
+    # Set level length to 10 screens (Screens 0..9 -> Goal Tape on Screen 8!)
+    a.imm8(0xA9, spec.SMW_TOTAL_PLAY_SCREENS)
+    a.long24(0x8F, 0x7E0000 | spec.SMW_NUM_SCREENS)
+
+    # Clear Player Handover Cue: Status Bar Star Counter = STAGE_CNT + 1-UP Ready Chime!
+    a.abs16(0xAD, ST_STAGE_CNT)
+    a.long24(0x8F, 0x7E0000 | spec.SMW_BONUS_STARS)
+    a.imm8(0xA9, 0x05)            # 1-UP / Ready Chime on $7E:1DFC
+    a.long24(0x8F, 0x7E0000 | spec.SMW_SFX_1DFC)
 
     a.label("restore_nmi")
     a.long24(0xAF, 0x004210)      # Read RDNMI ($4210) to clear pending NMI latch
@@ -760,6 +912,8 @@ def build_smw_65816_payload(
     a.raw(arch_lo)
     a.label("tbl_arch_hi")
     a.raw(arch_hi)
+    a.label("tbl_enemies")
+    a.raw([spec.SPR_GREEN_KOOPA, spec.SPR_RED_KOOPA, spec.SPR_GOOMBA, spec.SPR_REX])
 
     raw_bytes, labels = a.assemble()
     return SMW65816Payload(

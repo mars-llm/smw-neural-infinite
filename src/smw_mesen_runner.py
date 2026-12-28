@@ -122,7 +122,7 @@ end, emu.eventType.inputPolled)
 -- Hook GameMode $12 entry ($00:A59C) on UNMODIFIED ROM via JSL into WRAM $7F9000!
 emu.addMemoryCallback(function()
   local nscr = emu.read(0x005D, W)
-  if armed_for_gm12 and not in_forge and ow_f > 0 and nscr >= 16 then
+  if armed_for_gm12 and not in_forge and ow_f > 0 and nscr >= 10 then
     if not loaded_wram then
       loaded_wram = true
       for i = 1, #PAYLOAD do
@@ -235,7 +235,7 @@ def main() -> None:
                 n_pwr = sum(1 for c in archs if c == 3)
                 print(
                     f"  -> SMW Stage {parts['stage']} EXACT-SEED PARITY PASS "
-                    f"(2,464/2,464 Map16 tiles = 4,928 B, seed=0x{seed_u16:04X}, "
+                    f"({len(lo_bytes):,}/{len(lo_bytes):,} Map16 tiles = {len(lo_bytes)*2:,} B, seed=0x{seed_u16:04X}, "
                     f"lfsr_end=0x{lfsr_end:04X}, {cycles:,} cyc = {ms:.2f} ms, "
                     f"pipes={n_pipes}, powerups={n_pwr}, pits={n_pits})"
                 )

@@ -130,12 +130,15 @@ try:
             lo_b, hi_b = bytes.fromhex(parts["lo"]), bytes.fromhex(parts["hi"])
             exp_lo, exp_hi, _, exp_lfsr = simulate_smw_stage_python(seed, payload)
             assert lo_b == exp_lo and hi_b == exp_hi and lfsr_end == exp_lfsr, "Mode 2 parity mismatch!"
-            print(f"PASS: Standalone patched SMW ROM exact-seed parity verified (2,464/2,464 Map16 tiles, seed=0x{seed:04X})!")
+            print(f"PASS: Standalone patched SMW ROM exact-seed parity verified ({len(lo_b):,}/{len(lo_b):,} Map16 tiles, seed=0x{seed:04X})!")
             ok = True
     assert ok, "No PATCHED_FORGE output!"
 finally:
     tf.unlink(missing_ok=True)
 PY
+  "$PYTHON" src/patch_smw.py --emit-patch-bundle "$WORK/smw_patch_payload.bin"
+  cmp -s "$WORK/smw_patch_payload.bin" "web/smw_patch_payload.bin"
+  echo "PASS: Clean-room web/smw_patch_payload.bin matches builder bit-for-bit!"
   PASSED=$((PASSED + 1))
 else
   echo "SKIP: Local gitignored $ROM_PATH or Mesen 2 not found."

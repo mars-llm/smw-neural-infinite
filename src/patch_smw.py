@@ -93,12 +93,52 @@ def patch_smw_rom(base_rom: bytes, weights_path: Path | None = None) -> bytes:
     return bytes(out)
 
 
+def build_clean_room_patch_bundle(weights_path: Path | None = None) -> bytes:
+    """Emit a deterministic clean-room SMW1 binary bundle (zero Nintendo bytes) for web/index.html."""
+    payload = build_smw_65816_payload(origin_24=BANKF_CODE_ADDR24, weights_path=weights_path)
+    tramp = bytes([
+        0x22,
+        BANKF_CODE_ADDR24 & 0xFF,
+        (BANKF_CODE_ADDR24 >> 8) & 0xFF,
+        (BANKF_CODE_ADDR24 >> 16) & 0xFF,
+        0x4C,
+        GM12_ORIG_HANDLER & 0xFF,
+        (GM12_ORIG_HANDLER >> 8) & 0xFF,
+    ])
+    header = struct.pack(
+        "<4sI20sIHHIIII",
+        b"SMW1",
+        spec.SMW_ROM_SIZE,
+        bytes.fromhex(spec.SMW_USA_SHA1),
+        GM12_PTR_FILE_OFF,
+        GM12_ORIG_HANDLER,
+        BANK0_TRAMP_ADDR,
+        BANK0_TRAMP_FILE_OFF,
+        BANKF_CODE_FILE_OFF,
+        len(tramp),
+        len(payload.code_and_data),
+    )
+    return header + tramp + payload.code_and_data
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Patch Super Mario World (USA).sfc into Endless Neural SMW.")
-    parser.add_argument("--base-rom", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--base-rom", type=Path, default=None)
+    parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument("--emit-patch-bundle", type=Path, default=None)
     parser.add_argument("--weights", type=Path, default=None)
     args = parser.parse_args()
+
+    if args.emit_patch_bundle is not None:
+        bundle = build_clean_room_patch_bundle(weights_path=args.weights)
+        args.emit_patch_bundle.parent.mkdir(parents=True, exist_ok=True)
+        args.emit_patch_bundle.write_bytes(bundle)
+        print(f"[OK] Wrote clean-room SMW1 patch bundle: {args.emit_patch_bundle} ({len(bundle):,} B)")
+        if args.base_rom is None:
+            return
+
+    if args.base_rom is None or args.out is None:
+        parser.error("--base-rom and --out are required unless --emit-patch-bundle is used alone.")
 
     if args.base_rom.resolve() == args.out.resolve():
         parser.error("--out must not overwrite --base-rom in place.")
