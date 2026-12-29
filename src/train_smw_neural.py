@@ -839,18 +839,21 @@ def main() -> None:
     pit_test[9, :] = spec.CLS_GROUND
     pit_test[9, 10:13] = spec.CLS_SKY
     pit_test[6, :] = spec.CLS_GROUND
-    assert not check_stage_playable(pit_test, big_mario=True), "BFS regression: crossed 3-tile pit under low ceiling!"
+    if check_stage_playable(pit_test, big_mario=True):
+        raise RuntimeError("BFS regression: crossed 3-tile pit under low ceiling!")
     ov_test = np.zeros((10, 112), dtype=np.int32)
     ov_test[9, :] = spec.CLS_GROUND
     ov_test[7, 10] = spec.CLS_PIPE_L
     ov_test[6, 11] = spec.CLS_PIPE_L
     ov_rep, _ = apply_minimal_guardrail(ov_test)
-    assert check_pipe_integrity(ov_rep), "Guardrail regression: overlapping PIPE_L produced malformed pipe!"
+    if not check_pipe_integrity(ov_rep):
+        raise RuntimeError("Guardrail regression: overlapping PIPE_L produced malformed pipe!")
     rp_test = np.zeros((10, 112), dtype=np.int32)
     rp_test[9, :] = spec.CLS_GROUND
     rp_test[8, 10] = spec.CLS_PIPE_L; rp_test[8, 11] = spec.CLS_PIPE_R
     rp_test[9, 11] = spec.CLS_SKY
-    assert not check_pipe_integrity(rp_test), "Pipe integrity regression: accepted pipe with pit under PIPE_R!"
+    if check_pipe_integrity(rp_test):
+        raise RuntimeError("Pipe integrity regression: accepted pipe with pit under PIPE_R!")
     train_and_save(args.out, epochs=args.epochs, seed=args.seed)
 
 

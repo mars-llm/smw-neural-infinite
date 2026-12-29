@@ -3,7 +3,7 @@
 """Mode 1: Unmodified-ROM In-WRAM 65C816 Neural Level Forge Verifier (Mesen 2 SNES).
 
 Boots an UNMODIFIED Super Mario World (USA).sfc (0 / 524,288 B ROM patched) in
-cycle-accurate Mesen 2, loads the 3,854 B phase-free per-tile 65C816 neural engine
+cycle-accurate Mesen 2, loads the 3,851 B phase-free per-tile 65C816 neural engine
 into persistent WRAM ($7F:A000), triggers JSL $7F:A000 at GameMode $12 ($00:A59C,
 right after LoadLevel fills $7E:C800/$7F:C800 and before PrepareLevel draws VRAM),
 and verifies:

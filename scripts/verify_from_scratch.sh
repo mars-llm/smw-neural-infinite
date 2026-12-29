@@ -46,7 +46,7 @@ else
   SKIPPED=$((SKIPPED + 1))
 fi
 
-echo "=== [5/6] Mode 2: Clean-Room Bundle, Browser JS Parity & Native Goal-to-Goal Mesen 2 Test ==="
+echo "=== [5/6] Mode 2: Clean-Room Bundle, Browser JS 112-Col Parity & Stage 1 Goal -> Native Stage 2 Mesen 2 Test ==="
 "$PYTHON" src/patch_smw.py --emit-patch-bundle "$WORK/smw_patch_payload.bin"
 cmp -s "$WORK/smw_patch_payload.bin" "web/smw_patch_payload.bin"
 echo "PASS: Clean-room web/smw_patch_payload.bin matches builder bit-for-bit!"
@@ -59,23 +59,30 @@ if [[ -f "$ROM_PATH" ]]; then
 import json, numpy as np
 from src.train_smw_neural import rollout_stage_exact
 d = np.load("weights/smw_neural_658b.npz")
-_, rep, _, _ = rollout_stage_exact(0x1939, d["w1"].astype(np.int32), d["b1"].astype(np.int32), d["w2"].astype(np.int32), d["b2"].astype(np.int32))
-print(json.dumps(rep[:, :16].tolist()))
-' > "$WORK/py_preview_1939.json"
-    node - "$ROM_PATH" "$WORK/smw_patched.sfc" "web/smw_patch_payload.bin" "web/index.html" "$WORK/py_preview_1939.json" <<'JS'
+w1, b1, w2, b2 = d["w1"].astype(np.int32), d["b1"].astype(np.int32), d["w2"].astype(np.int32), d["b2"].astype(np.int32)
+out = {}
+for s in (0x1939, 0x12AB, 0x4D57):
+    _, rep, _, _ = rollout_stage_exact(s, w1, b1, w2, b2)
+    out[str(s)] = rep.tolist()
+print(json.dumps(out))
+' > "$WORK/py_stages_3seeds.json"
+    node - "$ROM_PATH" "$WORK/smw_patched.sfc" "web/smw_patch_payload.bin" "web/index.html" "$WORK/py_stages_3seeds.json" <<'JS'
 const fs = require("fs");
-const [romPath, pyOutPath, bundlePath, htmlPath, previewJsonPath] = process.argv.slice(2);
+const [romPath, pyOutPath, bundlePath, htmlPath, stagesJsonPath] = process.argv.slice(2);
 const html = fs.readFileSync(htmlPath, "utf8");
 const mPatch = html.match(/function parseBundle[\s\S]*?function patchSmwBytes[\s\S]*?\n      \}/);
-const mPrev = html.match(/function runExactPerTileNeuralScreen[\s\S]*?\n      \}/);
-if (!mPatch || !mPrev) throw new Error("SMW2 JS functions not found in web/index.html");
-const run = new Function("buf", "raw", mPatch[0] + "\n" + mPrev[0] + `
+const mStage = html.match(/function runExactPerTileNeuralStage[\s\S]*?\n      \}/);
+if (!mPatch || !mStage) throw new Error("SMW2 JS functions not found in web/index.html");
+const run = new Function("buf", "raw", mPatch[0] + "\n" + mStage[0] + `
   const bundle = parseBundle(buf);
   const patched = patchSmwBytes(bundle, raw).out;
   let doubleRejected = false;
   try { patchSmwBytes(bundle, patched); } catch (e) { doubleRejected = true; }
-  const preview = runExactPerTileNeuralScreen(0x1939, bundle.weights).map((r) => Array.from(r));
-  return { patched, doubleRejected, preview };
+  const stages = {};
+  for (const s of [0x1939, 0x12AB, 0x4D57]) {
+    stages[String(s)] = runExactPerTileNeuralStage(s, bundle.weights).map((r) => Array.from(r));
+  }
+  return { patched, doubleRejected, stages };
 `);
 const b = fs.readFileSync(bundlePath);
 const res = run(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), new Uint8Array(fs.readFileSync(romPath)));
@@ -83,9 +90,14 @@ const pyOut = new Uint8Array(fs.readFileSync(pyOutPath));
 if (!res.doubleRejected) throw new Error("JS double-patch guard failed!");
 if (res.patched.length !== pyOut.length) throw new Error("Length mismatch");
 for (let i = 0; i < pyOut.length; i++) if (res.patched[i] !== pyOut[i]) throw new Error("Byte diff at " + i);
-const pyPrev = JSON.parse(fs.readFileSync(previewJsonPath, "utf8"));
-if (JSON.stringify(res.preview) !== JSON.stringify(pyPrev)) throw new Error("JS live preview != Python reference!");
-console.log("PASS: Browser JS (patchSmwBytes + double-patch guard + 112-col neural preview) <-> Python 0-diff parity!");
+const pyStages = JSON.parse(fs.readFileSync(stagesJsonPath, "utf8"));
+let totalCells = 0;
+for (const [k, pyGrid] of Object.entries(pyStages)) {
+  const jsGrid = res.stages[k];
+  if (JSON.stringify(jsGrid) !== JSON.stringify(pyGrid)) throw new Error("JS 112-col stage != Python for seed " + k);
+  totalCells += pyGrid.length * pyGrid[0].length;
+}
+console.log(`PASS: Browser JS (patchSmwBytes + double-patch guard + full ${totalCells}-cell 3-seed 112-col neural rollout) <-> Python 0-diff parity!`);
 JS
   else
     echo "SKIP: node not found — skipped browser JS <-> Python SMW2 parity check."
@@ -112,6 +124,10 @@ local f = 0
 local ow_f = 0
 local last_cnt = 0
 local goal_touched = false
+local seen_gm10_post_goal = false
+local kicked_to_ow = false
+local gm_trace = {{}}
+local last_tr_gm = -1
 local jump_hold, spin_jump, prev_j = 0, false, false
 
 local function read_tile(col, row)
@@ -207,12 +223,18 @@ emu.addEventCallback(function()
     goal_touched = true
     print("PATCHED_GOAL_CLEARED cnt=1 f=" .. tostring(f))
   end
+  if goal_touched and last_cnt == 1 then
+    if gm ~= last_tr_gm then last_tr_gm = gm; gm_trace[#gm_trace + 1] = string.format("%02X", gm) end
+    if gm == 0x0F or gm == 0x10 or gm == 0x11 then seen_gm10_post_goal = true end
+    if gm == 0x0E then kicked_to_ow = true end
+  end
   if last_cnt >= 2 and goal_touched then
+    print(string.format("PATCHED_TRANSITION gm10=%s ow=%s trace=%s", tostring(seen_gm10_post_goal), tostring(kicked_to_ow), table.concat(gm_trace, "->")))
     print("PATCHED_SUMMARY status=PASS stages=" .. tostring(last_cnt) .. " frames=" .. tostring(f))
     emu.stop(0)
   end
   if f >= 5200 then
-    print("PATCHED_SUMMARY status=FAIL stages=" .. tostring(last_cnt) .. " goal=" .. tostring(goal_touched) .. " frames=" .. tostring(f))
+    print("PATCHED_SUMMARY status=FAIL stages=" .. tostring(last_cnt) .. " goal=" .. tostring(goal_touched) .. " trace=" .. table.concat(gm_trace, "->") .. " frames=" .. tostring(f))
     emu.stop(1)
   end
 end, emu.eventType.endFrame)
@@ -220,12 +242,23 @@ end, emu.eventType.endFrame)
 tf = Path(tempfile.mktemp(suffix=".lua"))
 tf.write_text(lua)
 try:
-    r = subprocess.run([mesen_bin, "--testRunner", str(tf), rom_path], capture_output=True, text=True, check=True)
+    r = subprocess.run([mesen_bin, "--testRunner", str(tf), rom_path], capture_output=True, text=True)
+    if r.returncode != 0:
+        print(r.stdout)
+        raise RuntimeError(f"Mesen exited {r.returncode}")
     seeds = []
     goal_ok = False
+    gm10_ok = False
+    ow_kicked = True
+    gm_trace_str = ""
     for ln in r.stdout.splitlines():
         if ln.startswith("PATCHED_GOAL_CLEARED "):
             goal_ok = True
+        elif ln.startswith("PATCHED_TRANSITION "):
+            parts = dict(tok.split("=", 1) for tok in ln.split()[1:] if "=" in tok)
+            gm10_ok = parts.get("gm10") == "true"
+            ow_kicked = parts.get("ow") == "true"
+            gm_trace_str = parts.get("trace", "")
         elif ln.startswith("PATCHED_FORGE "):
             parts = dict(tok.split("=", 1) for tok in ln.split()[1:] if "=" in tok)
             cnt = int(parts["cnt"])
@@ -236,8 +269,10 @@ try:
             assert lo_b == exp_lo and hi_b == exp_hi and lfsr_end == exp_lfsr, f"Mode 2 Stage {cnt} parity mismatch!"
             seeds.append(seed)
             print(f"PASS: Mode 2 Stage {cnt} per-tile parity verified ({len(lo_b):,}/{len(lo_b):,} Map16 tiles, edits={edits}/1120, seed=0x{seed:04X})!")
-    assert goal_ok and len(seeds) >= 2 and seeds[0] != seeds[1], f"Native Goal-to-Goal chain failed: goal={goal_ok}, seeds={seeds}"
-    print(f"PASS: Unassisted Mode 2 Goal Tape clear -> native 65C816 GM$0B->$10 endless chain verified (Stage 1 0x{seeds[0]:04X} -> Stage 2 0x{seeds[1]:04X}, 0 Lua memory writes)!")
+    assert goal_ok and gm10_ok and len(seeds) >= 2 and seeds[0] != seeds[1], (
+        f"Mode 2 Stage 1 Goal -> Stage 2 start failed: goal={goal_ok}, gm10={gm10_ok}, trace={gm_trace_str}, seeds={seeds}"
+    )
+    print(f"PASS: Unassisted Mode 2 Stage 1 Goal Tape -> Stage 2 start verified (trace={gm_trace_str}, 0x{seeds[0]:04X} -> 0x{seeds[1]:04X}, 0 Lua memory writes)!")
 finally:
     tf.unlink(missing_ok=True)
 PY

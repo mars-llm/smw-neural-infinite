@@ -8,6 +8,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: https://cdn.jsdelivr.net; worker-src 'self' blob:; img-src 'self' data: blob:; object-src 'none'; base-uri 'self';" />
   <title>NEURAL SMW — 1990 SNES 65C816 Neural Engine &amp; ROM Patcher</title>
   <style>
     :root {
@@ -538,7 +539,7 @@
       </h1>
 
       <p class="lead">
-        Injects a <strong>3,855-byte phase-free bottom-to-top 65C816 neural level &amp; enemy generator</strong>
+        Injects a <strong>3,851-byte phase-free bottom-to-top 65C816 neural level &amp; enemy generator</strong>
         (658 B INT8 weights, 0 B column templates, 1,120 neural tiles/stage) + custom 16-bit Pixel-Art Splash Logo + 4 biomes into your legally dumped
         <code>Super Mario World</code> cartridge (USA, Japan 1990, or Europe/PAL).
       </p>
@@ -546,7 +547,7 @@
       <div class="spec-strip" aria-label="Verified 65C816 hardware specifications">
         <div class="spec-tile">
           <span>65C816 Payload</span>
-          <strong>3,855 B (Auto-Bank)</strong>
+          <strong>3,851 B (Auto-Bank)</strong>
         </div>
         <div class="spec-tile">
           <span>Neural Weights</span>
@@ -746,7 +747,7 @@
       let curBiome = 0;
       let curSeed = 0x1939;
 
-      function runExactPerTileNeuralScreen(seedU16, weights) {
+      function runExactPerTileNeuralStage(seedU16, weights) {
         const { w1, b1, w2, b2 } = weights;
         let lfsr = (seedU16 & 0xffff) || 0x1990;
         let zMicro = 0;
@@ -850,8 +851,8 @@
             else { grid[9][col] = 0; pitRun++; }
           } else pitRun = 0;
         }
-        // Return Screen 1 slice (cols 0..15) of the complete 112-column stage
-        return grid.map((row) => row.subarray(0, 16));
+        // Return complete 10x112 repaired stage grid (drawBiomePreview slices Screen 1 cols 0..15)
+        return grid;
       }
 
       function drawBiomePreview() {
@@ -865,7 +866,7 @@
           bctx.fill();
         }
         if (bundle && bundle.weights) {
-          const grid = runExactPerTileNeuralScreen(curSeed, bundle.weights);
+          const grid = runExactPerTileNeuralStage(curSeed, bundle.weights);
           const tilePx = 16;
           const yBase = 36;
           for (let col = 0; col < 16; col++) {
@@ -1221,13 +1222,17 @@
         if (e.dataTransfer?.files?.[0]) handleFile(e.dataTransfer.files[0]);
       });
 
-      function loadScriptOnce(src) {
+      function loadScriptOnce(src, sri) {
         if (window.Nostalgist) return Promise.resolve(window.Nostalgist);
         return new Promise((resolve, reject) => {
           const s = document.createElement("script");
           s.src = src;
+          if (sri) {
+            s.integrity = sri;
+            s.crossOrigin = "anonymous";
+          }
           s.onload = () => window.Nostalgist ? resolve(window.Nostalgist) : reject(new Error("Nostalgist global missing"));
-          s.onerror = () => reject(new Error("Could not load Nostalgist UMD script"));
+          s.onerror = () => reject(new Error("Could not load Nostalgist UMD script (or SRI integrity mismatch)"));
           document.head.appendChild(s);
         });
       }
@@ -1238,9 +1243,12 @@
         const wrap = document.getElementById("browser-snes-wrap");
         const canvas = document.getElementById("browser-snes-canvas");
         wrap.hidden = false;
-        setStatus("Loading Snes9x WASM core from jsDelivr CDN (opt-in on Play; ROM passed locally to browser RAM)...", "ok");
+        setStatus("Loading SRI-verified Nostalgist 0.17.1 + Snes9x WASM from jsDelivr CDN (opt-in on Play)...", "ok");
         try {
-          const Nostalgist = await loadScriptOnce("https://cdn.jsdelivr.net/npm/nostalgist@0.17.1/dist/nostalgist.umd.min.js");
+          const Nostalgist = await loadScriptOnce(
+            "https://cdn.jsdelivr.net/npm/nostalgist@0.17.1/dist/nostalgist.umd.min.js",
+            "sha384-EwoeqCvYjtJXi8PG6v5PzJ2MX3VriluVPdByWemquUb+3IFAxrJC78XbDJUFLbgK"
+          );
           if (nostalgistInstance) await nostalgistInstance.exit({ removeCanvas: false });
           const romFile = new File([romBytes], "smw_neural_infinite.sfc", { type: "application/octet-stream" });
           nostalgistInstance = await Nostalgist.launch({

@@ -7,7 +7,7 @@ Generates a Mesen 2 Lua script that:
      headerless .sfc and 524,800 B SMC-headered .smc dumps).
   2. Autonomously plays Title Screen -> Overworld -> Yoshi's Island 2 -> triggers
      the real 1990 Yoshi's Island 2 ACE Glitch (PC escapes ROM to $00:4A15).
-  3. Loads our 3,663 B 65C816 Neural Engine + 16-bit Pixel-Art Splash Logo +
+  3. Loads our 3,851 B 65C816 Neural Engine + 16-bit Pixel-Art Splash Logo +
      4-Biome Palette Rotator into untouched SNES WRAM ($7F:A000).
   4. Displays our custom "NEURAL SMW // > PRESS START TO PLAY <" Pixel-Art Logo
      directly on the SNES PPU and immediately hands 100% live controller input

@@ -617,7 +617,7 @@ def build_smw_65816_payload(
     a.abs16(0xAD, ST_COL); a.rel8(0xF0, "gp_pr_clr")
     a.abs16(0xBD, ST_GRID - 10); a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "gp_next_r")
     a.label("gp_pr_clr")
-    a.imm8(0xA9, spec.CLS_SKY); a.abs16(0x9D, ST_GRID)
+    a.abs16(0x9E, ST_GRID)
     a.label("gp_next_r")
     a.op(0xE8); a.abs16(0xEE, ST_ROW); a.abs16(0xAD, ST_ROW)
     a.imm8(0xC9, 9); a.rel8(0xF0, "gp_row_done"); a.rel16(0x82, "gp_row_lp")
@@ -870,7 +870,7 @@ def build_smw_65816_payload(
     a.imm8(0xC2, 0x30)
     a.op(0x7A); a.op(0xFA); a.op(0x68); a.op(0xAB); a.op(0x28); a.op(0x6B)
 
-    # Native 65C816 True-Endless Hook for GameMode $0B (verifies full 4-byte magic 'SMW3'!)
+    # Native 65C816 Endless Hook for GameMode $0B (verifies full 4-byte magic 'SMW3'!)
     a.label("endless_gm0b_hook")
     a.imm8(0xE2, 0x20)
     a.long24(0xAF, 0x7F0000 | ST_MAGIC_0); a.imm8(0xC9, 0x53); a.rel8(0xD0, "gm0b_normal")
@@ -936,6 +936,10 @@ def build_smw_65816_payload(
     a.label("tbl_sp_cmds"); a.raw(splash_data["cmds"])
 
     raw_bytes, labels, relocs_16, relocs_24 = a.assemble()
+    if (origin_24 & 0xFFFF) + len(raw_bytes) > 0x10000:
+        raise ValueError(
+            f"65C816 payload at ${origin_24:06X} ({len(raw_bytes)} B) crosses 64 KiB bank boundary!"
+        )
     max_wram = spec.SMW_WRAM_STATE_BASE - spec.SMW_WRAM_CODE_BASE
     if len(raw_bytes) > max_wram:
         raise ValueError(f"65C816 payload ({len(raw_bytes)} B) exceeds WRAM code pocket ({max_wram} B)")

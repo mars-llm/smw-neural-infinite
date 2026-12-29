@@ -353,7 +353,7 @@ def draw_injection_monitor(
     elif act == 2 and ace_progress >= 1.0:
         pc_str = f"65C816 PC: ${cpu_k:02X}:{cpu_pc:04X} (WRAM ARMED)"
         pc_col = (74, 222, 128)
-        st_str = "3,854 B PAYLOAD IN $7F:A000 -> ENTERING STAGE #1"
+        st_str = "3,851 B PAYLOAD IN $7F:A000 -> ENTERING STAGE #1"
         st_col = (134, 239, 172)
     elif act == 2:
         pc_str = f"65C816 PC: ${cpu_k:02X}:{cpu_pc:04X} (YOSHI'S ISLAND 2)"
@@ -370,17 +370,17 @@ def draw_injection_monitor(
     d.text((x0 + 28, y0 + 98), st_str, fill=st_col, font=fxs)
 
     # 3. Animated SNES WRAM $7F:A000 Payload Injection Bar
-    d.text((x0 + 18, y0 + 140), "SNES WRAM $7F:A000 PAYLOAD (3,855 BYTES TOTAL)", fill=(250, 204, 21), font=fxs)
+    d.text((x0 + 18, y0 + 140), "SNES WRAM $7F:A000 PAYLOAD (3,851 BYTES TOTAL)", fill=(250, 204, 21), font=fxs)
     bx0, by0, bx1, by1 = x0 + 18, y0 + 160, x0 + w - 18, y0 + 196
     bw = bx1 - bx0
     d.rounded_rectangle([bx0, by0, bx1, by1], radius=6, fill=(9, 15, 28), outline=(71, 85, 105), width=2)
 
     fill_frac = 1.0 if act >= 3 else (ace_progress if (is_ace_freeze or ace_progress >= 1.0) else 0.0)
     if fill_frac > 0.0:
-        # 3 true-to-byte segments: 2529 B engine (65.6%), 658 B weights (17.1%), 667 B splash (17.3%)
+        # 3 true-to-byte segments: 2535 B engine, 658 B weights, 658 B splash (total 3,851 B)
         tot_w = int((bw - 4) * fill_frac)
-        w_eng = int((bw - 4) * (2529 / 3854))
-        w_wts = int((bw - 4) * (658 / 3854))
+        w_eng = int((bw - 4) * (2535 / 3851))
+        w_wts = int((bw - 4) * (658 / 3851))
         x_cur = bx0 + 2
         if tot_w > 0:
             s1 = min(tot_w, w_eng)
@@ -418,7 +418,7 @@ def draw_injection_monitor(
     d.rounded_rectangle([x0 + 16, y0 + 270, x0 + w - 16, y0 + h_box - 14], radius=7, fill=(24, 39, 68), outline=border_col, width=2)
     if is_ace_freeze:
         l1 = "Controller glitch escaped ROM to $00:4A15!"
-        l2 = "Mesen Lua bridges 3,855 B 65C816 AI to WRAM."
+        l2 = "Mesen Lua bridges 3,851 B 65C816 AI to WRAM."
     elif act == 3:
         l1 = "100% original 65C816 code live on SNES PPU!"
         l2 = "Forging 1,120 neural Map16 tiles -> YOUR TURN!"
@@ -1001,7 +1001,7 @@ end, emu.eventType.endFrame)
                         overlay_banner(
                             canvas,
                             "⚡ CPU HIJACKED AT $00:4A15 (1990 ACE GLITCH!)",
-                            "Controller glitch escapes ROM -> Mesen Lua bridges 3,855 B AI into WRAM",
+                            "Controller glitch escapes ROM -> Mesen Lua bridges 3,851 B AI into WRAM",
                             (239, 68, 68),
                             fh,
                             fs,

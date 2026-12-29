@@ -325,7 +325,7 @@ def emit_splash_65816(a, splash_data: dict[str, bytes]) -> None:
 
     # 8. VBlank-synced display loop (~160 frames = 2.6s, or exits on START after 45 frames)
     #    Animates palette 1 color 3 (PRESS START gold pulse!) during VBlank!
-    a.imm8(0xA9, 0x00); a.abs16(0x8D, S_FRM)
+    a.abs16(0x9C, S_FRM)
     a.label("sp_wait_vbl_off")
     a.long24(0xAF, 0x004212)  # HVBJOY bit 7 = VBlank
     a.imm8(0x29, 0x80)

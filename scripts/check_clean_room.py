@@ -68,12 +68,25 @@ def check_blob(rel: str, data: bytes, source_label: str, errors: list[str]) -> b
 
 
 def check_policy_files(lic_text: str, gi_text: str, source_label: str, errors: list[str]) -> None:
-    if "MIT License" not in lic_text or "Marsmensch" not in lic_text:
-        errors.append(f"[{source_label}] LICENSE must contain MIT License for Marsmensch (2026)")
-    gi_lines = {ln.strip() for ln in gi_text.splitlines()}
-    for req in ("*.sfc", "*.smc", "roms/", "*.ips", "*.bps", "*.zip"):
-        if req not in gi_lines:
+    for req_phrase in (
+        "MIT License",
+        "Copyright (c) 2026 Marsmensch",
+        "Permission is hereby granted, free of charge",
+        'THE SOFTWARE IS PROVIDED "AS IS"',
+    ):
+        if req_phrase not in lic_text:
+            errors.append(f"[{source_label}] LICENSE missing required MIT clause: {req_phrase}")
+    gi_lines = [ln.strip() for ln in gi_text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    gi_set = set(gi_lines)
+    req_rules = ("*.sfc", "*.smc", "roms/", "*.ips", "*.bps", "*.zip")
+    for req in req_rules:
+        if req not in gi_set:
             errors.append(f"[{source_label}] .gitignore missing clean-room rule: {req}")
+    for ln in gi_lines:
+        if ln.startswith("!"):
+            neg_target = ln[1:].lstrip("/")
+            if any(neg_target == r or neg_target.endswith(r.lstrip("*")) or neg_target.startswith("roms") for r in req_rules):
+                errors.append(f"[{source_label}] .gitignore contains forbidden clean-room negation: {ln}")
 
 
 def main() -> int:
