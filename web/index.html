@@ -777,6 +777,16 @@
           out.set(tramp, layout.trampOff);
           view.setUint16(layout.gm12PtrOff, layout.trampAddr, true);
           view.setUint16(layout.gm0bPtrOff, layout.trampAddr + 7, true);
+          // Stamp permanent "ENDLESS" into the 7 unused blank tiles after "MARIO" in static Layer-3 status bar
+          const marioSig = [0x30, 0x28, 0x31, 0x28, 0x32, 0x28, 0x33, 0x28, 0x34, 0x28];
+          for (let i = 0; i <= 0x4000 - 24; i++) {
+            let ok = true;
+            for (let k = 0; k < 10; k++) if (out[i + k] !== marioSig[k]) { ok = false; break; }
+            if (ok) {
+              out.set([0x0e, 0x38, 0x17, 0x38, 0x0d, 0x38, 0x15, 0x38, 0x0e, 0x38, 0x1c, 0x38, 0x1c, 0x38], i + 10);
+              break;
+            }
+          }
           out[0x7fdc] = 0xff; out[0x7fdd] = 0xff; out[0x7fde] = 0x00; out[0x7fdf] = 0x00;
           let sum = 0;
           for (let i = 0; i < out.length; i++) sum = (sum + out[i]) & 0xffff;

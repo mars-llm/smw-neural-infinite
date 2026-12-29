@@ -33,7 +33,7 @@ See [docs/VERIFICATION.md](docs/VERIFICATION.md) for full reproducibility comman
 | Metric | Verified Value (Mesen 2 SNES) |
 | --- | --- |
 | Neural Network | Phase-Free 2D Causal Per-Tile MLP (`16 -> 24 ReLU -> 10` tiles + neural enemies), **`658 B`** weights, **`0 B`** column templates |
-| Raw vs. Repaired Quality (strict Big-Mario 2D BFS) | **`92.2%`** per-tile acc (vs `85.7%` row-majority), **`10/10`** classes, **`65.6%`** raw -> **`32/32 (100.0%)`** repaired Big-Mario playability, **`100.0%`** repaired pipe integrity, **`1.53%`** guardrail edits, **`6.1`** spawned neural enemies/stage (incl. elevated) |
+| Raw vs. Repaired Quality (strict Big-Mario 2D BFS) | **`90.6%`** per-tile acc (vs `78.0%` row-majority, `+12.6 pp`), **`10/10`** classes, **`28.1%`** raw -> **`32/32 (100.0%)`** repaired Big-Mario playability, **`62.5%`** raw -> **`100.0%`** repaired pipe integrity, **`1.81%`** guardrail edits, **`6.2`** spawned neural enemies/stage (`118` elevated across 32 stages) |
 | Novelty (224 generated screens) | **`224/224 (100.0%)`** unique screens, **`0/224 (0.00%)`** training-window overlap |
 | Hardware Multiplier | Real SNES Ricoh 5A22 8×8 unsigned multiplier (`$4202` × `$4203` -> `$4216/$4217`) on Layer 2; binary zero-skip add/sub on Layer 1 |
 | 65C816 Engine Footprint | **`3,854 B`** (Phase-Free Neural Forge + Neural Enemy Spawner + Collision/Headroom Guardrail + Pixel-Art Splash Logo + 4 Visual/Musical Biomes + Native `GM $0B` Endless Hook + `658 B` weights) |

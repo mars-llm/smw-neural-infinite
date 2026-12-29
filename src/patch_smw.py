@@ -244,8 +244,17 @@ def patch_smw_rom(base_rom_raw: bytes, weights_path: Path | None = None) -> byte
     out = bytearray(base_rom)
     out[layout.code_file_off : layout.code_file_off + code_len] = relocated_code
     out[layout.bank0_tramp_off : layout.bank0_tramp_off + len(tramp)] = tramp
+    # 3. Point GM $12 & GM $0B to Bank $00 dual trampoline
     struct.pack_into("<H", out, layout.gm12_ptr_off, layout.bank0_tramp_addr)
     struct.pack_into("<H", out, layout.gm0b_ptr_off, layout.bank0_tramp_addr + 7)
+    # 4. Stamp permanent "ENDLESS" into the 7 unused blank tiles after "MARIO" in SMW's static Layer-3 status bar
+    mario_sig = bytes.fromhex("30283128322833283428")
+    sb_idx = out.find(mario_sig, 0, 0x4000)
+    if sb_idx != -1 and sb_idx + 24 <= 0x4000:
+        endless_static = bytes([
+            0x0E, 0x38, 0x17, 0x38, 0x0D, 0x38, 0x15, 0x38, 0x0E, 0x38, 0x1C, 0x38, 0x1C, 0x38
+        ])
+        out[sb_idx + 10 : sb_idx + 24] = endless_static
     comp, csum = update_snes_lorom_checksum(out)
     hdr_note = " (stripped 512 B SMC header)" if stripped else ""
     print(

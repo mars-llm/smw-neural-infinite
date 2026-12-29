@@ -167,7 +167,7 @@ def generate_continuous_training_stage(
                     grid[5, c + k] = spec.CLS_COIN if k in (0, w - 1) else spec.CLS_SKY
                 if enemy_cooldown <= 0:
                     grid[6, c + w // 2] = spec.CLS_ENEMY
-                    enemy_cooldown = int(rng.integers(7, 12))
+                    enemy_cooldown = 6
                 c += w
                 mood_rem -= w
                 pit_cooldown = max(0, pit_cooldown - w)
@@ -183,7 +183,7 @@ def generate_continuous_training_stage(
                     grid[3, c + k] = spec.CLS_COIN
                 if enemy_cooldown <= 0:
                     grid[4, c + 1] = spec.CLS_ENEMY
-                    enemy_cooldown = int(rng.integers(7, 12))
+                    enemy_cooldown = 6
                 c += w
                 mood_rem -= w
                 pit_cooldown = max(0, pit_cooldown - w)
@@ -199,6 +199,7 @@ def generate_continuous_training_stage(
                 pipe_cooldown = 4
                 c += 2
                 mood_rem -= 2
+                pit_cooldown = max(2, pit_cooldown - 2)
                 continue
 
         elif mood == 1:
@@ -213,8 +214,8 @@ def generate_continuous_training_stage(
                     grid[h_top - 2, c + k] = spec.CLS_COIN
                 c += steps
                 mood_rem -= steps
-                pit_cooldown = max(0, pit_cooldown - steps)
-                pipe_cooldown = max(0, pipe_cooldown - steps)
+                pit_cooldown = max(2, pit_cooldown - steps)
+                pipe_cooldown = max(2, pipe_cooldown - steps)
                 enemy_cooldown = max(0, enemy_cooldown - steps)
                 continue
             elif trig == 2 and pit_cooldown <= 0 and c + 3 < cols - 3:
@@ -222,7 +223,7 @@ def generate_continuous_training_stage(
                 grid[6, c : c + 2] = spec.CLS_COIN
                 z_macro[c : c + 2] = mood
                 z_micro[c : c + 2] = 2
-                pit_cooldown = 3
+                pit_cooldown = 5
                 c += 2
                 mood_rem -= 2
                 continue
@@ -232,20 +233,20 @@ def generate_continuous_training_stage(
                 grid[4, c : c + 2] = spec.CLS_COIN
                 z_macro[c : c + 2] = mood
                 z_micro[c : c + 2] = 3
-                pipe_cooldown = 4
+                pipe_cooldown = 5
                 c += 2
                 mood_rem -= 2
                 continue
 
         elif mood == 2:
-            # Mood 2 (Sky-Island): Floating double-deck bridges + frequent 2-tile canyon gaps + power-ups!
+            # Mood 2 (Sky-Island): Floating double-deck bridges + 2-tile canyon gaps + power-ups!
             if trig in (0, 1) and pit_cooldown <= 0 and c + 3 < cols - 3:
                 grid[9, c : c + 2] = spec.CLS_SKY
                 grid[5, c : c + 2] = spec.CLS_TURN
                 grid[3, c : c + 2] = spec.CLS_COIN
                 z_macro[c : c + 2] = mood
                 z_micro[c : c + 2] = 1
-                pit_cooldown = 2
+                pit_cooldown = 4
                 c += 2
                 mood_rem -= 2
                 continue
@@ -257,14 +258,17 @@ def generate_continuous_training_stage(
                     grid[5, c + k] = spec.CLS_TURN if k % 2 == 0 else spec.CLS_Q_COIN
                     grid[2, c + k] = spec.CLS_Q_PWR if k == w // 2 else spec.CLS_TURN
                     grid[0, c + k] = spec.CLS_COIN
+                if enemy_cooldown <= 0:
+                    grid[4, c + 1] = spec.CLS_ENEMY
+                    enemy_cooldown = 6
                 c += w
                 mood_rem -= w
-                pit_cooldown = max(0, pit_cooldown - w)
+                pit_cooldown = max(1, pit_cooldown - w)
                 continue
             elif trig == 3 and enemy_cooldown <= 0:
                 grid[8, c] = spec.CLS_ENEMY
                 grid[5, c] = spec.CLS_Q_PWR
-                enemy_cooldown = 7
+                enemy_cooldown = 6
 
         else:  # mood == 3
             # Mood 3 (Twilight Gauntlet): Tall pipes + cement plinths + ?-block shrines + canyon pits
@@ -275,7 +279,7 @@ def generate_continuous_training_stage(
                 grid[p_top - 2, c : c + 2] = spec.CLS_COIN
                 z_macro[c : c + 2] = mood
                 z_micro[c : c + 2] = 1
-                pipe_cooldown = 3
+                pipe_cooldown = 4
                 c += 2
                 mood_rem -= 2
                 continue
@@ -287,7 +291,7 @@ def generate_continuous_training_stage(
                 grid[2, c + 1] = spec.CLS_COIN
                 if enemy_cooldown <= 0:
                     grid[6, c + 1] = spec.CLS_ENEMY
-                    enemy_cooldown = 7
+                    enemy_cooldown = 6
                 z_macro[c : c + 3] = mood
                 z_micro[c : c + 3] = 2
                 c += 3
@@ -298,7 +302,7 @@ def generate_continuous_training_stage(
                 grid[5, c : c + 2] = spec.CLS_COIN
                 z_macro[c : c + 2] = mood
                 z_micro[c : c + 2] = 3
-                pit_cooldown = 3
+                pit_cooldown = 5
                 c += 2
                 mood_rem -= 2
                 continue
@@ -656,11 +660,11 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
     row_maj_acc = row_maj_correct / len(ys_np)
 
     cls_counts = np.bincount(ys_np, minlength=spec.NUM_TILE_CLASSES).astype(np.float32)
-    cls_weights = np.clip((len(ys_np) / (spec.NUM_TILE_CLASSES * np.maximum(cls_counts, 1.0))) ** 0.44, 0.75, 4.5)
-    cls_weights[spec.CLS_CEMENT] *= 1.30
+    cls_weights = np.clip((len(ys_np) / (spec.NUM_TILE_CLASSES * np.maximum(cls_counts, 1.0))) ** 0.45, 0.75, 4.5)
+    cls_weights[spec.CLS_CEMENT] *= 1.25
     cls_weights[spec.CLS_Q_COIN] *= 1.15
     cls_weights[spec.CLS_Q_PWR] *= 1.25
-    cls_weights[spec.CLS_ENEMY] *= 1.20
+    cls_weights[spec.CLS_ENEMY] *= 1.55
     criterion = nn.CrossEntropyLoss(weight=torch.from_numpy(cls_weights))
 
     model = SMWPerTileQATNet()
