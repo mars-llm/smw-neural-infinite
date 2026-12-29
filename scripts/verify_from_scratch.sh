@@ -26,7 +26,7 @@ echo "=== [1/6] Clean-Room Repository & License Audit ==="
 "$PYTHON" scripts/check_clean_room.py
 PASSED=$((PASSED + 1))
 
-echo "=== [2/6] From-Scratch 408-Byte 2-Layer 65C816 Neural Retrain ==="
+echo "=== [2/6] From-Scratch 633-Byte Per-Tile 65C816 Neural Retrain (0 Column Templates) ==="
 "$PYTHON" src/train_smw_neural.py --out "$WORK/retrained.npz" --epochs 200
 PASSED=$((PASSED + 1))
 
@@ -46,8 +46,9 @@ else
   SKIPPED=$((SKIPPED + 1))
 fi
 
-echo "=== [5/6] Mode 2: 4-Byte Surgical LoROM Patcher & Standalone Mesen 2 Playtest ==="
+echo "=== [5/6] Mode 2: Multi-Region Dynamic Signature Patcher & Standalone Mesen 2 Playtest ==="
 if [[ -f "$ROM_PATH" && -x "$MESEN_BIN" ]]; then
+  "$PYTHON" src/patch_smw.py --base-rom "$ROM_PATH" --self-test-regions
   "$PYTHON" src/patch_smw.py --base-rom "$ROM_PATH" --out "$WORK/smw_patched.sfc"
   "$PYTHON" - "$WORK/smw_patched.sfc" "$MESEN_BIN" <<'PY'
 import subprocess, sys, tempfile
@@ -94,24 +95,22 @@ emu.addEventCallback(function()
     local lfsr_hi = emu.read(0x10000 + 0x{ST_LFSR_HI:04X}, W)
     local lo_t, hi_t = {{}}, {{}}
     for scr = {spec.SMW_FORGE_FIRST_SCREEN}, {spec.SMW_FORGE_FIRST_SCREEN + spec.SMW_FORGE_NUM_SCREENS - 1} do
-      for chunk = 0, {spec.SMW_CHUNKS_PER_SCREEN - 1} do
-        for r = {spec.SMW_FORGE_ROW_MIN}, {spec.SMW_FORGE_ROW_MAX} do
-          for c = 0, 3 do
-            local off = scr * 0x1B0 + r * 16 + chunk * 4 + c
-            lo_t[#lo_t+1] = string.format("%02X", emu.read(0xC800 + off, W))
-            hi_t[#hi_t+1] = string.format("%02X", emu.read(0x1C800 + off, W))
-          end
+      for r = {spec.SMW_FORGE_ROW_MIN}, {spec.SMW_FORGE_ROW_MAX + 2} do
+        for c = 0, {spec.SMW_SCREEN_COLS - 1} do
+          local off = scr * 0x1B0 + r * 16 + c
+          lo_t[#lo_t+1] = string.format("%02X", emu.read(0xC800 + off, W))
+          hi_t[#hi_t+1] = string.format("%02X", emu.read(0x1C800 + off, W))
         end
       end
     end
     print(string.format("PATCHED_FORGE seed=$%02X%02X lfsr_end=$%02X%02X lo=%s hi=%s",
       seed_hi, seed_lo, lfsr_hi, lfsr_lo, table.concat(lo_t), table.concat(hi_t)))
   end
-  if forged and f >= 2000 then
+  if forged and f >= 2200 then
     print("PATCHED_SUMMARY status=PASS frames=" .. tostring(f))
     emu.stop(0)
   end
-  if f >= 2400 then
+  if f >= 2800 then
     print("PATCHED_SUMMARY status=FAIL frames=" .. tostring(f))
     emu.stop(1)
   end
@@ -128,9 +127,9 @@ try:
             seed = int(parts["seed"].lstrip("$"), 16)
             lfsr_end = int(parts["lfsr_end"].lstrip("$"), 16)
             lo_b, hi_b = bytes.fromhex(parts["lo"]), bytes.fromhex(parts["hi"])
-            exp_lo, exp_hi, _, exp_lfsr = simulate_smw_stage_python(seed, payload)
+            exp_lo, exp_hi, _, edits, exp_lfsr = simulate_smw_stage_python(seed, payload)
             assert lo_b == exp_lo and hi_b == exp_hi and lfsr_end == exp_lfsr, "Mode 2 parity mismatch!"
-            print(f"PASS: Standalone patched SMW ROM exact-seed parity verified ({len(lo_b):,}/{len(lo_b):,} Map16 tiles, seed=0x{seed:04X})!")
+            print(f"PASS: Standalone patched SMW ROM per-tile parity verified ({len(lo_b):,}/{len(lo_b):,} Map16 tiles, edits={edits}/1120, seed=0x{seed:04X})!")
             ok = True
     assert ok, "No PATCHED_FORGE output!"
 finally:

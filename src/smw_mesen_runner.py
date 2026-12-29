@@ -58,7 +58,7 @@ def extract_forged_region_from_wram_hex(lo_hex: str, hi_hex: str) -> tuple[bytes
     return bytes.fromhex(lo_hex), bytes.fromhex(hi_hex)
 
 
-def generate_mesen_smw_lua(payload_bytes: bytes, origin_24: int, max_frames: int = 2400) -> str:
+def generate_mesen_smw_lua(payload_bytes: bytes, origin_24: int, max_frames: int = 3200) -> str:
     wram_off = origin_24 - 0x7E0000
     exit_24 = origin_24 + len(payload_bytes)
     byte_list = ",".join(str(b) for b in payload_bytes)
@@ -86,13 +86,11 @@ local function dump_forged_map16()
   local lo_t = {{}}
   local hi_t = {{}}
   for scr = {spec.SMW_FORGE_FIRST_SCREEN}, {spec.SMW_FORGE_FIRST_SCREEN + spec.SMW_FORGE_NUM_SCREENS - 1} do
-    for chunk = 0, {spec.SMW_CHUNKS_PER_SCREEN - 1} do
-      for r = {spec.SMW_FORGE_ROW_MIN}, {spec.SMW_FORGE_ROW_MAX} do
-        for c = 0, 3 do
-          local off = scr * 0x1B0 + r * 16 + chunk * 4 + c
-          lo_t[#lo_t + 1] = string.format("%02X", emu.read(0xC800 + off, W))
-          hi_t[#hi_t + 1] = string.format("%02X", emu.read(0x1C800 + off, W))
-        end
+    for r = {spec.SMW_FORGE_ROW_MIN}, {spec.SMW_FORGE_ROW_MAX + 2} do
+      for c = 0, {spec.SMW_SCREEN_COLS - 1} do
+        local off = scr * 0x1B0 + r * 16 + c
+        lo_t[#lo_t + 1] = string.format("%02X", emu.read(0xC800 + off, W))
+        hi_t[#hi_t + 1] = string.format("%02X", emu.read(0x1C800 + off, W))
       end
     end
   end
@@ -222,22 +220,24 @@ def main() -> None:
                 cycles = int(parts["cycles"])
                 lo_bytes, hi_bytes = extract_forged_region_from_wram_hex(parts["lo"], parts["hi"])
 
-                exp_lo, exp_hi, archs, exp_lfsr = simulate_smw_stage_python(seed_u16, payload)
+                exp_lo, exp_hi, grid, edits, exp_lfsr = simulate_smw_stage_python(seed_u16, payload)
                 if lo_bytes != exp_lo or hi_bytes != exp_hi or lfsr_end != exp_lfsr:
+                    first_diff = next((i for i in range(len(lo_bytes)) if lo_bytes[i] != exp_lo[i] or hi_bytes[i] != exp_hi[i]), -1)
                     raise SystemExit(
                         f"EXACT-SEED PARITY FAIL stage {parts['stage']}: "
-                        f"seed=0x{seed_u16:04X} lfsr_end=0x{lfsr_end:04X} (exp 0x{exp_lfsr:04X})"
+                        f"seed=0x{seed_u16:04X} lfsr_end=0x{lfsr_end:04X} (exp 0x{exp_lfsr:04X}) "
+                        f"first_diff={first_diff}"
                     )
                 forged_stages.append((lo_bytes, hi_bytes))
                 ms = cycles / 21_477.272  # SNES NTSC master clock = 21.477272 MHz
-                n_pits = sum(1 for c in archs if c == spec.PIT_CLASS_ID)
-                n_pipes = sum(1 for c in archs if c in (4, 5))
-                n_pwr = sum(1 for c in archs if c == 3)
+                n_pits = int((grid[9, :] == spec.CLS_SKY).sum())
+                n_pipes = int((grid == spec.CLS_PIPE_L).sum())
+                n_pwr = int((grid == spec.CLS_Q_PWR).sum())
                 print(
-                    f"  -> SMW Stage {parts['stage']} EXACT-SEED PARITY PASS "
+                    f"  -> SMW Stage {parts['stage']} PER-TILE EXACT-SEED PARITY PASS "
                     f"({len(lo_bytes):,}/{len(lo_bytes):,} Map16 tiles = {len(lo_bytes)*2:,} B, seed=0x{seed_u16:04X}, "
                     f"lfsr_end=0x{lfsr_end:04X}, {cycles:,} cyc = {ms:.2f} ms, "
-                    f"pipes={n_pipes}, powerups={n_pwr}, pits={n_pits})"
+                    f"guardrail_edits={edits}/1120, pipe_tiles={n_pipes}, powerups={n_pwr}, pit_cols={n_pits})"
                 )
             elif ln.startswith(("SMW_WRAM_LOAD", "SMW_SUMMARY")):
                 print(ln)

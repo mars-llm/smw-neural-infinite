@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com>
 # SPDX-License-Identifier: MIT
-"""Clean-room hardware, WRAM, and Map16 specification for Super Mario World (USA).
+"""Clean-room hardware, WRAM, and Map16 specification for Super Mario World (USA/JP/PAL).
 
 All addresses and tile IDs are derived from public SNESdev hardware documentation
 and public SMW Map16 references. Zero copyrighted Nintendo ROM bytes, graphics,
@@ -9,8 +9,10 @@ audio, or level data exist in this repository.
 
 from __future__ import annotations
 
-# Target unmodified ROM metadata (Super Mario World, USA Rev 0, Slow LoROM 512 KiB)
+# Stock 512 KiB Slow LoROM metadata (USA Rev 0 is the ACE reference target;
+# Mode 2 dynamic signature patcher supports USA, Japan, and Europe/PAL Rev 0/1)
 SMW_ROM_SIZE: int = 524_288
+SMW_HEADER_TITLE: bytes = b"SUPER MARIOWORLD     "
 SMW_USA_SHA1: str = "6b47bb75d16514b6a476aa0c73a683a2a4c18765"
 SMW_USA_MD5: str = "cdd3c8c37322978ca8669b34bc89c804"
 SMW_USA_CRC32: int = 0xB19ED489
@@ -21,14 +23,14 @@ SNES_WRMPYB: int = 0x4203  # Multiplier B (8-bit; write starts 8-cycle multiply)
 SNES_RDMPYL: int = 0x4216  # Product low byte
 SNES_RDMPYH: int = 0x4217  # Product high byte
 
-# Verified SMW WRAM addresses ($7E0000-$7FFFFF)
+# Verified SMW WRAM addresses ($7E0000-$7FFFFF, invariant across USA/JP/PAL)
 SMW_FRAME_COUNTER: int = 0x0013       # $7E:0013 (incremented every frame)
 SMW_NUM_SCREENS: int = 0x005D         # $7E:005D (number of screens in current level)
-SMW_SPRITE_PTR_LO: int = 0x00CE       # $7E:00CE..$00D0 (24-bit pointer to level sprite list!)
-SMW_GAME_MODE: int = 0x0100           # $7E:0100 ($0E=OW, $11=LoadLvl, $12=PrepLvl, $13=FadeIn, $14=InLvl)
-SMW_BONUS_STARS: int = 0x0F48         # $7E:0F48 (Status bar Star counter -> displays live Neural Stage #!)
+SMW_SPRITE_PTR_LO: int = 0x00CE       # $7E:00CE..$00D0 (24-bit pointer to level sprite list)
+SMW_GAME_MODE: int = 0x0100           # $7E:0100 ($0B=LoadOW, $0E=OW, $11=LoadLvl, $12=PrepLvl, $14=InLvl)
+SMW_BONUS_STARS: int = 0x0F48         # $7E:0F48 (Status bar Star counter -> live Neural Stage #)
 SMW_TRANSLEVEL: int = 0x13BF          # $7E:13BF (overworld translevel number; $2A = Yoshi's Island 2)
-SMW_SFX_1DFC: int = 0x1DFC            # $7E:1DFC (APU SFX channel 3: $05 = 1-UP / Ready chime!)
+SMW_SFX_1DFC: int = 0x1DFC            # $7E:1DFC (APU SFX channel 3: $05 = 1-UP / Ready chime)
 
 # SMW Horizontal Level Map16 WRAM Buffers (27 rows x 16 cols = 0x1B0 bytes per screen)
 SMW_MAP16_LO_BASE: int = 0x7EC800     # Low bytes of Map16 tiles
@@ -38,24 +40,27 @@ SMW_SCREEN_COLS: int = 16
 SMW_SCREEN_ROWS: int = 27
 SMW_FLOOR_ROW: int = 24               # Row 24 = grass top, Rows 25..26 = dirt fill
 
-# Compact, action-packed 10-screen neural stage layout (Screens 0..9):
-#   Screen 0    : Safe grass spawn pad (Mario enters & player takes control!)
-#   Screens 1..7: 7 dense neural screens (28 chunks = 112 cols = 1,232 Map16 tiles, ~41 ms forge!)
+# 10-screen neural stage layout (Screens 0..9):
+#   Screen 0    : Safe grass spawn pad (Mario enters & player takes control)
+#   Screens 1..7: 7 direct per-tile neural screens (112 cols x 10 playable rows = 1,120 neural tiles
+#                 + auto-filled dirt rows 25..26 = 1,344 written Map16 tiles, 0 column templates)
 #   Screen 8    : Authentic SMW Giant Goal Gate ($039/$03A/$03C/$03D) + moving Goal Tape ($7B)
 #   Screen 9    : Flat victory walkout runway after Goal Tape
 SMW_FORGE_FIRST_SCREEN: int = 1
 SMW_FORGE_NUM_SCREENS: int = 7
 SMW_GOAL_SCREEN: int = 8
 SMW_TOTAL_PLAY_SCREENS: int = 10
-SMW_CHUNKS_PER_SCREEN: int = 4        # 4 chunks x 4 cols = 16 cols per screen
-SMW_TOTAL_CHUNKS: int = SMW_FORGE_NUM_SCREENS * SMW_CHUNKS_PER_SCREEN  # 28 autoregressive steps
-SMW_FORGE_ROW_MIN: int = 16           # Rows 16..26 (11 rows) are written per chunk
-SMW_FORGE_ROW_MAX: int = 26
+SMW_FORGE_COLS: int = SMW_FORGE_NUM_SCREENS * SMW_SCREEN_COLS  # 112 columns
+SMW_FORGE_ROW_MIN: int = 15           # Rows 15..24 (10 playable rows predicted directly per tile)
+SMW_FORGE_ROW_MAX: int = 24           # Row 24 = ground/pit floor; rows 25..26 auto-fill dirt under ground
+SMW_FORGE_PLAY_ROWS: int = SMW_FORGE_ROW_MAX - SMW_FORGE_ROW_MIN + 1  # 10 rows
+SMW_FORGE_WRITE_ROWS: int = 12        # Rows 15..26 written to Map16 WRAM (1,344 tiles = 2,688 B)
+SMW_TOTAL_NEURAL_TILES: int = SMW_FORGE_COLS * SMW_FORGE_PLAY_ROWS    # 1,120 direct neural inferences
 
 # Persistent untouched WRAM region (empirically verified 0-write $7FA000-$7FC7FF = 10 KiB)
-SMW_WRAM_CODE_BASE: int = 0x7FA000    # $7FA000-$7FAFFF: 65C816 code + weights + tables (4 KiB slot)
+SMW_WRAM_CODE_BASE: int = 0x7FA000    # $7FA000-$7FAFFF: 65C816 code + weights (<= 4,208 B)
 SMW_WRAM_STATE_BASE: int = 0x7FB000   # $7FB000-$7FB0FF: persistent LFSR, stage count, scratch
-SMW_WRAM_SPRITE_BUF: int = 0x7FB100   # $7FB100-$7FB1FF: generated terrain-matched SMW sprite list + Goal Tape!
+SMW_WRAM_SPRITE_BUF: int = 0x7FB100   # $7FB100-$7FB1FF: generated terrain-matched SMW sprite list + Goal Tape
 SMW_WRAM_LFSR_LO: int = 0x7FB000
 SMW_WRAM_LFSR_HI: int = 0x7FB001
 SMW_WRAM_STAGE_CNT: int = 0x7FB002
@@ -70,7 +75,7 @@ TILE_GRASS_TOP: int = 0x0100          # Solid flat grass ground top
 TILE_DIRT_FILL: int = 0x003F          # Solid dirt ground fill
 TILE_COIN: int = 0x002B               # Collectible coin
 TILE_TURN_BLOCK: int = 0x011E         # Rotating turn block
-TILE_Q_POWERUP: int = 0x0126          # ?-Block (Super Mushroom / Fire Flower, verified in YI2)
+TILE_Q_POWERUP: int = 0x0126          # ?-Block (Super Mushroom / Fire Flower)
 TILE_Q_COIN: int = 0x0124             # ?-Block (Coin)
 TILE_CEMENT: int = 0x0130             # Solid cement block ($012F is Muncher!)
 TILE_PIPE_TL: int = 0x0133            # Green vertical pipe top-left
@@ -89,23 +94,45 @@ SPR_GOOMBA: int = 0x0F
 SPR_GOAL_TAPE: int = 0x7B
 SPR_REX: int = 0xAB
 
-# 8 SMW 4-column neural archetypes (each emits 4 cols x 11 rows [rows 16..26] into Map16 WRAM)
-ARCHETYPE_NAMES: tuple[str, ...] = (
-    "flat_run",        # 0: Grass floor + open sky
-    "coin_arc",        # 1: Grass floor + 4-coin jump arc (rows 20..21)
-    "q_coin_row",      # 2: Grass floor + Turn / ?(Coin) / Turn blocks (row 20)
-    "q_powerup",       # 3: Grass floor + Turn / ?(PowerUp) / Turn blocks (row 20)
-    "pipe_low",        # 4: Grass floor + 2-tile-wide Green Pipe (height 2, rows 22..23)
-    "pipe_tall",       # 5: Grass floor + 2-tile-wide Green Pipe (height 3, rows 21..23)
-    "elevated_ledge",  # 6: Raised grass platform (row 21) + dirt fill + 2 coins above
-    "pit_gap",         # 7: 2-tile bottomless pit (cols 1..2 open) with solid takeoff/landing cols 0 & 3
+# 9 Direct Per-Tile Neural Output Classes (ZERO hand-crafted column templates!)
+TILE_CLASS_NAMES: tuple[str, ...] = (
+    "sky",         # 0: $0025 Air / Pit
+    "ground",      # 1: $0100 Grass Top (if above != ground) else $003F Dirt Fill
+    "turn_block",  # 2: $011E Rotating Turn Block
+    "q_coin",      # 3: $0124 Coin ?-Block
+    "q_powerup",   # 4: $0126 Power-Up ?-Block (Mushroom / Fire Flower)
+    "cement",      # 5: $0130 Solid Cement Block (stairs / plinths)
+    "coin",        # 6: $002B Collectible Gold Coin
+    "pipe_l",      # 7: $0133 Pipe Top-Left (if above != pipe_l) else $0135 Pipe Body-Left
+    "pipe_r",      # 8: $0134 Pipe Top-Right (if above != pipe_r) else $0136 Pipe Body-Right
 )
-NUM_CLASSES: int = len(ARCHETYPE_NAMES)
-PIT_CLASS_ID: int = 7
+CLS_SKY: int = 0
+CLS_GROUND: int = 1
+CLS_TURN: int = 2
+CLS_Q_COIN: int = 3
+CLS_Q_PWR: int = 4
+CLS_CEMENT: int = 5
+CLS_COIN: int = 6
+CLS_PIPE_L: int = 7
+CLS_PIPE_R: int = 8
+NUM_TILE_CLASSES: int = len(TILE_CLASS_NAMES)  # 9 direct Map16 classes
 
-# Neural network dimensions (2-layer INT8/UINT4 MLP using real SNES $4202/$4203 multiplier)
-NN_IN_DIM: int = 16       # 8 latent bits (0 or 15) + 8 one-hot prev_cls (0 or 15)
-NN_HID_DIM: int = 16      # 16 ReLU hidden units (uint4 [0..15])
-NN_OUT_DIM: int = 8       # 8 SMW archetype logits
-NN_W_SCALE: int = 15      # Weight magnitude clamped to [-15..+15] (4-bit magnitude + sign)
-NN_SHIFT1: int = 4        # Hidden right-shift (>> 4)
+# Per-Tile Autoregressive Spatial Neural Network (16 -> 16 ReLU -> 9, 425 B quantized weights)
+#   Input x[16] in {0, 1}:
+#     x[0..3]  : 4-bit row index r in 0..9 (SMW rows 15..24)
+#     x[4]     : is_floor_row (1 iff r == 9)
+#     x[5..6]  : 2-bit horizontal phase (col & 1, (col >> 1) & 1)
+#     x[7]     : above_is_pipe_l (tile(r-1, col) == CLS_PIPE_L)
+#     x[8]     : above_is_pipe_r (tile(r-1, col) == CLS_PIPE_R)
+#     x[9]     : left_is_pipe_l  (tile(r, col-1) == CLS_PIPE_L)
+#     x[10]    : left_is_solid   (tile(r, col-1) in {GROUND, TURN, Q_COIN, Q_PWR, CEMENT})
+#     x[11]    : above_is_solid  (tile(r-1, col) in {GROUND, CEMENT})
+#     x[12..15]: 4-bit latent style vector z0..z3 (refreshed every 4 cols from 16-bit Galois LFSR)
+NN_IN_DIM: int = 16
+NN_HID_DIM: int = 24      # 24 ReLU hidden units (uint4 [0..15]) -> 633 B quantized weights
+NN_OUT_DIM: int = NUM_TILE_CLASSES  # 9
+NN_W1_SCALE: int = 63    # Layer 1 weights in [-63..+63] (binary x[i] -> pure add/sub, no multiply!)
+NN_B1_SCALE: int = 120   # Layer 1 bias in [-120..+120]
+NN_SHIFT1: int = 3       # Hidden right-shift (>> 3), clamped to [0..15]
+NN_W2_SCALE: int = 15    # Layer 2 weights in [-15..+15] (multiplied on Ricoh 5A22 $4202/$4203!)
+NN_B2_SCALE: int = 120   # Layer 2 bias in [-120..+120]

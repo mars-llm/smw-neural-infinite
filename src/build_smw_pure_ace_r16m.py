@@ -81,7 +81,7 @@ def build_snes_stage1_loader(target_24: int, payload_len: int) -> bytes:
     a.long24(0x8F, 0x004200)     # Re-enable NMI + AutoJoy
     a.long24(0x5C, 0x00A59C)     # JML $00:A59C (SMW GameMode $12 Prepare Level!)
 
-    code, _ = a.assemble()
+    code, _, _, _ = a.assemble()
     if len(code) % 2 == 1:
         code += b"\xEA"
     return code

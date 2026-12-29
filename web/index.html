@@ -271,8 +271,9 @@
     <div class="badge">100% LOCAL · ZERO UPLOADS · ZERO NINTENDO BYTES · REAL 65C816 PIXEL-ART SPLASH</div>
     <h1>NEURAL SMW (1990 SNES)</h1>
     <p class="lead">
-      Injects a 3,753-byte 65C816 neural level generator + custom 16-bit Pixel-Art Splash Logo + 4 visual biomes
-      into your legally dumped <code>Super Mario World (USA)</code> cartridge.
+      Injects a 3,621-byte <strong>per-tile direct 65C816 neural level generator</strong> (0 column templates, 1,120 neural tiles/stage)
+      + custom 16-bit Pixel-Art Splash Logo + 4 visual biomes into your legally dumped
+      <code>Super Mario World</code> cartridge (USA, Japan 1990, or Europe/PAL).
     </p>
 
     <section class="card" aria-labelledby="preview-heading">
@@ -298,16 +299,16 @@
     </section>
 
     <section class="card" aria-labelledby="patch-heading">
-      <h2 id="patch-heading">2. Play With Your Stock Super Mario World (USA) ROM</h2>
+      <h2 id="patch-heading">2. Play With Your Stock Super Mario World ROM (USA / Japan / PAL)</h2>
       <label class="dropzone" id="dropzone">
         <input type="file" id="rom-input" accept=".sfc,.smc,.bin" />
-        <strong>Drop <code>Super Mario World (USA).sfc</code> or <code>.smc</code> here (or click)</strong>
+        <strong>Drop <code>Super Mario World</code> <code>.sfc</code> or <code>.smc</code> here (or click)</strong>
+        <span>Auto-discovers GameMode hooks &amp; relocates 65C816 engine for USA (NTSC-U), Japan (NTSC-J), and Europe (PAL Rev 0/1)</span>
         <span>Supports both 524,288 B headerless (.sfc) and 524,800 B SMC-headered (.smc, auto-stripped)</span>
-        <span>Expected SHA-1: 6b47bb75d16514b6a476aa0c73a683a2a4c18765</span>
       </label>
 
       <div id="status" class="status" role="status" aria-live="polite">
-        Loading clean-room SMW1 neural bundle (smw_patch_payload.bin)...
+        Loading clean-room SMW2 relocatable neural bundle (smw_patch_payload.bin)...
       </div>
 
       <div class="actions">
@@ -519,19 +520,105 @@
         const view = new DataView(buf);
         const bytes = new Uint8Array(buf);
         const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
-        if (magic !== "SMW1") throw new Error(`Invalid patch bundle magic: ${magic}`);
+        if (magic !== "SMW2") throw new Error(`Invalid patch bundle magic: ${magic}`);
         const romSize = view.getUint32(4, true);
-        const expectedSha1 = toHex(bytes.slice(8, 28));
-        const gm12PtrOff = view.getUint32(28, true);
-        const gm12OrigHandler = view.getUint16(32, true);
-        const bank0TrampAddr = view.getUint16(34, true);
-        const bank0TrampOff = view.getUint32(36, true);
-        const bankfCodeOff = view.getUint32(40, true);
-        const trampLen = view.getUint32(44, true);
-        const codeLen = view.getUint32(48, true);
-        const tramp = bytes.slice(52, 52 + trampLen);
-        const code = bytes.slice(52 + trampLen, 52 + trampLen + codeLen);
-        return { romSize, expectedSha1, gm12PtrOff, gm12OrigHandler, bank0TrampAddr, bank0TrampOff, bankfCodeOff, tramp, code };
+        const baseOrigin24 = view.getUint32(8, true);
+        const gm0bRelOff = view.getUint16(12, true);
+        const nReloc16 = view.getUint16(14, true);
+        const nReloc24 = view.getUint16(16, true);
+        const codeLen = view.getUint32(18, true);
+        let pos = 22;
+        const relocs16 = [];
+        for (let i = 0; i < nReloc16; i++, pos += 2) relocs16.push(view.getUint16(pos, true));
+        const relocs24 = [];
+        for (let i = 0; i < nReloc24; i++, pos += 2) relocs24.push(view.getUint16(pos, true));
+        const code = bytes.slice(pos, pos + codeLen);
+        return { romSize, baseOrigin24, gm0bRelOff, relocs16, relocs24, code };
+      }
+
+      function findFfCave(bytes, start, end, minLen) {
+        let i = start;
+        while (i < end) {
+          if (bytes[i] === 0xff) {
+            let j = i;
+            while (j < end && bytes[j] === 0xff) j++;
+            if (j - i >= minLen) return i;
+            i = j;
+          } else {
+            i++;
+          }
+        }
+        return -1;
+      }
+
+      function discoverSmwLayout(raw, payloadLen) {
+        const title = String.fromCharCode(...raw.slice(0x7fc0, 0x7fd5));
+        if (title !== "SUPER MARIOWORLD     ") {
+          throw new Error(`Not a stock Super Mario World LoROM header (got "${title.trim()}").`);
+        }
+        const rv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+        const comp = rv.getUint16(0x7fdc, true);
+        const csum = rv.getUint16(0x7fde, true);
+        if ((comp ^ csum) !== 0xffff) {
+          throw new Error("Invalid SNES LoROM checksum header.");
+        }
+        const regions = { 0: "Japan (NTSC-J)", 1: "USA (NTSC-U)", 2: "Europe (PAL)" };
+        const regionName = regions[raw[0x7fd9]] || `Region 0x${raw[0x7fd9].toString(16)}`;
+        const revision = raw[0x7fdb];
+
+        // Scan Bank $00 for unique GameMode dispatcher: AD 00 01 22 ?? ?? 00
+        const matches = [];
+        for (let i = 0; i < 0x7fb0 - 7; i++) {
+          if (raw[i] === 0xad && raw[i + 1] === 0x00 && raw[i + 2] === 0x01 && raw[i + 3] === 0x22 && raw[i + 6] === 0x00) {
+            matches.push(i);
+          }
+        }
+        if (matches.length !== 1) {
+          throw new Error(`Expected 1 GameMode dispatcher signature in Bank $00, found ${matches.length}.`);
+        }
+        const gmTableOff = matches[0] + 7;
+        const gm0bPtrOff = gmTableOff + 0x0b * 2;
+        const gm12PtrOff = gmTableOff + 0x12 * 2;
+        const gm0bOrig = rv.getUint16(gm0bPtrOff, true);
+        const gm12Orig = rv.getUint16(gm12PtrOff, true);
+
+        let trampOff = 0xba4d - 0x8000;
+        let prefOk = true;
+        for (let k = 0; k < 17; k++) if (raw[trampOff + k] !== 0xff) { prefOk = false; break; }
+        if (!prefOk) {
+          trampOff = findFfCave(raw, 0x0000, 0x7fb0, 17);
+          if (trampOff < 0) throw new Error("No >= 17 B unused $FF cave found in Bank $00.");
+        }
+
+        let codeBank = -1, codeFileOff = -1;
+        for (let bank = 0x0f; bank >= 0x06; bank--) {
+          const bStart = bank * 0x8000;
+          const found = findFfCave(raw, bStart, bStart + 0x8000, payloadLen);
+          if (found >= 0) { codeBank = bank; codeFileOff = found; break; }
+        }
+        if (codeBank < 0) throw new Error(`No >= ${payloadLen} B unused $FF cave found in Banks $0F..$06.`);
+        const codeAddr16 = 0x8000 + (codeFileOff - codeBank * 0x8000);
+        return {
+          regionName, revision, gm0bPtrOff, gm0bOrig, gm12PtrOff, gm12Orig,
+          trampOff, trampAddr: 0x8000 + trampOff, codeBank, codeAddr16, codeFileOff,
+          codeAddr24: (codeBank << 16) | codeAddr16,
+        };
+      }
+
+      function relocateCode(bundle, dstOrigin24) {
+        const out = new Uint8Array(bundle.code);
+        if (bundle.baseOrigin24 === dstOrigin24) return out;
+        const dv = new DataView(out.buffer);
+        const delta16 = (dstOrigin24 & 0xffff) - (bundle.baseOrigin24 & 0xffff);
+        const dstBank = (dstOrigin24 >> 16) & 0xff;
+        for (const off of bundle.relocs16) {
+          dv.setUint16(off, (dv.getUint16(off, true) + delta16) & 0xffff, true);
+        }
+        for (const off of bundle.relocs24) {
+          dv.setUint16(off, (dv.getUint16(off, true) + delta16) & 0xffff, true);
+          out[off + 2] = dstBank;
+        }
+        return out;
       }
 
       async function loadBundle() {
@@ -540,7 +627,7 @@
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           bundle = parseBundle(await res.arrayBuffer());
           setStatus(
-            `Ready. Loaded SMW1 clean-room bundle (${bundle.code.length.toLocaleString()} B 65C816 Neural Engine + Pixel-Art Splash Logo + 4 Biomes).\nDrop your Super Mario World (USA) .sfc or .smc ROM above.`
+            `Ready. Loaded SMW2 relocatable clean-room bundle (${bundle.code.length.toLocaleString()} B Per-Tile 65C816 Neural Engine, 0 column templates).\nDrop your Super Mario World (USA / Japan / PAL) .sfc or .smc ROM above.`
           );
         } catch (err) {
           setStatus(`Could not load smw_patch_payload.bin (${err.message}). Serve via ./scripts/play.sh --web`, "err");
@@ -559,21 +646,26 @@
             strippedHeader = true;
           }
           if (raw.length !== bundle.romSize) {
-            throw new Error(`Expected 524,288 B (.sfc) or 524,800 B (.smc) SMW (USA) ROM, got ${raw.length.toLocaleString()} B.`);
+            throw new Error(`Expected 524,288 B (.sfc) or 524,800 B (.smc) SMW LoROM, got ${raw.length.toLocaleString()} B.`);
           }
-          const actualSha1 = toHex(new Uint8Array(await crypto.subtle.digest("SHA-1", raw)));
-          if (actualSha1 !== bundle.expectedSha1) {
-            throw new Error(`SHA-1 mismatch (${actualSha1}). Expected stock Super Mario World (USA Rev 0): ${bundle.expectedSha1}`);
-          }
+          const layout = discoverSmwLayout(raw, bundle.code.length);
+          const relocCode = relocateCode(bundle, layout.codeAddr24);
+          const gm0bHook24 = (layout.codeBank << 16) | ((layout.codeAddr16 + bundle.gm0bRelOff) & 0xffff);
+          const tramp = new Uint8Array([
+            0x22, layout.codeAddr24 & 0xff, (layout.codeAddr24 >> 8) & 0xff, (layout.codeAddr24 >> 16) & 0xff,
+            0x4c, layout.gm12Orig & 0xff, (layout.gm12Orig >> 8) & 0xff,
+            0x22, gm0bHook24 & 0xff, (gm0bHook24 >> 8) & 0xff, (gm0bHook24 >> 16) & 0xff,
+            0xd0, 0x03,
+            0x4c, layout.gm0bOrig & 0xff, (layout.gm0bOrig >> 8) & 0xff,
+            0x60,
+          ]);
+
           const out = new Uint8Array(raw);
           const view = new DataView(out.buffer);
-          if (view.getUint16(bundle.gm12PtrOff, true) !== bundle.gm12OrigHandler) {
-            throw new Error("Unexpected GameMode $12 pointer.");
-          }
-          out.set(bundle.code, bundle.bankfCodeOff);
-          out.set(bundle.tramp, bundle.bank0TrampOff);
-          view.setUint16(bundle.gm12PtrOff, bundle.bank0TrampAddr, true);
-          view.setUint16(0x133f, bundle.bank0TrampAddr + 7, true);
+          out.set(relocCode, layout.codeFileOff);
+          out.set(tramp, layout.trampOff);
+          view.setUint16(layout.gm12PtrOff, layout.trampAddr, true);
+          view.setUint16(layout.gm0bPtrOff, layout.trampAddr + 7, true);
           out[0x7fdc] = 0xff; out[0x7fdd] = 0xff; out[0x7fde] = 0x00; out[0x7fdf] = 0x00;
           let sum = 0;
           for (let i = 0; i < out.length; i++) sum = (sum + out[i]) & 0xffff;
@@ -589,8 +681,8 @@
           const dt = (performance.now() - t0).toFixed(1);
           const hdr = strippedHeader ? " (auto-stripped 512 B SMC copier header)" : "";
           setStatus(
-            `SUCCESS in ${dt} ms${hdr}!\n` +
-            `Installed: 65C816 Neural Engine + Pixel-Art Splash Logo + 4 Visual Biomes (${bundle.code.length.toLocaleString()} B)\n` +
+            `SUCCESS in ${dt} ms — Detected ${layout.regionName} Rev ${layout.revision}${hdr}!\n` +
+            `Relocated ${relocCode.length.toLocaleString()} B Per-Tile Neural Engine @ $${layout.codeAddr24.toString(16).toUpperCase().padStart(6, "0")} | Tramp @ $${layout.trampAddr.toString(16).toUpperCase()}\n` +
             `SNES LoROM Checksum: 0x${sum.toString(16).toUpperCase().padStart(4, "0")} / 0x${comp.toString(16).toUpperCase().padStart(4, "0")}`,
             "ok"
           );
