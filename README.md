@@ -22,7 +22,7 @@ This project runs a **658-byte neural network** on the 1990 Super Nintendo (SNES
 | Mode | ROM Bytes Written | How It Works |
 | --- | --- | --- |
 | **Mode 1 — ACE + Mesen 2 WRAM Bridge** (`./scripts/play.sh --ace`) | `0 / 524,288 B` | Pure controller inputs run the 1990 Yoshi's Island 2 Arbitrary Code Execution (ACE) sprite glitch (`PC = $00:4A15`) on an unmodified USA ROM in Mesen 2. Because Mesen 2's open-bus slide differs from `lsnes`/TAStm32 NMI MDR timing, Mesen Lua catches `exec $00:4A15`, loads the `3,851 B` payload into untouched work RAM (WRAM `$7F:A000`), hooks level load (`GM $12`), assists HUD/stage-chain transitions, and hands control to you. |
-| **Mode 2 — Standalone Patched ROM** (`src/patch_smw.py` & `web/index.html`) | 4 B `GM` hooks + 17 B Bank `$00` trampolines + 3,851 B payload in Bank `$0F`/`$0E` `$FF` cave + 4 B LoROM checksum/complement + conditional 14 B `"ENDLESS"` status-bar stamp | Validates the input LoROM checksum (rejecting already-patched ROMs), locates `GM $12` & `GM $0B` handlers, relocates the `3,851 B` payload into unused `$FF` space, and updates the checksum. The 14-byte status-bar stamp is skipped with a warning if the `"MARIO"` + 7-blank-tile signature is not uniquely matched. Clearing the Goal Tape returns to the Overworld for the next biome; `GM $0B -> $10` skips the Overworld on retry. |
+| **Mode 2 — Standalone Patched ROM** (`src/patch_smw.py` & `web/index.html`) | 4 B `GM` hooks + 17 B Bank `$00` trampolines + 3,851 B payload in first suitable `$FF` cave across Banks `$0F`..`$06` + 4 B LoROM checksum/complement + conditional 14 B `"ENDLESS"` status-bar stamp | Validates the input LoROM checksum (rejecting already-patched ROMs), locates `GM $12` & `GM $0B` handlers, relocates the `3,851 B` payload into unused `$FF` space, and updates the checksum. The 14-byte status-bar stamp is skipped with a warning if the `"MARIO"` + 7-blank-tile signature is not uniquely matched. Clearing the Goal Tape returns to the Overworld for the next biome; `GM $0B -> $10` skips the Overworld on retry. |
 | **Mode 3 — Controller-Only `.r16m` ACE Movie PoC** (`src/build_smw_pure_ace_r16m.py`) | `0 / 524,288 B` | Single-stage prototype combining the MIT-licensed `tewtal/snes-pcm-streaming` prefix (`data/smw_ace_prefix.r16m`), a Stage-1 `$4218` bootloader, and a Stage-2 `$4016` serial stream (`lsnes`/TASBot format). Build determinism is verified; end-to-end `lsnes` replay and a persistent endless WRAM hook are still pending. |
 
 ---
@@ -66,7 +66,7 @@ See [docs/VERIFICATION.md](docs/VERIFICATION.md) for full reproduction commands,
 
 ### Prerequisites
 
-- **Python 3.11+** with dependencies from `requirements.txt` (`numpy`, `torch`; optional `Pillow` for showcase video rendering)
+- **Python 3.11+** with dependencies from `requirements.txt` (`numpy`, `torch`, `Pillow`)
 - **Node.js 18+** (for Stage 5 browser JS ↔ Python parity check)
 - **Mesen 2** (optional for Modes 2/web; required for Mode 1 `--ace` and Stages 4–5). Default path is `/Applications/Mesen.app/Contents/MacOS/Mesen` on macOS; set `MESEN_BIN=/path/to/Mesen` or pass `--mesen /path/to/Mesen` on Linux/Windows/custom installs.
 - A legally dumped `Super Mario World` ROM (`524,288 B` `.sfc` or `524,800 B` `.smc`).
@@ -118,6 +118,6 @@ bash scripts/verify_from_scratch.sh --strict
 
 ## Clean-Room Policy & License
 
-This repository is intended to remain strictly clean-room: users must supply their own legally dumped *Super Mario World* ROM locally. Automated checks in `scripts/check_clean_room.py` verify both the working tree and staged Git index for forbidden ROM/archive extensions, known USA ROM SHA-1/CRC32 hashes (both raw and 512-byte SMC-headered), `.gitignore` negation rules, MIT headers, and local home paths (note that automated hash/extension checks cannot formally prove the absence of arbitrary embedded byte fragments).
+This repository is intended to remain strictly clean-room: users must supply their own legally dumped *Super Mario World* ROM locally. Automated checks in `scripts/check_clean_room.py` verify tracked and non-ignored untracked files, all nested `.gitignore` files on disk (including inside ignored directories), and staged Git index blobs for forbidden ROM/archive extensions, known USA ROM SHA-1/CRC32 hashes (both raw and 512-byte SMC-headered), `.gitignore` negation rules, MIT headers, and local home paths (note that automated hash/extension checks cannot formally prove the absence of arbitrary embedded byte fragments).
 
 Licensed under the [MIT License](LICENSE) (`Copyright (c) 2026 Marsmensch`). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party TAS input attribution.

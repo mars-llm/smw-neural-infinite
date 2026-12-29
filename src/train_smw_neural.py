@@ -712,10 +712,7 @@ def train_and_save(
         sched.step()
 
     w1, b1, w2, b2 = model.export_quantized()
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(out_path, w1=w1, b1=b1, w2=w2, b2=b2)
-    print(f"Saved {w1.size + b1.size + w2.size + b2.size}-byte Phase-Free Per-Tile 65C816 neural weights to {out_path}")
-    return evaluate_quantized_weights(
+    metrics = evaluate_quantized_weights(
         w1,
         b1,
         w2,
@@ -724,6 +721,10 @@ def train_and_save(
         label=str(out_path),
         assert_thresholds=assert_thresholds,
     )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(out_path, w1=w1, b1=b1, w2=w2, b2=b2)
+    print(f"Saved {w1.size + b1.size + w2.size + b2.size}-byte Phase-Free Per-Tile 65C816 neural weights to {out_path}")
+    return metrics
 
 
 def evaluate_quantized_weights(
