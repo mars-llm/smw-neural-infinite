@@ -239,8 +239,9 @@ emu.addEventCallback(function()
   end
 end, emu.eventType.endFrame)
 """
-tf = Path(tempfile.mktemp(suffix=".lua"))
-tf.write_text(lua)
+with tempfile.NamedTemporaryFile(mode="w", suffix=".lua", delete=False, encoding="utf-8") as tmp_f:
+    tmp_f.write(lua)
+    tf = Path(tmp_f.name)
 try:
     r = subprocess.run([mesen_bin, "--testRunner", str(tf), rom_path], capture_output=True, text=True)
     if r.returncode != 0:

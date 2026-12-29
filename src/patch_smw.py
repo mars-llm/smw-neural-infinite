@@ -389,6 +389,13 @@ def main() -> None:
     args = parser.parse_args()
 
     # Enforce all in-place / clobber guards BEFORE writing any output file!
+    weights_src = args.weights if args.weights is not None else (
+        Path(__file__).resolve().parent.parent / "weights" / "smw_neural_658b.npz"
+    )
+    if args.emit_patch_bundle is not None and _same_target(weights_src, args.emit_patch_bundle):
+        parser.error("--emit-patch-bundle must not overwrite weights input.")
+    if args.out is not None and _same_target(weights_src, args.out):
+        parser.error("--out must not overwrite weights input.")
     if args.base_rom is not None and args.emit_patch_bundle is not None:
         if _same_target(args.base_rom, args.emit_patch_bundle):
             parser.error("--emit-patch-bundle must not overwrite --base-rom in place.")

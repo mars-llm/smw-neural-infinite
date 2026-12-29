@@ -30,6 +30,10 @@ for arg in "$@"; do
 done
 
 if [[ "$MODE" == "web" ]]; then
+  if [[ -n "$ROM_PATH" ]]; then
+    echo "Usage: ./scripts/play.sh --web (do not pass a ROM path; select your ROM inside the browser UI)" >&2
+    exit 1
+  fi
   "$PY" "$REPO_ROOT/src/patch_smw.py" --emit-patch-bundle "$REPO_ROOT/web/smw_patch_payload.bin"
   "$PY" "$REPO_ROOT/src/smw_auto_ace_play.py" --emit-lua "$REPO_ROOT/web/smw_auto_ace_mesen.lua"
   echo "[INFO] Serving interactive SMW Neural Web Demo at http://127.0.0.1:4176/"

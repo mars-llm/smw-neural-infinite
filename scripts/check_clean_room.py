@@ -45,14 +45,18 @@ def check_blob(rel: str, data: bytes, source_label: str, errors: list[str]) -> b
     ext = Path(rel).suffix.lower()
     if ext in FORBIDDEN_EXTS:
         errors.append(f"[{source_label}] forbidden binary/ROM/archive file in repo: {rel}")
-    sha1 = hashlib.sha1(data).hexdigest()
-    if sha1 in FORBIDDEN_SHA1:
-        errors.append(f"[{source_label}] {rel}: matches forbidden SHA-1 ({FORBIDDEN_SHA1[sha1]})")
-    crc = zlib.crc32(data) & 0xFFFFFFFF
-    if (len(data), crc) in FORBIDDEN_CRC32_EXACT_SIZE:
-        errors.append(
-            f"[{source_label}] {rel}: matches forbidden CRC32 ({FORBIDDEN_CRC32_EXACT_SIZE[(len(data), crc)]})"
-        )
+    candidates = [("", data)]
+    if len(data) >= 512 and (len(data) % 1024) == 512:
+        candidates.append((" (after 512 B SMC header)", data[512:]))
+    for suffix, blob in candidates:
+        sha1 = hashlib.sha1(blob).hexdigest()
+        if sha1 in FORBIDDEN_SHA1:
+            errors.append(f"[{source_label}] {rel}: matches forbidden SHA-1 ({FORBIDDEN_SHA1[sha1]}){suffix}")
+        crc = zlib.crc32(blob) & 0xFFFFFFFF
+        if (len(blob), crc) in FORBIDDEN_CRC32_EXACT_SIZE:
+            errors.append(
+                f"[{source_label}] {rel}: matches forbidden CRC32 ({FORBIDDEN_CRC32_EXACT_SIZE[(len(blob), crc)]}){suffix}"
+            )
     if Path(rel).name == ".gitignore":
         for ln in data.decode("utf-8", errors="replace").splitlines():
             s = ln.strip()
