@@ -898,6 +898,10 @@ def build_smw_65816_payload(
     a.imm8(0xA9, 0x05)            # 1-UP / Ready Chime on $7E:1DFC
     a.long24(0x8F, 0x7E0000 | spec.SMW_SFX_1DFC)
 
+    # Stamp native SMW Layer-3 pixel-art "AI" ($0A,$12) beside Star Counter ($7E:0F18..$0F19)
+    a.imm8(0xA9, 0x0A); a.long24(0x8F, 0x7E0F18)
+    a.imm8(0xA9, 0x12); a.long24(0x8F, 0x7E0F19)
+
     # Rotate 4 distinct native SMW visual biomes ($7E:192E BG / $192F FG / $1930 Sky) per stage!
     #   Biome 0 (Stage 1, 5..): stock Emerald Forest (leave level header untouched!)
     #   Biome 1 (Stage 2, 6..): Misty Golden Highlands (BG=2, FG=2, SKY=2)

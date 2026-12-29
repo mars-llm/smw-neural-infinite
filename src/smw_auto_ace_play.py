@@ -159,6 +159,20 @@ emu.addEventCallback(function()
     in_yi2_ace = true
     emu.displayMessage("NEURAL SMW", "Running autonomous Yoshi's Island 2 ACE glitch...")
   end
+  if player_handed_over then
+    -- Keep native SMW pixel-art "AI" + "ENDLESS" visible in Layer-3 status bar on every frame!
+    if gm == 0x14 then
+      emu.write(0x0F18, 0x0A, W); emu.write(0x0F19, 0x12, W) -- "AI"
+      local e = {{0x0E, 0x17, 0x0D, 0x15, 0x0E, 0x1C, 0x1C}}  -- "ENDLESS"
+      for i = 1, 7 do emu.write(0x0F28 + i, e[i], W) end
+    end
+    -- TRUE ENDLESS LOOP: After clearing Goal Tape (or dying), chain directly into next biome stage!
+    if gm == 0x0B and emu.read(0x1B002, W) >= 1 then
+      emu.write(0x0100, 0x10, W)
+      emu.write(0x141A, 0x00, W)
+      emu.write(0x0DBE, 0x04, W) -- Keep 5 lives for endless play
+    end
+  end
 end, emu.eventType.endFrame)
 """
 
