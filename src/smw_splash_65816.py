@@ -150,49 +150,58 @@ def build_splash_data() -> dict[str, bytes]:
         cgram.append(c & 0xFF)
         cgram.append((c >> 8) & 0xFF)
 
-    # 2. 1bpp font bytes (40 chars x 8 B = 320 B; expanded to 2bpp color 3 on the fly!)
+    # 2. Compact 1bpp font (only chars used on splash!) + RLE bars -> saves ~160 B!
+    lines: list[tuple[int, int, str, int]] = [
+        (8, 11, "NEURAL SMW", 0),
+        (10, 6, "65C816 NEURAL LIVE!", 1),
+        (14, 5, "1990 SNES PER-TILE NN", 2),
+        (16, 6, "16-24-10 ON 5A22 CPU", 0),
+        (18, 8, "4 BIOMES ENDLESS", 0),
+        (22, 5, "> PRESS START TO PLAY <", 1),
+    ]
+    used_chars = " " + "".join(sorted({ch for _, _, s, _ in lines for ch in s if ch != " "}))
+    char_to_tile = {ch: idx for idx, ch in enumerate(used_chars)}
+    emblem_base = len(used_chars)
+    border_tile = emblem_base + 9
+
     font_1bpp = bytearray()
-    for ch in CHAR_LIST:
+    for ch in used_chars:
         font_1bpp.extend(FONT_8X8[ch])
 
     # 3. 2bpp emblem + divider bar (10 tiles x 16 B = 160 B)
     emblem_2bpp = build_emblem_2bpp_tiles()
 
-    # 4. Compact row-command tilemap stream:
-    #    Each entry: [vram_lo, vram_hi, attr_hi, len, tile0, tile1, ...]
-    #    Terminated by len == 0!
+    # 4. Compact row-command tilemap stream (bit 7 of len = RLE repeat single tile!)
     cmds = bytearray()
 
     def add_text(row: int, col: int, text: str, pal: int) -> None:
         vaddr = row * 32 + col
         attr_hi = (pal & 7) << 2
-        tiles = [CHAR_TO_TILE[ch] for ch in text]
+        tiles = [char_to_tile[ch] for ch in text]
         cmds.extend((vaddr & 0xFF, (vaddr >> 8) & 0xFF, attr_hi, len(tiles)))
         cmds.extend(tiles)
 
     def add_bar(row: int, pal: int) -> None:
         vaddr = row * 32 + 2
         attr_hi = (pal & 7) << 2
-        cmds.extend((vaddr & 0xFF, (vaddr >> 8) & 0xFF, attr_hi, 28))
-        cmds.extend([BORDER_TILE] * 28)
+        cmds.extend((vaddr & 0xFF, (vaddr >> 8) & 0xFF, attr_hi, 0x80 | 28, border_tile))
 
     def add_emblem(row: int, col: int) -> None:
         for ty in range(3):
             vaddr = (row + ty) * 32 + col
             cmds.extend((vaddr & 0xFF, (vaddr >> 8) & 0xFF, 0x00, 3))
-            cmds.extend([EMBLEM_BASE_TILE + ty * 3 + tx for tx in range(3)])
+            cmds.extend([emblem_base + ty * 3 + tx for tx in range(3)])
 
     add_bar(2, 0)
     add_emblem(4, 14)
-    add_text(8, 11, "NEURAL SMW", 0)
-    add_text(10, 4, "65C816 AI ENGINE INJECTED!", 1)
+    for r, c, txt, pal in lines[:2]:
+        add_text(r, c, txt, pal)
     add_bar(12, 2)
-    add_text(14, 4, "1990 SNES 65C816 ENGINE", 2)
-    add_text(16, 4, "16-24-10 NET ON 5A22 CPU", 0)
-    add_text(18, 5, "4 BIOMES  ENDLESS STAGES", 0)
+    for r, c, txt, pal in lines[2:5]:
+        add_text(r, c, txt, pal)
     add_bar(20, 0)
-    add_text(22, 5, "> PRESS START TO PLAY <", 1)
-    add_text(24, 6, "NEW CODE RUNNING LIVE!", 2)
+    for r, c, txt, pal in lines[5:]:
+        add_text(r, c, txt, pal)
     cmds.extend((0x00, 0x00, 0x00, 0x00))  # terminator (len == 0)
 
     return {
@@ -282,20 +291,29 @@ def emit_splash_65816(a, splash_data: dict[str, bytes]) -> None:
     a.imm16(0xE0, len(splash_data["emblem_2bpp"]))
     a.rel8(0xD0, "sp_emb_lp")
 
-    # 6. Execute compact tilemap command stream -> VRAM $0000..$03FF
+    # 6. Execute compact tilemap command stream (bit 7 = RLE repeat!) -> VRAM $0000..$03FF
     a.imm16(0xA2, 0x0000)
     a.label("sp_cmd_lp")
-    a.long24(0xBF, "tbl_sp_cmds"); a.long24(0x8F, 0x002116); a.op(0xE8)  # vram_lo
-    a.long24(0xBF, "tbl_sp_cmds"); a.long24(0x8F, 0x002117); a.op(0xE8)  # vram_hi
-    a.long24(0xBF, "tbl_sp_cmds"); a.abs16(0x8D, S_ATTR); a.op(0xE8)     # attr_hi
-    a.long24(0xBF, "tbl_sp_cmds"); a.abs16(0x8D, S_LEN); a.op(0xE8)      # len
-    a.abs16(0xAD, S_LEN)
+    a.long24(0xBF, "tbl_sp_cmds"); a.long24(0x8F, 0x002116); a.op(0xE8)
+    a.long24(0xBF, "tbl_sp_cmds"); a.long24(0x8F, 0x002117); a.op(0xE8)
+    a.long24(0xBF, "tbl_sp_cmds"); a.abs16(0x8D, S_ATTR); a.op(0xE8)
+    a.long24(0xBF, "tbl_sp_cmds"); a.op(0xE8)
+    a.imm8(0xC9, 0x00)            # Restore Z & N flags for A after INX!
     a.rel8(0xF0, "sp_cmd_done")
+    a.rel8(0x30, "sp_rle_cmd")
+    a.abs16(0x8D, S_LEN)
     a.label("sp_tile_lp")
-    a.long24(0xBF, "tbl_sp_cmds"); a.long24(0x8F, 0x002118); a.op(0xE8)  # tile lo
-    a.abs16(0xAD, S_ATTR); a.long24(0x8F, 0x002119)                      # tile hi (palette!)
-    a.abs16(0xCE, S_LEN)
-    a.rel8(0xD0, "sp_tile_lp")
+    a.long24(0xBF, "tbl_sp_cmds"); a.long24(0x8F, 0x002118); a.op(0xE8)
+    a.abs16(0xAD, S_ATTR); a.long24(0x8F, 0x002119)
+    a.abs16(0xCE, S_LEN); a.rel8(0xD0, "sp_tile_lp")
+    a.rel8(0x80, "sp_cmd_lp")
+    a.label("sp_rle_cmd")
+    a.imm8(0x29, 0x7F); a.abs16(0x8D, S_LEN)
+    a.long24(0xBF, "tbl_sp_cmds"); a.abs16(0x8D, S_WAIT); a.op(0xE8)
+    a.label("sp_rle_lp")
+    a.abs16(0xAD, S_WAIT); a.long24(0x8F, 0x002118)
+    a.abs16(0xAD, S_ATTR); a.long24(0x8F, 0x002119)
+    a.abs16(0xCE, S_LEN); a.rel8(0xD0, "sp_rle_lp")
     a.rel8(0x80, "sp_cmd_lp")
 
     a.label("sp_cmd_done")

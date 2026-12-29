@@ -271,7 +271,7 @@
     <div class="badge">100% LOCAL · ZERO UPLOADS · ZERO NINTENDO BYTES · REAL 65C816 PIXEL-ART SPLASH</div>
     <h1>NEURAL SMW (1990 SNES)</h1>
     <p class="lead">
-      Injects a 4,036-byte <strong>phase-free per-tile 65C816 neural level &amp; enemy generator</strong> (0 column templates, 1,120 neural tiles/stage)
+      Injects a 3,854-byte <strong>phase-free bottom-to-top 65C816 neural level &amp; enemy generator</strong> (0 column templates, 1,120 neural tiles/stage)
       + custom 16-bit Pixel-Art Splash Logo + 4 visual/musical biomes into your legally dumped
       <code>Super Mario World</code> cartridge (USA, Japan 1990, or Europe/PAL).
     </p>
@@ -433,16 +433,16 @@
           if ((lfsr & 0x18) === 0) zMacro = (zMacro + 1 + ((lfsr >> 5) & 1)) & 3;
           const lfFloor = col > 0 ? grid[9][col - 1] : 1;
 
-          for (let r = 0; r < 10; r++) {
-            const ab = r > 0 ? grid[r - 1][col] : 0;
+          for (let r = 9; r >= 0; r--) {
+            const bl = r < 9 ? grid[r + 1][col] : 1;
             const lf = col > 0 ? grid[r][col - 1] : (r === 9 ? 1 : 0);
             const lb = (col > 0 && r < 9) ? grid[r + 1][col - 1] : 1;
             x[0] = r & 1; x[1] = (r >> 1) & 1; x[2] = (r >> 2) & 1; x[3] = (r >> 3) & 1;
             x[4] = r === 9 ? 1 : 0;
-            x[5] = ab === 7 ? 1 : 0; x[6] = ab === 8 ? 1 : 0;
+            x[5] = bl === 7 ? 1 : 0; x[6] = bl === 8 ? 1 : 0;
             x[7] = lf === 7 ? 1 : 0; x[8] = (lf >= 1 && lf <= 5) ? 1 : 0;
             x[9] = (lb === 1 || lb === 5) ? 1 : 0;
-            x[10] = (ab === 1 || ab === 5) ? 1 : 0;
+            x[10] = (bl >= 1 && bl <= 5) ? 1 : 0;
             x[11] = lfFloor === 0 ? 1 : 0;
             x[12] = zMicro & 1; x[13] = (zMicro >> 1) & 1;
             x[14] = zMacro & 1; x[15] = (zMacro >> 1) & 1;
@@ -814,6 +814,17 @@
         if (e.dataTransfer?.files?.[0]) handleFile(e.dataTransfer.files[0]);
       });
 
+      function loadScriptOnce(src) {
+        if (window.Nostalgist) return Promise.resolve(window.Nostalgist);
+        return new Promise((resolve, reject) => {
+          const s = document.createElement("script");
+          s.src = src;
+          s.onload = () => window.Nostalgist ? resolve(window.Nostalgist) : reject(new Error("Nostalgist global missing"));
+          s.onerror = () => reject(new Error("Could not load Nostalgist UMD script"));
+          document.head.appendChild(s);
+        });
+      }
+
       document.getElementById("play-browser-btn").addEventListener("click", async () => {
         const romBytes = window.__smwPatchedBytes;
         if (!romBytes) return;
@@ -822,7 +833,7 @@
         wrap.hidden = false;
         setStatus("Loading Snes9x WASM core locally (ROM stays 100% in browser RAM)...", "ok");
         try {
-          const { Nostalgist } = await import("https://esm.sh/nostalgist@0.17.1");
+          const Nostalgist = await loadScriptOnce("https://cdn.jsdelivr.net/npm/nostalgist@0.17.1/dist/nostalgist.umd.min.js");
           if (window.__smwNostalgist) await window.__smwNostalgist.exit({ removeCanvas: false });
           const romFile = new File([romBytes], "smw_neural_infinite.sfc", { type: "application/octet-stream" });
           window.__smwNostalgist = await Nostalgist.launch({

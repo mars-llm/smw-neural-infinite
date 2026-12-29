@@ -121,19 +121,20 @@ CLS_PIPE_R: int = 8
 CLS_ENEMY: int = 9
 NUM_TILE_CLASSES: int = len(TILE_CLASS_NAMES)  # 10 direct Map16 + neural enemy classes
 
-# Phase-Free Continuous 2D Autoregressive Spatial Neural Network (16 -> 24 ReLU -> 10, 658 B weights)
+# Phase-Free Gravity-Aligned Bottom-to-Top 2D Causal Neural Network (16 -> 24 ReLU -> 10, 658 B)
+#   Scanned bottom-to-top (r = 9 floor -> r = 0 sky) so every tile sees real gravity support!
 #   Input x[16] in {0, 1} (ZERO col & 3 phase counter!):
-#     x[0..3]  : 4-bit row index r in 0..9 (SMW rows 15..24)
+#     x[0..3]  : 4-bit row index r in 9..0 (SMW rows 24..15)
 #     x[4]     : is_floor_row (1 iff r == 9)
-#     x[5]     : above_is_pipe_l   (grid[r-1, col] == CLS_PIPE_L)
-#     x[6]     : above_is_pipe_r   (grid[r-1, col] == CLS_PIPE_R)
+#     x[5]     : below_is_pipe_l   (r < 9 and grid[r+1, col] == CLS_PIPE_L -> pipes grow upward!)
+#     x[6]     : below_is_pipe_r   (r < 9 and grid[r+1, col] == CLS_PIPE_R)
 #     x[7]     : left_is_pipe_l    (grid[r, col-1] == CLS_PIPE_L)
 #     x[8]     : left_is_solid     (grid[r, col-1] in {GROUND, TURN, Q_COIN, Q_PWR, CEMENT})
 #     x[9]     : left_below_solid  (grid[r+1, col-1] in {GROUND, CEMENT} -> diagonal stairs/hills!)
-#     x[10]    : above_is_solid    (grid[r-1, col] in {GROUND, CEMENT} -> solid interior fill!)
+#     x[10]    : below_is_solid    (r < 9 and grid[r+1, col] in SOLID_CLASSES -> gravity support!)
 #     x[11]    : left_floor_pit    (grid[9, col-1] == CLS_SKY -> causal pit-width awareness!)
 #     x[12..13]: 2-bit micro-latent (refreshed every column from LFSR -> arbitrary column triggers!)
-#     x[14..15]: 2-bit macro-mood   (stochastic geometric duration ~8 cols -> variable-width zones!)
+#     x[14..15]: 2-bit macro-mood   (stochastic geometric duration ~4-6 cols -> variable-width zones!)
 NN_IN_DIM: int = 16
 NN_HID_DIM: int = 24
 NN_OUT_DIM: int = NUM_TILE_CLASSES  # 10

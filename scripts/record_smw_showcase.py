@@ -175,15 +175,15 @@ def simulate_stage_with_activations(seed_u16: int, weights_npz: Path) -> list[di
             z_macro = (z_macro + 1 + ((lfsr >> 5) & 1)) & 0x03
         left_floor = int(raw[9, col - 1]) if col > 0 else spec.CLS_GROUND
         best_non_sky = None
-        for r in range(spec.SMW_FORGE_PLAY_ROWS):
-            above = int(raw[r - 1, col]) if r > 0 else spec.CLS_SKY
+        for r in range(spec.SMW_FORGE_PLAY_ROWS - 1, -1, -1):
+            below = int(raw[r + 1, col]) if r < spec.SMW_FORGE_PLAY_ROWS - 1 else spec.CLS_GROUND
             left = int(raw[r, col - 1]) if col > 0 else (spec.CLS_GROUND if r == 9 else spec.CLS_SKY)
             left_below = (
                 int(raw[r + 1, col - 1])
                 if (col > 0 and r < spec.SMW_FORGE_PLAY_ROWS - 1)
                 else spec.CLS_GROUND
             )
-            x = build_tile_features(r, above, left, left_below, left_floor, z_micro, z_macro)
+            x = build_tile_features(r, below, left, left_below, left_floor, z_micro, z_macro)
             cls_id, h, logits = smw_tile_nn_forward_exact(x, w1, b1, w2, b2)
             raw[r, col] = cls_id
             if (col & 3) == 1 and (cls_id != spec.CLS_SKY or r == 9):

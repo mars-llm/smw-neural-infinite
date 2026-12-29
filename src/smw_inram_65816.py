@@ -53,10 +53,12 @@ ST_W_IDX_LO = 0xB042     # 2 B weight table offset
 ST_W_IDX_HI = 0xB043
 ST_GRID_IDX_LO = 0xB044  # 2 B index into column-major ST_GRID (col*10 + r)
 ST_GRID_IDX_HI = 0xB045
-ST_ABOVE_CLS = 0xB046
+ST_BELOW_CLS = 0xB046
 ST_LEFT_CLS = 0xB047
 ST_LEFT_BELOW = 0xB048
 ST_LEFT_FLOOR = 0xB049
+ST_COL_BASE_LO = 0xB056  # 2 B column base (col * 10) for bottom-to-top scan!
+ST_COL_BASE_HI = 0xB057
 ST_PIT_RUN = 0xB04A      # Consecutive pit column counter for minimal guardrail
 ST_SCR_IDX = 0xB04B      # 1..7 SMW screen index
 ST_SUB_COL = 0xB04C      # 0..15 column within screen
@@ -294,154 +296,107 @@ def build_smw_65816_payload(
     a.label("stg_sat")
 
     # ==================================================================
-    # PASS 1: PHASE-FREE PER-TILE 65C816 NEURAL FORGE (112 cols x 10 rows = 1,120 tiles)
-    #         ZERO column templates, ZERO col & 3 phase counter!
+    # PASS 1: PHASE-FREE GRAVITY-ALIGNED BOTTOM-TO-TOP 65C816 NEURAL FORGE
+    #         Scans r=9 (floor) -> r=0 (sky) across 112 cols = 1,120 tiles!
     # ==================================================================
-    # Initialize z_macro = (lfsr_hi) & 0x03; enter col_loop with clean 16-bit X, Y!
     a.abs16(0xAD, ST_LFSR_HI)
     a.imm8(0x29, 0x03)
     a.abs16(0x8D, ST_Z_MACRO)
     a.imm8(0xA9, 0x00)
     a.abs16(0x8D, ST_COL)
     a.abs16(0x8D, ST_Z_MICRO)
-    a.abs16(0x8D, ST_GRID_IDX_LO)
-    a.abs16(0x8D, ST_GRID_IDX_HI)
+    a.abs16(0x8D, ST_COL_BASE_LO)
+    a.abs16(0x8D, ST_COL_BASE_HI)
     a.imm8(0xC2, 0x10)            # REP #$10 (16-bit X, Y invariant across all of col_loop!)
 
     a.label("col_loop")
     # Step 16-bit Galois LFSR ($B400) every column (zero fixed 4-col period!)
     a.imm8(0xC2, 0x20)
-    a.abs16(0xAD, ST_LFSR_LO)
-    a.op(0x4A)
-    a.rel8(0x90, "lfsr_noxor")
+    a.abs16(0xAD, ST_LFSR_LO); a.op(0x4A); a.rel8(0x90, "lfsr_noxor")
     a.imm16(0x49, 0xB400)
     a.label("lfsr_noxor")
     a.abs16(0x8D, ST_LFSR_LO)
+    # ST_GRID_IDX = ST_COL_BASE + 9 (start at floor row r=9!)
+    a.abs16(0xAD, ST_COL_BASE_LO); a.op(0x18); a.imm16(0x69, 9); a.abs16(0x8D, ST_GRID_IDX_LO)
     a.imm8(0xE2, 0x20)
 
-    # Geometric micro-trigger hold: if col == 0 or (lfsr_lo & 0x04) == 0 -> z_micro = lfsr_lo & 3
-    a.abs16(0xAD, ST_COL)
-    a.rel8(0xF0, "upd_micro")
-    a.abs16(0xAD, ST_LFSR_LO)
-    a.imm8(0x29, 0x04)
-    a.rel8(0xD0, "chk_macro")
+    # Geometric micro-trigger hold & non-repeating macro-mood
+    a.abs16(0xAD, ST_COL); a.rel8(0xF0, "upd_micro")
+    a.abs16(0xAD, ST_LFSR_LO); a.imm8(0x29, 0x04); a.rel8(0xD0, "chk_macro")
     a.label("upd_micro")
-    a.abs16(0xAD, ST_LFSR_LO)
-    a.imm8(0x29, 0x03)
-    a.abs16(0x8D, ST_Z_MICRO)
+    a.abs16(0xAD, ST_LFSR_LO); a.imm8(0x29, 0x03); a.abs16(0x8D, ST_Z_MICRO)
 
-    # Non-repeating geometric macro-mood: if (lfsr_lo & 0x18) == 0 -> z_macro = (z_macro + 1 + ((lfsr_lo>>5)&1)) & 3
     a.label("chk_macro")
-    a.abs16(0xAD, ST_LFSR_LO)
-    a.imm8(0x29, 0x18)
-    a.rel8(0xD0, "done_z")
+    a.abs16(0xAD, ST_LFSR_LO); a.imm8(0x29, 0x18); a.rel8(0xD0, "done_z")
     a.abs16(0xAD, ST_LFSR_LO)
     a.op(0x4A); a.op(0x4A); a.op(0x4A); a.op(0x4A); a.op(0x4A)
-    a.imm8(0x29, 0x01)
-    a.op(0x18)
-    a.imm8(0x69, 0x01)
-    a.abs16(0x6D, ST_Z_MACRO)
-    a.imm8(0x29, 0x03)
-    a.abs16(0x8D, ST_Z_MACRO)
+    a.imm8(0x29, 0x01); a.op(0x18); a.imm8(0x69, 0x01); a.abs16(0x6D, ST_Z_MACRO)
+    a.imm8(0x29, 0x03); a.abs16(0x8D, ST_Z_MACRO)
 
     a.label("done_z")
-    # Cache left_floor = (col > 0) ? ST_GRID[grid_idx - 1] : CLS_GROUND
-    a.imm8(0xC2, 0x10)            # REP #$10 (16-bit X, Y)
-    a.abs16(0xAD, ST_COL)
-    a.rel8(0xD0, "has_lf_flr")
-    a.imm8(0xA9, spec.CLS_GROUND)
-    a.rel8(0x80, "st_lf_flr")
+    # Cache left_floor = (col > 0) ? ST_GRID[col_base - 1] : CLS_GROUND
+    a.abs16(0xAD, ST_COL); a.rel8(0xD0, "has_lf_flr")
+    a.imm8(0xA9, spec.CLS_GROUND); a.rel8(0x80, "st_lf_flr")
     a.label("has_lf_flr")
-    a.abs16(0xAE, ST_GRID_IDX_LO)
-    a.op(0xCA)                    # grid_idx - 1 == (col - 1)*10 + 9!
-    a.abs16(0xBD, ST_GRID)
+    a.abs16(0xAE, ST_COL_BASE_LO); a.op(0xCA); a.abs16(0xBD, ST_GRID)
     a.label("st_lf_flr")
     a.abs16(0x8D, ST_LEFT_FLOOR)
 
-    a.imm8(0xA9, 0x00)
+    a.imm8(0xA9, 9)               # Start bottom-to-top at r = 9 (floor)!
     a.abs16(0x8D, ST_ROW)
 
     a.label("row_loop")
-    a.imm8(0xC2, 0x10)
+    # 1. Fetch 2D gravity-aligned causal neighbors: BELOW, LEFT, LEFT_BELOW
+    a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 9); a.rel8(0xD0, "has_below")
+    a.imm8(0xA9, spec.CLS_GROUND); a.rel8(0x80, "st_below")
+    a.label("has_below")
+    a.abs16(0xAE, ST_GRID_IDX_LO); a.op(0xE8); a.abs16(0xBD, ST_GRID)
+    a.label("st_below")
+    a.abs16(0x8D, ST_BELOW_CLS)
 
-    # 1. Fetch 2D causal neighbors: ABOVE, LEFT, LEFT_BELOW
-    a.abs16(0xAD, ST_ROW)
-    a.rel8(0xD0, "has_above")
-    a.imm8(0xA9, spec.CLS_SKY)
-    a.rel8(0x80, "st_above")
-    a.label("has_above")
-    a.abs16(0xAE, ST_GRID_IDX_LO)
-    a.op(0xCA)
-    a.abs16(0xBD, ST_GRID)
-    a.label("st_above")
-    a.abs16(0x8D, ST_ABOVE_CLS)
-
-    # LEFT & LEFT_BELOW
-    a.abs16(0xAD, ST_COL)
-    a.rel8(0xD0, "has_left")
-    a.imm8(0xA9, spec.CLS_GROUND)
-    a.abs16(0x8D, ST_LEFT_BELOW)
-    a.abs16(0xAD, ST_ROW)
-    a.imm8(0xC9, 9)
-    a.rel8(0xF0, "left_gnd")
-    a.imm8(0xA9, spec.CLS_SKY)
-    a.rel8(0x80, "st_left")
-    a.label("left_gnd")
-    a.imm8(0xA9, spec.CLS_GROUND)
-    a.rel8(0x80, "st_left")
+    a.abs16(0xAD, ST_COL); a.rel8(0xD0, "has_left")
+    a.imm8(0xA9, spec.CLS_GROUND); a.abs16(0x8D, ST_LEFT_BELOW)
+    a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 9); a.rel8(0xF0, "left_gnd")
+    a.imm8(0xA9, spec.CLS_SKY); a.rel8(0x80, "st_left")
+    a.label("left_gnd"); a.imm8(0xA9, spec.CLS_GROUND); a.rel8(0x80, "st_left")
     a.label("has_left")
-    a.imm8(0xC2, 0x20)
-    a.abs16(0xAD, ST_GRID_IDX_LO)
-    a.op(0x38); a.imm16(0xE9, 10)
-    a.op(0xAA)                    # X = idx - 10
-    a.imm8(0xE2, 0x20)
-    a.abs16(0xBD, ST_GRID)
-    a.abs16(0x8D, ST_LEFT_CLS)
-    a.abs16(0xAD, ST_ROW)
-    a.imm8(0xC9, 9)
-    a.rel8(0xF0, "lb_gnd")
-    a.abs16(0xBD, ST_GRID + 1)    # grid[idx - 10 + 1] == grid[r+1, col-1]!
-    a.rel8(0x80, "st_lb")
-    a.label("lb_gnd")
-    a.imm8(0xA9, spec.CLS_GROUND)
-    a.label("st_lb")
-    a.abs16(0x8D, ST_LEFT_BELOW)
-    a.rel8(0x80, "build_x")
-    a.label("st_left")
-    a.abs16(0x8D, ST_LEFT_CLS)
+    a.imm8(0xC2, 0x20); a.abs16(0xAD, ST_GRID_IDX_LO); a.op(0x38); a.imm16(0xE9, 10); a.op(0xAA); a.imm8(0xE2, 0x20)
+    a.abs16(0xBD, ST_GRID); a.abs16(0x8D, ST_LEFT_CLS)
+    a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 9); a.rel8(0xF0, "lb_gnd")
+    a.abs16(0xBD, ST_GRID + 1); a.rel8(0x80, "st_lb")
+    a.label("lb_gnd"); a.imm8(0xA9, spec.CLS_GROUND)
+    a.label("st_lb"); a.abs16(0x8D, ST_LEFT_BELOW); a.rel8(0x80, "build_x")
+    a.label("st_left"); a.abs16(0x8D, ST_LEFT_CLS)
 
-    # 2. Build phase-free 16-bit binary input vector ST_X_VEC[0..15]
+    # 2. Build phase-free gravity-aligned 16-bit binary input vector ST_X_VEC[0..15]
     a.label("build_x")
-    # x[0..3] = 4 bits of ST_ROW
-    a.abs16(0xAD, ST_ROW)
-    for bit_i in range(4):
-        a.op(0x48); a.imm8(0x29, 0x01); a.abs16(0x8D, ST_X_VEC + bit_i); a.op(0x68)
-        if bit_i < 3:
-            a.op(0x4A)
+    # Rolled 4-bit ST_ROW extraction into x[0..3] (saves 20 B!)
+    a.abs16(0xAD, ST_ROW); a.imm16(0xA2, 0)
+    a.label("xr_lp")
+    a.op(0x48); a.imm8(0x29, 0x01); a.abs16(0x9D, ST_X_VEC); a.op(0x68); a.op(0x4A)
+    a.op(0xE8); a.imm16(0xE0, 4); a.rel8(0xD0, "xr_lp")
 
-    # Zero x[4..11] first
-    a.imm8(0xA9, 0x00)
-    for xi in range(4, 12):
-        a.abs16(0x8D, ST_X_VEC + xi)
+    # Rolled zeroing of x[4..11] (saves 12 B!)
+    a.imm16(0xA2, 7); a.imm8(0xA9, 0x00)
+    a.label("zx_lp"); a.abs16(0x9D, ST_X_VEC + 4); a.op(0xCA); a.rel8(0x10, "zx_lp")
 
     # x[4] = (r == 9)
     a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 9); a.rel8(0xD0, "x4_dn")
     a.imm8(0xA9, 0x01); a.abs16(0x8D, ST_X_VEC + 4)
     a.label("x4_dn")
 
-    # x[5] = above_pipe_l, x[6] = above_pipe_r, x[10] = above_solid (GROUND or CEMENT)
-    a.abs16(0xAD, ST_ABOVE_CLS)
-    a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "ab_pr")
-    a.imm8(0xA9, 0x01); a.abs16(0x8D, ST_X_VEC + 5); a.rel8(0x80, "ab_dn")
-    a.label("ab_pr")
-    a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xD0, "ab_sol")
-    a.imm8(0xA9, 0x01); a.abs16(0x8D, ST_X_VEC + 6); a.rel8(0x80, "ab_dn")
-    a.label("ab_sol")
-    a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xF0, "ab_s1")
-    a.imm8(0xC9, spec.CLS_CEMENT); a.rel8(0xD0, "ab_dn")
-    a.label("ab_s1")
+    # x[5]=below_pipe_l, x[6]=below_pipe_r, x[10]=below_is_solid (cls in 1..5 -> GRAVITY!)
+    a.abs16(0xAD, ST_BELOW_CLS)
+    a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "bl_pr")
+    a.imm8(0xA9, 0x01); a.abs16(0x8D, ST_X_VEC + 5); a.rel8(0x80, "bl_dn")
+    a.label("bl_pr")
+    a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xD0, "bl_sol")
+    a.imm8(0xA9, 0x01); a.abs16(0x8D, ST_X_VEC + 6); a.rel8(0x80, "bl_dn")
+    a.label("bl_sol")
+    a.imm8(0xC9, 0x01); a.rel8(0x90, "bl_dn")
+    a.imm8(0xC9, 0x06); a.rel8(0xB0, "bl_dn")
     a.imm8(0xA9, 0x01); a.abs16(0x8D, ST_X_VEC + 10)
-    a.label("ab_dn")
+    a.label("bl_dn")
 
     # x[7] = left_pipe_l, x[8] = left_solid (cls in 1..5)
     a.abs16(0xAD, ST_LEFT_CLS)
@@ -480,8 +435,7 @@ def build_smw_65816_payload(
     a.abs16(0x8D, ST_OUT_J); a.abs16(0x8D, ST_W_IDX_LO); a.abs16(0x8D, ST_W_IDX_HI)
 
     a.label("fc1_j_lp")
-    a.abs16(0xAD, ST_OUT_J)
-    a.imm8(0xC2, 0x20); a.imm16(0x29, 0x00FF); a.op(0xAA); a.imm8(0xE2, 0x20)
+    a.abs16(0xAD, ST_OUT_J); a.abs16(0x20, "sub_a_to_x")
     a.long24(0xBF, "tbl_b1")
     a.abs16(0x8D, ST_ACC_LO)
     a.rel8(0x10, "b1_pos")
@@ -516,8 +470,7 @@ def build_smw_65816_payload(
     a.label("fc1_noclamp"); a.imm8(0xE2, 0x20)
     a.label("fc1_st_h")
     a.op(0x48)
-    a.abs16(0xAD, ST_OUT_J)
-    a.imm8(0xC2, 0x20); a.imm16(0x29, 0x00FF); a.op(0xAA); a.imm8(0xE2, 0x20)
+    a.abs16(0xAD, ST_OUT_J); a.abs16(0x20, "sub_a_to_x")
     a.op(0x68); a.abs16(0x9D, ST_H_VEC)
 
     a.abs16(0xEE, ST_OUT_J); a.abs16(0xAD, ST_OUT_J)
@@ -533,8 +486,7 @@ def build_smw_65816_payload(
     a.imm8(0xA9, 0x80); a.abs16(0x8D, ST_BEST_HI)
 
     a.label("fc2_c_lp")
-    a.abs16(0xAD, ST_OUT_J)
-    a.imm8(0xC2, 0x20); a.imm16(0x29, 0x00FF); a.op(0xAA); a.imm8(0xE2, 0x20)
+    a.abs16(0xAD, ST_OUT_J); a.abs16(0x20, "sub_a_to_x")
     a.long24(0xBF, "tbl_b2")
     a.abs16(0x8D, ST_ACC_LO)
     a.rel8(0x10, "b2_pos")
@@ -583,33 +535,29 @@ def build_smw_65816_payload(
     a.abs16(0xAE, ST_GRID_IDX_LO)
     a.abs16(0xAD, ST_BEST_CLS)
     a.abs16(0x9D, ST_GRID)
-    a.op(0xE8)
+    a.op(0xCA)                    # DEX -> r - 1 (bottom-to-top!)
     a.abs16(0x8E, ST_GRID_IDX_LO)
 
-    a.abs16(0xEE, ST_ROW); a.abs16(0xAD, ST_ROW)
-    a.imm8(0xC9, spec.SMW_FORGE_PLAY_ROWS); a.rel8(0xF0, "next_col")
+    a.abs16(0xCE, ST_ROW)         # DEC ST_ROW (9..0; wraps $00 -> $FF sets N=1)
+    a.rel8(0x30, "next_col")      # BMI next_col
     a.rel16(0x82, "row_loop")
 
     a.label("next_col")
+    a.imm8(0xC2, 0x20); a.abs16(0xAD, ST_COL_BASE_LO); a.op(0x18); a.imm16(0x69, 10); a.abs16(0x8D, ST_COL_BASE_LO); a.imm8(0xE2, 0x20)
     a.abs16(0xEE, ST_COL); a.abs16(0xAD, ST_COL)
     a.imm8(0xC9, spec.SMW_FORGE_COLS); a.rel8(0xF0, "pass2_guardrail")
     a.rel16(0x82, "col_loop")
 
     # ==================================================================
-    # PASS 2: MINIMAL SAFETY GUARDRAIL (bit-exact with apply_minimal_guardrail)
+    # PASS 2: MINIMAL SAFETY GUARDRAIL (compact & bit-exact with Python!)
     # ==================================================================
     a.label("pass2_guardrail")
     a.imm8(0xC2, 0x10)
-    # 2.1 Clear entry (cols 0..1) and exit (cols 110..111) rows 0..8 -> SKY
-    for clr_col in (0, 1, spec.SMW_FORGE_COLS - 2, spec.SMW_FORGE_COLS - 1):
-        a.imm16(0xA2, clr_col * 10)
-        a.imm16(0xA0, 9)
-        lbl_c = f"gclr_{clr_col}"
-        a.label(lbl_c)
-        a.imm8(0xA9, spec.CLS_SKY); a.abs16(0x9D, ST_GRID)
-        a.op(0xE8); a.op(0x88); a.rel8(0xD0, lbl_c)
+    # 2.1 Clear entry (cols 0..1) and exit (cols 110..111) rows 0..8 -> SKY (rolled!)
+    a.imm16(0xA2, 0); a.abs16(0x20, "sub_clr2cols")
+    a.imm16(0xA2, (spec.SMW_FORGE_COLS - 2) * 10); a.abs16(0x20, "sub_clr2cols")
 
-    # 2.2 Pipe pairing, grounding & pipe-top headroom pass
+    # 2.2 Pipe pairing, grounding & 2-tile Big-Mario pipe-top headroom pass
     a.imm8(0xA9, 0x00); a.abs16(0x8D, ST_COL); a.imm16(0xA2, 0x0000)
     a.label("gp_col_lp")
     a.imm8(0xA9, 0x00); a.abs16(0x8D, ST_ROW)
@@ -617,19 +565,34 @@ def build_smw_65816_payload(
     a.abs16(0xBD, ST_GRID)
     a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "gp_chk_pr")
     a.abs16(0xAD, ST_COL); a.imm8(0xC9, spec.SMW_FORGE_COLS - 3); a.rel8(0x90, "gp_pl_pair")
-    a.imm8(0xA9, spec.CLS_SKY); a.abs16(0x9D, ST_GRID); a.rel8(0x80, "gp_next_r")
+    a.imm8(0xA9, spec.CLS_SKY); a.abs16(0x9D, ST_GRID); a.rel16(0x82, "gp_next_r")
     a.label("gp_pl_pair")
     a.imm8(0xA9, spec.CLS_PIPE_R); a.abs16(0x9D, ST_GRID + 10)
-    # Clear pipe-top headroom if r > 0 and grid[r-1, col] != PIPE_L (preserve adjacent PIPE_R)
+    # Clear 2-tile Big-Mario headroom (r-1, r-2) over cols (col-1, col, col+1)
     a.abs16(0xAD, ST_ROW); a.rel8(0xF0, "gp_pl_dn")
     a.abs16(0xBD, ST_GRID - 1); a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "gp_pl_dn")
-    a.imm8(0xA9, spec.CLS_SKY); a.abs16(0x9D, ST_GRID - 1)
-    a.abs16(0xAD, ST_COL); a.rel8(0xF0, "gp_pl_dn")
-    a.abs16(0xBD, ST_GRID - 11)
-    a.imm8(0xC9, spec.CLS_SKY); a.rel8(0xF0, "gp_pl_dn")
-    a.imm8(0xC9, spec.CLS_COIN); a.rel8(0xF0, "gp_pl_dn")
-    a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xF0, "gp_pl_dn")
-    a.imm8(0xA9, spec.CLS_SKY); a.abs16(0x9D, ST_GRID - 11)
+    a.op(0xDA)                    # PHX (save base grid idx)
+    # col (dc=0): r-1, and r-2 if r >= 2
+    a.op(0xCA); a.abs16(0x20, "sub_clr_blk")
+    a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 2); a.rel8(0x90, "gp_hr_r")
+    a.op(0xCA); a.abs16(0x20, "sub_clr_blk")
+    a.label("gp_hr_r")
+    # col+1 (dc=+1): r-1, and r-2 if r >= 2
+    a.op(0xFA); a.op(0xDA)        # PLX; PHX
+    a.imm8(0xC2, 0x20); a.op(0x8A); a.op(0x18); a.imm16(0x69, 9); a.op(0xAA); a.imm8(0xE2, 0x20)
+    a.abs16(0x20, "sub_clr_blk")
+    a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 2); a.rel8(0x90, "gp_hr_l")
+    a.op(0xCA); a.abs16(0x20, "sub_clr_blk")
+    a.label("gp_hr_l")
+    # col-1 (dc=-1): if col > 0, r-1 and r-2
+    a.abs16(0xAD, ST_COL); a.rel8(0xF0, "gp_hr_dn")
+    a.op(0xFA); a.op(0xDA)
+    a.imm8(0xC2, 0x20); a.op(0x8A); a.op(0x38); a.imm16(0xE9, 11); a.op(0xAA); a.imm8(0xE2, 0x20)
+    a.abs16(0x20, "sub_clr_blk")
+    a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 2); a.rel8(0x90, "gp_hr_dn")
+    a.op(0xCA); a.abs16(0x20, "sub_clr_blk")
+    a.label("gp_hr_dn")
+    a.op(0xFA)                    # PLX (restore X)
     a.label("gp_pl_dn")
     a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 8); a.rel8(0xB0, "gp_next_r")
     a.imm8(0xA9, spec.CLS_PIPE_L); a.abs16(0x9D, ST_GRID + 1)
@@ -643,23 +606,22 @@ def build_smw_65816_payload(
     a.imm8(0xA9, spec.CLS_SKY); a.abs16(0x9D, ST_GRID)
     a.label("gp_next_r")
     a.op(0xE8); a.abs16(0xEE, ST_ROW); a.abs16(0xAD, ST_ROW)
-    a.imm8(0xC9, 9); a.rel8(0xD0, "gp_row_lp")
+    a.imm8(0xC9, 9); a.rel8(0xF0, "gp_row_done"); a.rel16(0x82, "gp_row_lp")
+    a.label("gp_row_done")
     a.op(0xE8); a.abs16(0xEE, ST_COL); a.abs16(0xAD, ST_COL)
     a.imm8(0xC9, spec.SMW_FORGE_COLS); a.rel8(0xF0, "gp_wall")
     a.rel16(0x82, "gp_col_lp")
 
-    # 2.3 Anti-sheer-wall & 2-tile Big-Mario headroom pass (cols 2..109)
+    # 2.3 Anti-sheer-wall & 2-tile Big-Mario headroom pass (cols 2..109; checks r7 & r8!)
     a.label("gp_wall")
     a.imm8(0xA9, 2); a.abs16(0x8D, ST_COL)
-    a.imm16(0xA2, 20)             # X = col * 10
+    a.imm16(0xA2, 20)
     a.label("gw_col_lp")
-    # Check if r8, r7, r6 are all solid/pipe (cls in 1..5 or 7..8)
-    for r_chk, lbl_no in ((8, "gw_chk45"), (7, "gw_chk45"), (6, "gw_chk45")):
+    for r_chk in (8, 7):
         a.abs16(0xBD, ST_GRID + r_chk)
-        a.imm8(0xC9, 1); a.rel8(0x90, lbl_no)
-        a.imm8(0xC9, 6); a.rel8(0xF0, lbl_no)
-        a.imm8(0xC9, 9); a.rel8(0xB0, lbl_no)
-    # r6,r7,r8 all solid/pipe -> clear r4 and r5 if in SOLID_CLASSES (1..5)
+        a.imm8(0xC9, 1); a.rel8(0x90, "gw_chk45")
+        a.imm8(0xC9, 6); a.rel8(0xF0, "gw_chk45")
+        a.imm8(0xC9, 9); a.rel8(0xB0, "gw_chk45")
     for hr, lbl_sk in ((4, "gw_s4"), (5, "gw_s5")):
         a.abs16(0xBD, ST_GRID + hr)
         a.imm8(0xC9, 1); a.rel8(0x90, lbl_sk)
@@ -667,7 +629,6 @@ def build_smw_65816_payload(
         a.imm8(0xA9, spec.CLS_SKY); a.abs16(0x9D, ST_GRID + hr)
         a.label(lbl_sk)
     a.label("gw_chk45")
-    # If both r4 and r5 are in SOLID_CLASSES (1..5), clear r4
     a.abs16(0xBD, ST_GRID + 4); a.imm8(0xC9, 1); a.rel8(0x90, "gw_next")
     a.imm8(0xC9, 6); a.rel8(0xB0, "gw_next")
     a.abs16(0xBD, ST_GRID + 5); a.imm8(0xC9, 1); a.rel8(0x90, "gw_next")
@@ -724,7 +685,7 @@ def build_smw_65816_payload(
     a.label("em_col_lp")
     a.imm8(0xC2, 0x10)
     a.abs16(0xAC, ST_MAP_OFF_LO)
-    a.imm8(0xA9, spec.CLS_SKY); a.abs16(0x8D, ST_ABOVE_CLS)
+    a.imm8(0xA9, spec.CLS_SKY); a.abs16(0x8D, ST_BELOW_CLS)  # Reused as prev-row (above) in Pass 3!
     a.imm8(0xA9, 0x00); a.abs16(0x8D, ST_ROW)
 
     a.label("em_row_lp")
@@ -772,24 +733,24 @@ def build_smw_65816_payload(
     a.label("em_tile_map")
     a.abs16(0xAD, ST_TMP)
     a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "em_chk_pl")
-    a.abs16(0xAD, ST_ABOVE_CLS); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "em_use_raw")
+    a.abs16(0xAD, ST_BELOW_CLS); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "em_use_raw")
     a.imm8(0xA9, 10); a.rel8(0x80, "em_lookup")
     a.label("em_chk_pl")
     a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "em_chk_pr")
-    a.abs16(0xAD, ST_ABOVE_CLS); a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "em_use_raw")
+    a.abs16(0xAD, ST_BELOW_CLS); a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "em_use_raw")
     a.imm8(0xA9, 11); a.rel8(0x80, "em_lookup")
     a.label("em_chk_pr")
     a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xD0, "em_use_raw")
-    a.abs16(0xAD, ST_ABOVE_CLS); a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xD0, "em_use_raw")
+    a.abs16(0xAD, ST_BELOW_CLS); a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xD0, "em_use_raw")
     a.imm8(0xA9, 12); a.rel8(0x80, "em_lookup")
     a.label("em_use_raw")
     a.abs16(0xAD, ST_TMP)
     a.label("em_lookup")
-    a.imm8(0xC2, 0x20); a.imm16(0x29, 0x00FF); a.op(0xAA); a.imm8(0xE2, 0x20)
+    a.abs16(0x20, "sub_a_to_x")
     a.long24(0xBF, "tbl_tile_lo"); a.op(0xDA); a.op(0xBB); a.long24(0x9F, spec.SMW_MAP16_LO_BASE)
     a.op(0xFA); a.long24(0xBF, "tbl_tile_hi"); a.op(0xBB); a.long24(0x9F, spec.SMW_MAP16_HI_BASE)
 
-    a.abs16(0xAD, ST_TMP); a.abs16(0x8D, ST_ABOVE_CLS)
+    a.abs16(0xAD, ST_TMP); a.abs16(0x8D, ST_BELOW_CLS)
     a.imm8(0xC2, 0x20); a.abs16(0xEE, ST_GRID_IDX_LO)
     a.op(0x98); a.op(0x18); a.imm16(0x69, 16); a.op(0xA8); a.imm8(0xE2, 0x20)
 
@@ -798,7 +759,7 @@ def build_smw_65816_payload(
     a.rel16(0x82, "em_row_lp")
 
     a.label("em_fill_dirt")
-    a.abs16(0xAD, ST_ABOVE_CLS); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xF0, "em_dirt_ok")
+    a.abs16(0xAD, ST_BELOW_CLS); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xF0, "em_dirt_ok")
     a.imm8(0xA9, spec.TILE_SKY & 0xFF); a.rel8(0x80, "em_wr_2526")
     a.label("em_dirt_ok"); a.imm8(0xA9, spec.TILE_DIRT_FILL & 0xFF)
     a.label("em_wr_2526")
@@ -832,21 +793,9 @@ def build_smw_65816_payload(
     a.imm16(0xA2, spec.SMW_GOAL_SCREEN * spec.SMW_SCREEN_STRIDE + 15 * 16)
     a.imm8(0xA9, 2); a.abs16(0x8D, ST_TMP)  # 2 screens: Screen 8 & Screen 9
     a.label("goal_scr_lp")
-    a.imm16(0xA0, 144)
-    a.label("goal_sky_lp")
-    a.imm8(0xA9, spec.TILE_SKY & 0xFF); a.long24(0x9F, spec.SMW_MAP16_LO_BASE)
-    a.imm8(0xA9, 0x00); a.long24(0x9F, spec.SMW_MAP16_HI_BASE)
-    a.op(0xE8); a.op(0x88); a.rel8(0xD0, "goal_sky_lp")
-    a.imm16(0xA0, 16)
-    a.label("goal_gr_lp")
-    a.imm8(0xA9, spec.TILE_GRASS_TOP & 0xFF); a.long24(0x9F, spec.SMW_MAP16_LO_BASE)
-    a.imm8(0xA9, (spec.TILE_GRASS_TOP >> 8) & 0xFF); a.long24(0x9F, spec.SMW_MAP16_HI_BASE)
-    a.op(0xE8); a.op(0x88); a.rel8(0xD0, "goal_gr_lp")
-    a.imm16(0xA0, 32)
-    a.label("goal_dt_lp")
-    a.imm8(0xA9, spec.TILE_DIRT_FILL & 0xFF); a.long24(0x9F, spec.SMW_MAP16_LO_BASE)
-    a.imm8(0xA9, 0x00); a.long24(0x9F, spec.SMW_MAP16_HI_BASE)
-    a.op(0xE8); a.op(0x88); a.rel8(0xD0, "goal_dt_lp")
+    a.imm16(0xA0, 144); a.imm8(0xA9, 0x00); a.abs16(0x8D, ST_ROW); a.imm8(0xA9, spec.TILE_SKY & 0xFF); a.abs16(0x20, "sub_fill_m16")
+    a.imm16(0xA0, 16); a.imm8(0xA9, (spec.TILE_GRASS_TOP >> 8) & 0xFF); a.abs16(0x8D, ST_ROW); a.imm8(0xA9, spec.TILE_GRASS_TOP & 0xFF); a.abs16(0x20, "sub_fill_m16")
+    a.imm16(0xA0, 32); a.imm8(0xA9, 0x00); a.abs16(0x8D, ST_ROW); a.imm8(0xA9, spec.TILE_DIRT_FILL & 0xFF); a.abs16(0x20, "sub_fill_m16")
     # Advance X by 15*16 = 240 to row 15 of next screen
     a.imm8(0xC2, 0x20); a.op(0x8A); a.op(0x18); a.imm16(0x69, 15 * 16); a.op(0xAA); a.imm8(0xE2, 0x20)
     a.abs16(0xCE, ST_TMP); a.rel8(0xD0, "goal_scr_lp")
@@ -882,9 +831,11 @@ def build_smw_65816_payload(
     a.long24(0x8F, 0x7E0000 | spec.SMW_BONUS_STARS)
     a.imm8(0xA9, 0x05); a.long24(0x8F, 0x7E0000 | spec.SMW_SFX_1DFC)
 
-    # Stamp native SMW Layer-3 pixel-art "ENDLESS" into $7E:0F29..$0F2F
-    for idx, ch_tile in enumerate((0x0E, 0x17, 0x0D, 0x15, 0x0E, 0x1C, 0x1C)):
-        a.imm8(0xA9, ch_tile); a.long24(0x8F, 0x7E0F29 + idx)
+    # Rolled 7-byte native SMW Layer-3 pixel-art "ENDLESS" stamp ($7E:0F29..$0F2F)
+    a.imm8(0xA2, 6)
+    a.label("st_end_lp")
+    a.long24(0xBF, "tbl_endless"); a.long24(0x9F, 0x7E0F29)
+    a.op(0xCA); a.rel8(0x10, "st_end_lp")
 
     # Rotate 4 distinct native SMW Biomes (Palettes $7E:192E/$192F/$1930 + Biome Music $7E:1DFB/$0DDA!)
     a.abs16(0xAD, ST_STAGE_CNT); a.op(0x3A); a.imm8(0x29, 0x03); a.op(0xAA)
@@ -926,6 +877,34 @@ def build_smw_65816_payload(
     a.label("gm0b_normal")
     a.imm8(0xA9, 0x00); a.op(0x6B)
 
+    # Compact Pass-2 helper subroutines (16-bit X, 8-bit A, DBR=$7F)
+    a.label("sub_clr2cols")
+    a.imm16(0xA0, 9); a.imm8(0xA9, spec.CLS_SKY)
+    a.label("sc2_lp")
+    a.abs16(0x9D, ST_GRID); a.abs16(0x9D, ST_GRID + 10)
+    a.op(0xE8); a.op(0x88); a.rel8(0xD0, "sc2_lp")
+    a.op(0x60)
+
+    a.label("sub_clr_blk")
+    a.abs16(0xBD, ST_GRID)
+    a.rel8(0xF0, "scb_dn")        # SKY -> keep
+    a.imm8(0xC9, spec.CLS_COIN); a.rel8(0xF0, "scb_dn")
+    a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "scb_dn")
+    a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xF0, "scb_dn")
+    a.imm8(0xA9, spec.CLS_SKY); a.abs16(0x9D, ST_GRID)
+    a.label("scb_dn"); a.op(0x60)
+
+    a.label("sub_a_to_x")
+    a.imm8(0xC2, 0x20); a.imm16(0x29, 0x00FF); a.op(0xAA); a.imm8(0xE2, 0x20); a.op(0x60)
+
+    a.label("sub_fill_m16")
+    a.abs16(0x8D, ST_ABOVE_LO := ST_COL)
+    a.label("sfm_lp")
+    a.abs16(0xAD, ST_ABOVE_LO); a.long24(0x9F, spec.SMW_MAP16_LO_BASE)
+    a.abs16(0xAD, ST_ROW); a.long24(0x9F, spec.SMW_MAP16_HI_BASE)
+    a.op(0xE8); a.op(0x88); a.rel8(0xD0, "sfm_lp")
+    a.op(0x60)
+
     splash_data = build_splash_data()
     emit_splash_65816(a, splash_data)
 
@@ -936,6 +915,7 @@ def build_smw_65816_payload(
     a.label("tbl_b2"); a.raw(b2.astype(np.uint8).tobytes())
     a.label("tbl_tile_lo"); a.raw([t & 0xFF for t in TILE_LUT_16])
     a.label("tbl_tile_hi"); a.raw([(t >> 8) & 0xFF for t in TILE_LUT_16])
+    a.label("tbl_endless"); a.raw([0x0E, 0x17, 0x0D, 0x15, 0x0E, 0x1C, 0x1C])
     # Pre-encoded SMW sprite Y bytes for r=0..8 (smw_row = 14 + r -> 14..22)
     a.label("tbl_en_y"); a.raw([(((14 + r) & 0x0F) << 4) | (((14 + r) >> 4) & 0x01) for r in range(9)])
     a.label("tbl_enemies"); a.raw([spec.SPR_GREEN_KOOPA, spec.SPR_RED_KOOPA, spec.SPR_GOOMBA, spec.SPR_REX])

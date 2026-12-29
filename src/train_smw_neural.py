@@ -46,26 +46,26 @@ SOLID_CLASSES = frozenset({
 
 def build_tile_features(
     r: int,
-    above_cls: int,
+    below_cls: int,
     left_cls: int,
     left_below_cls: int,
     left_floor_cls: int,
     z_micro: int,
     z_macro: int,
 ) -> np.ndarray:
-    """Construct the exact phase-free 16-bit binary input vector x[16] for tile (r, col)."""
+    """Construct the exact phase-free gravity-aligned 16-bit binary input vector x[16] for tile (r, col)."""
     x = np.zeros(spec.NN_IN_DIM, dtype=np.int32)
     x[0] = r & 1
     x[1] = (r >> 1) & 1
     x[2] = (r >> 2) & 1
     x[3] = (r >> 3) & 1
     x[4] = 1 if r == 9 else 0
-    x[5] = 1 if above_cls == spec.CLS_PIPE_L else 0
-    x[6] = 1 if above_cls == spec.CLS_PIPE_R else 0
+    x[5] = 1 if below_cls == spec.CLS_PIPE_L else 0
+    x[6] = 1 if below_cls == spec.CLS_PIPE_R else 0
     x[7] = 1 if left_cls == spec.CLS_PIPE_L else 0
     x[8] = 1 if left_cls in SOLID_CLASSES else 0
     x[9] = 1 if left_below_cls in (spec.CLS_GROUND, spec.CLS_CEMENT) else 0
-    x[10] = 1 if above_cls in (spec.CLS_GROUND, spec.CLS_CEMENT) else 0
+    x[10] = 1 if below_cls in SOLID_CLASSES else 0
     x[11] = 1 if left_floor_cls == spec.CLS_SKY else 0
     x[12] = z_micro & 1
     x[13] = (z_micro >> 1) & 1
@@ -299,8 +299,8 @@ def build_corpus(
             train_windows.add(grid[:, scr * 16 : (scr + 1) * 16].astype(np.uint8).tobytes())
         for col in range(spec.SMW_FORGE_COLS):
             left_floor = int(grid[9, col - 1]) if col > 0 else spec.CLS_GROUND
-            for r in range(spec.SMW_FORGE_PLAY_ROWS):
-                above = int(grid[r - 1, col]) if r > 0 else spec.CLS_SKY
+            for r in range(spec.SMW_FORGE_PLAY_ROWS - 1, -1, -1):
+                below = int(grid[r + 1, col]) if r < spec.SMW_FORGE_PLAY_ROWS - 1 else spec.CLS_GROUND
                 left = int(grid[r, col - 1]) if col > 0 else (spec.CLS_GROUND if r == 9 else spec.CLS_SKY)
                 left_below = (
                     int(grid[r + 1, col - 1])
@@ -308,7 +308,7 @@ def build_corpus(
                     else spec.CLS_GROUND
                 )
                 xs[idx] = build_tile_features(
-                    r, above, left, left_below, left_floor, int(z_mi[col]), int(z_ma[col])
+                    r, below, left, left_below, left_floor, int(z_mi[col]), int(z_ma[col])
                 )
                 ys[idx] = int(grid[r, col])
                 rows[idx] = r
@@ -385,14 +385,15 @@ def apply_minimal_guardrail(raw_grid: np.ndarray) -> tuple[np.ndarray, int]:
                     if int(grid[r, col + 1]) != spec.CLS_PIPE_R:
                         grid[r, col + 1] = spec.CLS_PIPE_R
                         edits += 1
-                    # Clear pipe-top headroom if this is the top of the pipe (never erase adjacent PIPE_R)
+                    # Clear 2-tile Big-Mario headroom (r-1, r-2) over pipe top & takeoff col-1
                     if r > 0 and int(grid[r - 1, col]) != spec.CLS_PIPE_L:
-                        if int(grid[r - 1, col]) != spec.CLS_SKY:
-                            grid[r - 1, col] = spec.CLS_SKY
-                            edits += 1
-                        if col > 0 and int(grid[r - 1, col - 1]) not in (spec.CLS_SKY, spec.CLS_COIN, spec.CLS_PIPE_R):
-                            grid[r - 1, col - 1] = spec.CLS_SKY
-                            edits += 1
+                        for dc in (-1, 0, 1):
+                            tc = col + dc
+                            if 0 <= tc < cols:
+                                for hr in (r - 1, r - 2):
+                                    if hr >= 0 and int(grid[hr, tc]) not in (spec.CLS_SKY, spec.CLS_COIN, spec.CLS_PIPE_L, spec.CLS_PIPE_R):
+                                        grid[hr, tc] = spec.CLS_SKY
+                                        edits += 1
                     if r + 1 < rows - 1:
                         if int(grid[r + 1, col]) != spec.CLS_PIPE_L:
                             grid[r + 1, col] = spec.CLS_PIPE_L
@@ -405,13 +406,12 @@ def apply_minimal_guardrail(raw_grid: np.ndarray) -> tuple[np.ndarray, int]:
                     grid[r, col] = spec.CLS_SKY
                     edits += 1
 
-    # 3. Anti-sheer-wall & 2-tile Big-Mario corridor headroom pass:
-    #    If r=6,7,8 are solid (3-tile wall/mesa), clear r=4..5 so Big Mario has >=2-tile headroom!
+    # 3. Anti-sheer-wall & 2-tile Big-Mario headroom pass:
+    #    If r=7 and r=8 are solid/pipe (2+ tile hill/stair/pipe), clear r=4..5 so Big Mario has >=2-tile headroom!
     for col in range(2, cols - 2):
         r8_sol = int(grid[8, col]) in SOLID_CLASSES or int(grid[8, col]) in (spec.CLS_PIPE_L, spec.CLS_PIPE_R)
         r7_sol = int(grid[7, col]) in SOLID_CLASSES or int(grid[7, col]) in (spec.CLS_PIPE_L, spec.CLS_PIPE_R)
-        r6_sol = int(grid[6, col]) in SOLID_CLASSES or int(grid[6, col]) in (spec.CLS_PIPE_L, spec.CLS_PIPE_R)
-        if r8_sol and r7_sol and r6_sol:
+        if r8_sol and r7_sol:
             for hr in (4, 5):
                 if int(grid[hr, col]) in SOLID_CLASSES:
                     grid[hr, col] = spec.CLS_SKY
@@ -594,15 +594,15 @@ def rollout_stage_exact(
             z_macro = (z_macro + 1 + ((lfsr >> 5) & 1)) & 0x03
 
         left_floor = int(raw[9, col - 1]) if col > 0 else spec.CLS_GROUND
-        for r in range(spec.SMW_FORGE_PLAY_ROWS):
-            above = int(raw[r - 1, col]) if r > 0 else spec.CLS_SKY
+        for r in range(spec.SMW_FORGE_PLAY_ROWS - 1, -1, -1):
+            below = int(raw[r + 1, col]) if r < spec.SMW_FORGE_PLAY_ROWS - 1 else spec.CLS_GROUND
             left = int(raw[r, col - 1]) if col > 0 else (spec.CLS_GROUND if r == 9 else spec.CLS_SKY)
             left_below = (
                 int(raw[r + 1, col - 1])
                 if (col > 0 and r < spec.SMW_FORGE_PLAY_ROWS - 1)
                 else spec.CLS_GROUND
             )
-            x = build_tile_features(r, above, left, left_below, left_floor, z_micro, z_macro)
+            x = build_tile_features(r, below, left, left_below, left_floor, z_micro, z_macro)
             cls_id, _, _ = smw_tile_nn_forward_exact(x, w1, b1, w2, b2)
             raw[r, col] = cls_id
 
@@ -626,10 +626,11 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
     row_maj_acc = row_maj_correct / len(ys_np)
 
     cls_counts = np.bincount(ys_np, minlength=spec.NUM_TILE_CLASSES).astype(np.float32)
-    cls_weights = np.clip((len(ys_np) / (spec.NUM_TILE_CLASSES * np.maximum(cls_counts, 1.0))) ** 0.42, 0.75, 4.2)
-    cls_weights[spec.CLS_CEMENT] *= 1.35
+    cls_weights = np.clip((len(ys_np) / (spec.NUM_TILE_CLASSES * np.maximum(cls_counts, 1.0))) ** 0.44, 0.75, 4.5)
+    cls_weights[spec.CLS_CEMENT] *= 1.30
     cls_weights[spec.CLS_Q_COIN] *= 1.15
     cls_weights[spec.CLS_Q_PWR] *= 1.25
+    cls_weights[spec.CLS_ENEMY] *= 1.20
     criterion = nn.CrossEntropyLoss(weight=torch.from_numpy(cls_weights))
 
     model = SMWPerTileQATNet()

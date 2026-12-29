@@ -297,11 +297,10 @@ def self_test_multi_region_relocation(usa_rom: bytes) -> None:
     patched_usa = patch_smw_rom(usa_rom)
     assert len(patched_usa) == spec.SMW_ROM_SIZE
 
-    # 2. Synthetic Japan (region=0x00) with Bank $0F filled (forces Bank $0E relocation!) & shifted Bank $00 cave
+    # 2. Synthetic Japan (region=0x00) with Bank $0F filled -> MUST relocate into REAL Bank $0E $FF cave (3,856 B)!
     jp_rom = bytearray(usa_rom)
     jp_rom[0x7FD9] = 0x00  # Japan
-    jp_rom[0x7EF90:0x80000] = b"\x00" * (0x80000 - 0x7EF90)  # Block Bank $0F cave -> must relocate to Bank $0E!
-    jp_rom[0x76F80:0x78000] = b"\xFF" * (0x78000 - 0x76F80)  # Synthetic 4,224 B Bank $0E cave for relocation test
+    jp_rom[0x7EF90:0x80000] = b"\x00" * (0x80000 - 0x7EF90)  # Block Bank $0F cave -> uses REAL untouched Bank $0E!
     jp_rom[0x3A4D : 0x3A4D + 19] = b"\x00" * 19              # Block $00:BA4D -> must find another Bank $00 cave!
     jp_rom[0x7900:0x7914] = b"\xFF" * 20                     # Synthetic Bank $00 cave at $00:F900
     update_snes_lorom_checksum(jp_rom)
