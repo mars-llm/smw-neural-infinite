@@ -52,6 +52,11 @@ def check_blob(rel: str, data: bytes, source_label: str, errors: list[str]) -> b
         errors.append(
             f"[{source_label}] {rel}: matches forbidden CRC32 ({FORBIDDEN_CRC32_EXACT_SIZE[(len(data), crc)]})"
         )
+    if Path(rel).name == ".gitignore":
+        for ln in data.decode("utf-8", errors="replace").splitlines():
+            s = ln.strip()
+            if s.startswith("!"):
+                errors.append(f"[{source_label}] {rel}: contains forbidden negation rule: {s}")
     if ext in TEXT_PATH_SCAN_EXTS:
         text = data.decode("utf-8", errors="replace")
         if rel != "scripts/check_clean_room.py":
