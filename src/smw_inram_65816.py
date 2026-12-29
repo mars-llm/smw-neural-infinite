@@ -81,28 +81,39 @@ def build_archetype_templates() -> tuple[bytes, bytes]:
             grid[10][c] = spec.TILE_DIRT_FILL
 
         if cls_id == 0:
-            # flat_run: clean grass runway + floating cement step + coin above
-            grid[5][2] = spec.TILE_CEMENT
+            # cement_stairs: classic 3-step ascending cement staircase + coins above!
+            grid[7][1] = spec.TILE_CEMENT
+            grid[6][2] = spec.TILE_CEMENT
+            grid[7][2] = spec.TILE_CEMENT
+            grid[5][3] = spec.TILE_CEMENT
+            grid[6][3] = spec.TILE_CEMENT
+            grid[7][3] = spec.TILE_CEMENT
             grid[3][2] = spec.TILE_COIN
+            grid[2][3] = spec.TILE_COIN
         elif cls_id == 1:
-            # coin_arc: parabolic 4-coin jump arc (rows 20..21)
+            # coin_arc: open grass sprint with high 4-coin jump arc
             grid[5][0] = spec.TILE_COIN
-            grid[4][1] = spec.TILE_COIN
-            grid[4][2] = spec.TILE_COIN
+            grid[3][1] = spec.TILE_COIN
+            grid[3][2] = spec.TILE_COIN
             grid[5][3] = spec.TILE_COIN
         elif cls_id == 2:
-            # q_coin_row: Turn / ?(Coin) / Turn at row 20 (r=4) + 2 coins above
+            # double_deck: 2-tier block bridge (row 20 lower deck + row 16 upper sky deck!)
             grid[4][0] = spec.TILE_TURN_BLOCK
             grid[4][1] = spec.TILE_Q_COIN
             grid[4][2] = spec.TILE_TURN_BLOCK
+            grid[0][1] = spec.TILE_TURN_BLOCK
+            grid[0][2] = spec.TILE_Q_COIN
+            grid[0][3] = spec.TILE_TURN_BLOCK
             grid[2][1] = spec.TILE_COIN
             grid[2][2] = spec.TILE_COIN
         elif cls_id == 3:
-            # q_powerup: Turn / ?(PowerUp $0126) / Turn at row 20 (r=4), col 3 open for jump clearance
-            grid[4][0] = spec.TILE_TURN_BLOCK
-            grid[4][1] = spec.TILE_Q_POWERUP
-            grid[4][2] = spec.TILE_TURN_BLOCK
-            grid[2][1] = spec.TILE_COIN
+            # powerup_shrine: raised cement plinth + floating ?(PowerUp $0126) + coins
+            grid[7][1] = spec.TILE_CEMENT
+            grid[7][2] = spec.TILE_CEMENT
+            grid[3][1] = spec.TILE_TURN_BLOCK
+            grid[3][2] = spec.TILE_Q_POWERUP
+            grid[1][1] = spec.TILE_COIN
+            grid[1][2] = spec.TILE_COIN
         elif cls_id == 4:
             # pipe_low: 2-tile-wide Green Pipe (height 2: rows 22..23 -> r=6..7) + guide coins
             grid[6][1] = spec.TILE_PIPE_TL
@@ -112,24 +123,29 @@ def build_archetype_templates() -> tuple[bytes, bytes]:
             grid[4][1] = spec.TILE_COIN
             grid[4][2] = spec.TILE_COIN
         elif cls_id == 5:
-            # pipe_tall: 2-tile-wide Green Pipe (height 3: rows 21..23 -> r=5..7) + guide coin
-            grid[5][1] = spec.TILE_PIPE_TL
-            grid[5][2] = spec.TILE_PIPE_TR
+            # pipe_tall: dramatic 4-tile-tall Green Pipe tower (rows 20..23 -> r=4..7) + crown coins
+            grid[4][1] = spec.TILE_PIPE_TL
+            grid[4][2] = spec.TILE_PIPE_TR
+            grid[5][1] = spec.TILE_PIPE_BL
+            grid[5][2] = spec.TILE_PIPE_BR
             grid[6][1] = spec.TILE_PIPE_BL
             grid[6][2] = spec.TILE_PIPE_BR
             grid[7][1] = spec.TILE_PIPE_BL
             grid[7][2] = spec.TILE_PIPE_BR
-            grid[3][1] = spec.TILE_COIN
+            grid[2][1] = spec.TILE_COIN
+            grid[2][2] = spec.TILE_COIN
         elif cls_id == 6:
-            # elevated_ledge: 2-tile-high grass platform at row 22 (r=6) -> full 2-tile clearance under row-20 blocks!
+            # elevated_ledge: 2-tile-high grass cliff (row 22) + overhead ?(Coin) & coins
             for c in range(4):
                 grid[6][c] = spec.TILE_GRASS_TOP
                 grid[7][c] = spec.TILE_DIRT_FILL
                 grid[8][c] = spec.TILE_DIRT_FILL
+            grid[2][1] = spec.TILE_Q_COIN
+            grid[2][2] = spec.TILE_TURN_BLOCK
             grid[4][1] = spec.TILE_COIN
             grid[4][2] = spec.TILE_COIN
         elif cls_id == 7:
-            # pit_gap: 2-tile bottomless pit on cols 1..2 (takeoff col 0 & landing col 3 solid!)
+            # pit_gap: 2-tile bottomless canyon (cols 1..2 open) with solid takeoff/landing + coins
             for r in (8, 9, 10):
                 grid[r][1] = spec.TILE_SKY
                 grid[r][2] = spec.TILE_SKY

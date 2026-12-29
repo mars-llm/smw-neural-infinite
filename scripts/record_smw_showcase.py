@@ -54,7 +54,7 @@ BTN_A = 1 << 3
 BTN_Y = 1 << 4
 BTN_START = 1 << 5
 
-SHORT_NAMES = ("Flat", "Coins", "? Coin", "? Power", "Pipe Lo", "Pipe Hi", "Ledge", "Pit")
+SHORT_NAMES = ("Stairs", "Coins", "2-Deck", "Power?", "Pipe 2", "Pipe 4", "Cliff", "Pit")
 CLASS_COLORS = {
     0: (148, 163, 184),  # Flat
     1: (250, 204, 21),   # Coins
@@ -574,7 +574,7 @@ emu.addEventCallback(function()
                         or is_solid(read_tile(col + 2, foot_row - 1))
         local pit_ahead  = (not is_solid(read_tile(col + 1, 24)))
                         or (not is_solid(read_tile(col + 2, 24)))
-        local drop_ahead = (foot_row < 24) and (not is_solid(read_tile(col + 1, foot_row)))
+        local drop_ahead = (foot_row < 24) and ((not is_solid(read_tile(col + 1, foot_row))) or (not is_solid(read_tile(col + 2, foot_row))))
         local enemy_ahead = false
         for s = 0, 11 do
           local st = emu.read(0x14C8 + s, W)
@@ -674,8 +674,8 @@ emu.addEventCallback(function()
     ))
   end
 
-  if stg2_f > 0 and (f - stg2_f) >= 390 then emu.stop(0) end
-  if f >= 6600 then emu.stop(0) end
+  if stg2_f > 0 and (f - stg2_f) >= 660 then emu.stop(0) end
+  if f >= 7000 then emu.stop(0) end
 end, emu.eventType.endFrame)
 """
         lua_path = tdir / "capture_clear.lua"
