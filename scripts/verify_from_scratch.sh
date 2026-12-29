@@ -266,12 +266,14 @@ try:
             lfsr_end = int(parts["lfsr_end"].lstrip("$"), 16)
             lo_b, hi_b = bytes.fromhex(parts["lo"]), bytes.fromhex(parts["hi"])
             exp_lo, exp_hi, _, edits, exp_lfsr = simulate_smw_stage_python(seed, payload)
-            assert lo_b == exp_lo and hi_b == exp_hi and lfsr_end == exp_lfsr, f"Mode 2 Stage {cnt} parity mismatch!"
+            if not (lo_b == exp_lo and hi_b == exp_hi and lfsr_end == exp_lfsr):
+                raise RuntimeError(f"Mode 2 Stage {cnt} parity mismatch!")
             seeds.append(seed)
             print(f"PASS: Mode 2 Stage {cnt} per-tile parity verified ({len(lo_b):,}/{len(lo_b):,} Map16 tiles, edits={edits}/1120, seed=0x{seed:04X})!")
-    assert goal_ok and ow_kicked and gm10_ok and len(seeds) >= 2 and seeds[0] != seeds[1], (
-        f"Mode 2 Stage 1 Goal -> Overworld -> Stage 2 start failed: goal={goal_ok}, ow={ow_kicked}, gm10={gm10_ok}, trace={gm_trace_str}, seeds={seeds}"
-    )
+    if not (goal_ok and ow_kicked and gm10_ok and len(seeds) >= 2 and seeds[0] != seeds[1]):
+        raise RuntimeError(
+            f"Mode 2 Stage 1 Goal -> Overworld -> Stage 2 start failed: goal={goal_ok}, ow={ow_kicked}, gm10={gm10_ok}, trace={gm_trace_str}, seeds={seeds}"
+        )
     print(f"PASS: Unassisted Mode 2 Stage 1 Goal Tape -> Overworld re-entry -> Stage 2 start verified (trace={gm_trace_str}, 0x{seeds[0]:04X} -> 0x{seeds[1]:04X}, 0 Lua memory writes)!")
 finally:
     tf.unlink(missing_ok=True)

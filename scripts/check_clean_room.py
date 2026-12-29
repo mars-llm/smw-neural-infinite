@@ -13,6 +13,7 @@ embedded byte fragments; manual clean-room review remains required.
 from __future__ import annotations
 
 import hashlib
+import os
 import subprocess
 import sys
 import zlib
@@ -121,12 +122,22 @@ def main() -> int:
 
     # 1. Audit working tree (tracked + untracked non-ignored)
     wt_rels = list_git_paths(repo_root, staged_only=False)
+    wt_set = set(wt_rels)
     src_checked = 0
     for rel in wt_rels:
         p = repo_root / rel
         if p.is_file():
             if check_blob(rel, p.read_bytes(), "worktree", errors):
                 src_checked += 1
+
+    # 1b. Also audit ANY nested .gitignore on disk (even inside ignored directories)
+    for dirpath, dirnames, filenames in os.walk(repo_root):
+        dirnames[:] = [d for d in dirnames if d != ".git"]
+        if ".gitignore" in filenames:
+            gi_path = Path(dirpath) / ".gitignore"
+            rel_gi = gi_path.relative_to(repo_root).as_posix()
+            if rel_gi not in wt_set:
+                check_blob(rel_gi, gi_path.read_bytes(), "worktree-ignored", errors)
 
     # 2. Audit staged Git index blobs directly (including LICENSE & .gitignore!)
     idx_rels = list_git_paths(repo_root, staged_only=True)

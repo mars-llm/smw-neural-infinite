@@ -391,7 +391,9 @@ def main() -> None:
     if args.base_rom is None or args.out is None:
         parser.error("--base-rom and --out are required unless --emit-patch-bundle is used alone.")
 
-    if args.base_rom.resolve() == args.out.resolve():
+    if args.base_rom.resolve() == args.out.resolve() or (
+        args.out.exists() and args.base_rom.exists() and args.base_rom.samefile(args.out)
+    ):
         parser.error("--out must not overwrite --base-rom in place.")
 
     patched = patch_smw_rom(args.base_rom.read_bytes(), weights_path=args.weights)
