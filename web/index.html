@@ -539,27 +539,27 @@
       </h1>
 
       <p class="lead">
-        Injects a <strong>3,851-byte phase-free bottom-to-top 65C816 neural level &amp; enemy generator</strong>
-        (658 B INT8 weights, 0 B column templates, 1,120 neural tiles/stage) + custom 16-bit Pixel-Art Splash Logo + 4 biomes into your legally dumped
-        <code>Super Mario World</code> cartridge (USA, Japan 1990, or Europe/PAL).
+        Play new <strong>Super Mario World</strong> levels and enemy placements generated on a 1990 SNES CPU
+        by a <strong>658-byte neural network</strong> (inside a 3,851 B 65C816 payload with a custom pixel-art splash and 4 palette/music biomes).
+        Drop your legally dumped <code>.sfc</code> or <code>.smc</code> ROM below to patch locally, or use the 0-byte Mesen 2 ACE script.
       </p>
 
-      <div class="spec-strip" aria-label="Verified 65C816 hardware specifications">
+      <div class="spec-strip" aria-label="65C816 payload specifications">
         <div class="spec-tile">
           <span>65C816 Payload</span>
-          <strong>3,851 B (Auto-Bank)</strong>
+          <strong>3,851 B Total</strong>
         </div>
         <div class="spec-tile">
           <span>Neural Weights</span>
           <strong>658 B · 16→24→10</strong>
         </div>
         <div class="spec-tile">
-          <span>Templates Used</span>
+          <span>Column Templates</span>
           <strong style="color:var(--green);">0 B (Per-Tile)</strong>
         </div>
         <div class="spec-tile">
-          <span>Stock ROMs</span>
-          <strong style="color:var(--cyan);">USA · JP · PAL</strong>
+          <span>ROM Support</span>
+          <strong style="color:var(--cyan);">USA Verified*</strong>
         </div>
       </div>
     </header>
@@ -576,7 +576,7 @@
             <canvas id="splash-canvas" class="pixel-crt" width="256" height="224" aria-label="65C816 Pixel-Art Splash Logo preview"></canvas>
           </div>
           <p class="crt-caption">
-            Drawn by our own 65C816 code directly on the 1990 SNES PPU right after the Yoshi's Island 2 ACE glitch — before handing control straight to you.
+            Browser illustration of the 65C816 Mode-0 SNES PPU splash screen rendered on Yoshi's Island 2 entry before gameplay starts.
           </p>
         </div>
         <div>
@@ -612,7 +612,7 @@
       <label class="dropzone" id="dropzone">
         <input type="file" id="rom-input" accept=".sfc,.smc,.bin" />
         <strong>Drop <code>Super Mario World</code> <code>.sfc</code> or <code>.smc</code> here (or click to choose)</strong>
-        <span>Auto-discovers GameMode hooks &amp; relocates 65C816 engine for USA (NTSC-U), Japan (NTSC-J), and Europe (PAL Rev 0/1)</span>
+        <span>*USA Rev 0 verified in Mesen 2; JP/PAL dynamic layout relocation tested on synthetic fixtures.</span>
         <span>Supports 524,288 B headerless (.sfc) and 524,800 B SMC-headered (.smc, auto-stripped)</span>
       </label>
 
@@ -648,17 +648,17 @@
 
       <div class="modes-grid">
         <div class="mode-card ace">
-          <h3>A) 0-Byte Unmodified ROM ACE (Mesen 2)</h3>
+          <h3>A) 0-Byte Unmodified ROM ACE (Mesen 2 Bridge)</h3>
           <p>
-            Run <code>./scripts/play.sh --ace</code> or load your unmodified stock ROM + <code>smw_auto_ace_mesen.lua</code> in Mesen 2.
-            Replays the real 1990 Yoshi's Island 2 sprite exploit, displays the <code>NEURAL SMW</code> Pixel-Art Logo, and hands 100% live control to you on <code>START</code>.
+            Run <code>./scripts/play.sh --ace</code> or load your unmodified USA ROM + <code>smw_auto_ace_mesen.lua</code> in Mesen 2.
+            Controller inputs reach the 1990 Yoshi's Island 2 ACE glitch (<code>$00:4A15</code>); Mesen Lua then loads and hooks the 3,851 B payload in WRAM, displays the splash screen, and hands control to you on <code>START</code>.
           </p>
         </div>
         <div class="mode-card cart">
-          <h3>B) Instant Browser / Standalone 512 KiB ROM</h3>
+          <h3>B) Standalone Patched 512 KiB ROM (Zero Lua)</h3>
           <p>
-            Drop your stock ROM above to play right here in Snes9x WASM or download <code>smw_neural_infinite.sfc</code> for Mesen 2, bsnes, or a real SNES flash cart.
-            Enter Yoshi's Island 2 → press <code>START</code> → endless 4-biome stages (<code>ENDLESS ★ × N</code>).
+            Drop your stock ROM above to play in Snes9x WASM or download <code>smw_neural_infinite.sfc</code> for Mesen 2, bsnes, or a flash cart (real SNES hardware testing is still pending).
+            Enter Yoshi's Island 2 → press <code>START</code> → play 4 rotating palette/music biomes (<code>ENDLESS ★ × N</code>).
           </p>
         </div>
       </div>

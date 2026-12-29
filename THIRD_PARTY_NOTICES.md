@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # Third-Party Notices
 
-This repository contains zero copyrighted Nintendo ROM bytes, tiles, sprites, audio, or level data. The SNES pure-controller ACE prefix (`data/smw_ace_prefix.r16m`) incorporates the following third-party open-source work:
+This repository follows a clean-room policy: no copyrighted Nintendo ROMs, tiles, sprites, audio, or level data are intentionally included (see `scripts/check_clean_room.py` and `docs/VERIFICATION.md` for the automated checks performed and their scope). The SNES pure-controller ACE prefix (`data/smw_ace_prefix.r16m`) incorporates the following third-party open-source work:
 
 | Component | Author | License | Source | Modifications |
 | --- | --- | --- | --- | --- |

@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: MIT
 # One-command launcher for Endless Super Mario World (1990 SNES).
 # Usage:
-#   ./scripts/play.sh [path/to/Super Mario World (USA).sfc] [--ace | --web]
+#   ./scripts/play.sh [path/to/Super Mario World (USA).sfc] [--ace] [--mesen /path/to/Mesen]
+#   ./scripts/play.sh --web [--rebuild-web]
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,25 +20,57 @@ fi
 
 MODE="patched"
 ROM_PATH=""
-for arg in "$@"; do
-  if [[ "$arg" == "--web" ]]; then
-    MODE="web"
-  elif [[ "$arg" == "--ace" ]]; then
-    MODE="ace"
-  else
-    ROM_PATH="$arg"
-  fi
+POS_ARGS=0
+REBUILD_WEB=0
+MESEN="${MESEN_BIN:-/Applications/Mesen.app/Contents/MacOS/Mesen}"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --web)
+      MODE="web"
+      shift
+      ;;
+    --rebuild-web)
+      REBUILD_WEB=1
+      shift
+      ;;
+    --ace)
+      MODE="ace"
+      shift
+      ;;
+    --mesen)
+      if [[ $# -lt 2 ]]; then
+        echo "Error: --mesen requires a path to the Mesen executable." >&2
+        exit 1
+      fi
+      MESEN="$2"
+      shift 2
+      ;;
+    *)
+      POS_ARGS=$((POS_ARGS + 1))
+      ROM_PATH="$1"
+      shift
+      ;;
+  esac
 done
 
 if [[ "$MODE" == "web" ]]; then
-  if [[ -n "$ROM_PATH" ]]; then
-    echo "Usage: ./scripts/play.sh --web (do not pass a ROM path; select your ROM inside the browser UI)" >&2
+  if [[ "$POS_ARGS" -gt 0 ]]; then
+    echo "Usage: ./scripts/play.sh --web [--rebuild-web] (select your ROM inside the browser UI)" >&2
     exit 1
   fi
-  "$PY" "$REPO_ROOT/src/patch_smw.py" --emit-patch-bundle "$REPO_ROOT/web/smw_patch_payload.bin"
-  "$PY" "$REPO_ROOT/src/smw_auto_ace_play.py" --emit-lua "$REPO_ROOT/web/smw_auto_ace_mesen.lua"
-  echo "[INFO] Serving interactive SMW Neural Web Demo at http://127.0.0.1:4176/"
+  if [[ "$REBUILD_WEB" -eq 1 || ! -f "$REPO_ROOT/web/smw_patch_payload.bin" ]]; then
+    "$PY" "$REPO_ROOT/src/patch_smw.py" --emit-patch-bundle "$REPO_ROOT/web/smw_patch_payload.bin"
+  fi
+  if [[ "$REBUILD_WEB" -eq 1 || ! -f "$REPO_ROOT/web/smw_auto_ace_mesen.lua" ]]; then
+    "$PY" "$REPO_ROOT/src/smw_auto_ace_play.py" --emit-lua "$REPO_ROOT/web/smw_auto_ace_mesen.lua"
+  fi
+  echo "[INFO] Serving interactive SMW Neural Web Demo at http://127.0.0.1:4176/ (open in your browser)"
   exec "$PY" -m http.server 4176 --bind 127.0.0.1 --directory "$REPO_ROOT/web"
+fi
+
+if [[ "$POS_ARGS" -gt 1 ]]; then
+  echo "Usage: ./scripts/play.sh [/path/to/Super Mario World.sfc] [--ace] [--mesen /path/to/Mesen]" >&2
+  exit 1
 fi
 
 if [[ -z "$ROM_PATH" ]]; then
@@ -45,23 +78,23 @@ if [[ -z "$ROM_PATH" ]]; then
 fi
 
 if [[ ! -f "$ROM_PATH" ]]; then
-  echo "Usage: ./scripts/play.sh [/path/to/Super Mario World.sfc | --ace | --web]" >&2
-  echo "Accepts 524,288 B (.sfc) or 524,800 B (.smc) stock SMW ROMs (USA/Japan/PAL for Mode 2; USA for --ace)." >&2
+  echo "Usage: ./scripts/play.sh [/path/to/Super Mario World.sfc] [--ace] [--mesen /path/to/Mesen]" >&2
+  echo "       ./scripts/play.sh --web [--rebuild-web]" >&2
+  echo "Accepts 524,288 B (.sfc) or 524,800 B (.smc) stock SMW ROMs (USA verified; JP/PAL synthetic-tested for Mode 2; USA for --ace)." >&2
   exit 1
 fi
 
 if [[ "$MODE" == "ace" ]]; then
-  exec "$PY" "$REPO_ROOT/src/smw_auto_ace_play.py" --rom "$ROM_PATH"
+  exec "$PY" "$REPO_ROOT/src/smw_auto_ace_play.py" --rom "$ROM_PATH" --mesen "$MESEN"
 fi
 
 OUT_ROM="$REPO_ROOT/roms/smw_neural_infinite.sfc"
 "$PY" "$REPO_ROOT/src/patch_smw.py" --base-rom "$ROM_PATH" --out "$OUT_ROM"
 
-MESEN="/Applications/Mesen.app/Contents/MacOS/Mesen"
 if [[ -x "$MESEN" ]]; then
-  echo "[INFO] Launching Endless Super Mario World in Mesen 2..."
+  echo "[INFO] Launching $OUT_ROM in Mesen 2 ($MESEN)..."
   echo "[INFO] Enter Yoshi's Island 2 -> NEURAL SMW Pixel-Art Splash Logo -> press START to play 4-biome endless stages!"
   exec "$MESEN" "$OUT_ROM"
 else
-  echo "[OK] Built $OUT_ROM (524,288 B). Open it in Mesen 2, bsnes, Snes9x, or a real SNES flash cart."
+  echo "[OK] Built $OUT_ROM (524,288 B). Open it in Mesen 2 (or set MESEN_BIN / --mesen), bsnes, Snes9x, or a SNES flash cart."
 fi

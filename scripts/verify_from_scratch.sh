@@ -19,6 +19,16 @@ fi
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/smw_neural_verify.XXXXXXXX")"
 trap 'rm -rf "$WORK"' EXIT INT TERM
 
+STRICT=0
+for arg in "$@"; do
+  if [[ "$arg" == "--strict" ]]; then
+    STRICT=1
+  else
+    echo "Usage: bash scripts/verify_from_scratch.sh [--strict]" >&2
+    exit 1
+  fi
+done
+
 PASSED=0
 SKIPPED=0
 
@@ -26,8 +36,9 @@ echo "=== [1/6] Clean-Room Repository & License Audit ==="
 "$PYTHON" scripts/check_clean_room.py
 PASSED=$((PASSED + 1))
 
-echo "=== [2/6] From-Scratch 658-Byte Phase-Free Per-Tile 65C816 Neural Retrain ==="
-"$PYTHON" src/train_smw_neural.py --out "$WORK/retrained.npz" --epochs 200
+echo "=== [2/6] Shipped-Weights Threshold Eval + From-Scratch 658-Byte Retrain ==="
+"$PYTHON" src/train_smw_neural.py --eval-only weights/smw_neural_658b.npz --assert-thresholds
+"$PYTHON" src/train_smw_neural.py --out "$WORK/retrained.npz" --epochs 200 --assert-thresholds
 PASSED=$((PASSED + 1))
 
 echo "=== [3/6] Deterministic 65C816 Assembler & Reference Simulation Check ==="
@@ -101,7 +112,6 @@ console.log(`PASS: Browser JS (patchSmwBytes + double-patch guard + full ${total
 JS
   else
     echo "SKIP: node not found — skipped browser JS <-> Python SMW2 parity check."
-    SKIPPED=$((SKIPPED + 1))
     STAGE5_OK=0
   fi
   if [[ -x "$MESEN_BIN" ]]; then
@@ -281,6 +291,8 @@ finally:
 PY
     if [[ "$STAGE5_OK" -eq 1 ]]; then
       PASSED=$((PASSED + 1))
+    else
+      SKIPPED=$((SKIPPED + 1))
     fi
   else
     echo "SKIP: Mesen 2 not found — skipped Mode 2 Mesen 2 playtest."
@@ -300,3 +312,7 @@ PASSED=$((PASSED + 1))
 
 echo ""
 echo "VERIFICATION COMPLETE: ${PASSED} passed, ${SKIPPED} skipped (6 stages total)."
+if [[ "$STRICT" -eq 1 && "$SKIPPED" -gt 0 ]]; then
+  echo "FAIL: --strict requested, but ${SKIPPED} stage(s) were skipped (provide roms/Super Mario World (USA).sfc, node, and MESEN_BIN)." >&2
+  exit 1
+fi

@@ -312,6 +312,7 @@ def draw_injection_monitor(
     ace_progress: float,
     cpu_k: int,
     cpu_pc: int,
+    seg_bytes: tuple[int, int, int],
     fh,
     fs,
     fxs,
@@ -369,34 +370,41 @@ def draw_injection_monitor(
     d.text((x0 + 28, y0 + 70), pc_str, fill=pc_col, font=fh)
     d.text((x0 + 28, y0 + 98), st_str, fill=st_col, font=fxs)
 
-    # 3. Animated SNES WRAM $7F:A000 Payload Injection Bar
-    d.text((x0 + 18, y0 + 140), "SNES WRAM $7F:A000 PAYLOAD (3,851 BYTES TOTAL)", fill=(250, 204, 21), font=fxs)
+    eng_b, wts_b, rest_b = seg_bytes
+    tot_b = eng_b + wts_b + rest_b
+
+    # 3. Animated SNES WRAM $7F:A000 Payload Injection Bar (exact assembler-derived byte segments)
+    bar_hdr = (
+        f"WRAM $7F:A000 PAYLOAD ({tot_b:,} B · ILLUSTRATION)"
+        if is_ace_freeze
+        else f"SNES WRAM $7F:A000 PAYLOAD ({tot_b:,} BYTES TOTAL)"
+    )
+    d.text((x0 + 18, y0 + 140), bar_hdr, fill=(250, 204, 21), font=fxs)
     bx0, by0, bx1, by1 = x0 + 18, y0 + 160, x0 + w - 18, y0 + 196
     bw = bx1 - bx0
     d.rounded_rectangle([bx0, by0, bx1, by1], radius=6, fill=(9, 15, 28), outline=(71, 85, 105), width=2)
 
     fill_frac = 1.0 if act >= 3 else (ace_progress if (is_ace_freeze or ace_progress >= 1.0) else 0.0)
     if fill_frac > 0.0:
-        # 3 true-to-byte segments: 2535 B engine, 658 B weights, 658 B splash (total 3,851 B)
         tot_w = int((bw - 4) * fill_frac)
-        w_eng = int((bw - 4) * (2535 / 3851))
-        w_wts = int((bw - 4) * (658 / 3851))
+        w_eng = int((bw - 4) * (eng_b / tot_b))
+        w_wts = int((bw - 4) * (wts_b / tot_b))
         x_cur = bx0 + 2
         if tot_w > 0:
             s1 = min(tot_w, w_eng)
             d.rectangle([x_cur, by0 + 2, x_cur + s1, by1 - 2], fill=(14, 116, 144))
-            if s1 > 110:
-                d.text((x_cur + 8, by0 + 10), "65C816 ENGINE 2.5K", fill=(255, 255, 255), font=fxs)
+            if s1 > 125:
+                d.text((x_cur + 8, by0 + 10), f"65C816 CODE {eng_b:,}B", fill=(255, 255, 255), font=fxs)
         if tot_w > w_eng:
             s2 = min(tot_w - w_eng, w_wts)
             d.rectangle([x_cur + w_eng, by0 + 2, x_cur + w_eng + s2, by1 - 2], fill=(202, 138, 4))
             if s2 > 46:
-                d.text((x_cur + w_eng + 6, by0 + 10), "658B", fill=(15, 23, 42), font=fxs)
+                d.text((x_cur + w_eng + 6, by0 + 10), f"{wts_b}B", fill=(15, 23, 42), font=fxs)
         if tot_w > w_eng + w_wts:
             s3 = tot_w - (w_eng + w_wts)
             d.rectangle([x_cur + w_eng + w_wts, by0 + 2, x_cur + w_eng + w_wts + s3, by1 - 2], fill=(22, 163, 74))
-            if s3 > 46:
-                d.text((x_cur + w_eng + w_wts + 6, by0 + 10), "LOGO", fill=(15, 23, 42), font=fxs)
+            if s3 > 56:
+                d.text((x_cur + w_eng + w_wts + 6, by0 + 10), f"TBL+LOGO", fill=(15, 23, 42), font=fxs)
     else:
         d.text((bx0 + 14, by0 + 10), "WRAM $7F:A000 EMPTY — WAITING FOR GLITCH...", fill=(100, 116, 139), font=fxs)
 
@@ -418,10 +426,10 @@ def draw_injection_monitor(
     d.rounded_rectangle([x0 + 16, y0 + 270, x0 + w - 16, y0 + h_box - 14], radius=7, fill=(24, 39, 68), outline=border_col, width=2)
     if is_ace_freeze:
         l1 = "Controller glitch escaped ROM to $00:4A15!"
-        l2 = "Mesen Lua bridges 3,851 B 65C816 AI to WRAM."
+        l2 = f"Mesen Lua bridges {tot_b:,} B 65C816 payload to WRAM."
     elif act == 3:
         l1 = "100% original 65C816 code live on SNES PPU!"
-        l2 = "Forging 1,120 neural Map16 tiles -> YOUR TURN!"
+        l2 = "In playable build: press START to take control."
     elif act == 2:
         l1 = "Controller-only Yoshi's Island 2 ACE exploit."
         l2 = "Zero ROM patches. Zero external co-processors."
@@ -565,7 +573,7 @@ def draw_level_minimap(
         px = int(mx0 + prog * (112 * tw))
         d.polygon([(px, my0 - 1), (px - 6, my0 - 10), (px + 6, my0 - 10)], fill=(239, 68, 68), outline=(250, 204, 21))
 
-    d.text((x0 + 14, y0 + h_box - 20), "Beat Goal Tape -> auto-chains endlessly across all 4 biomes!", fill=(253, 224, 71), font=fxs)
+    d.text((x0 + 14, y0 + h_box - 20), "Showcase: Lua demo cuts · Mode 2 ROM: Goal Tape -> next biome!", fill=(253, 224, 71), font=fxs)
 
 
 def overlay_banner(frame_rgb: np.ndarray, title: str, subtitle: str, accent: tuple[int, int, int], fh, fs) -> None:
@@ -593,6 +601,7 @@ def render_hud(
     chunks: list[dict],
     active_chunk: int,
     speed_label: str,
+    seg_bytes: tuple[int, int, int],
     ft,
     fh,
     fs,
@@ -608,11 +617,11 @@ def render_hud(
 
     if is_ace_freeze:
         p_bg, p_fg = (185, 28, 28), (254, 240, 138)
-        p_txt = "⚡ CPU ESCAPED ROM -> PC: $00:4A15 (ACE!)"
+        p_txt = "⚡ ACE AT $00:4A15 (FREEZE / RECONSTRUCTION)"
         pad_txt, pad_col = "CPU HIJACKED!", (248, 113, 113)
     elif act == 1:
         p_bg, p_fg = (30, 64, 175), (255, 255, 255)
-        p_txt = f"ACT 1/4 · STOCK 1990 SMW (0 B PATCHED){speed_label}"
+        p_txt = f"ACT 1/4 · STOCK 1990 SMW{speed_label}"
         pad_txt, pad_col = "STOCK 1990 GAME", (125, 211, 252)
     elif act == 2:
         p_bg, p_fg = (194, 65, 12), (254, 240, 138)
@@ -620,13 +629,13 @@ def render_hud(
         pad_txt, pad_col = "CONTROLLER EXPLOIT", (253, 186, 116)
     elif act == 3:
         p_bg, p_fg = (21, 128, 61), (254, 240, 138)
-        p_txt = f"ACT 3/4 · ★ 65C816 PIXEL-ART CODE LIVE!{speed_label}"
+        p_txt = f"ACT 3/4 · 65C816 PIXEL-ART SPLASH{speed_label}"
         pad_txt, pad_col = "65C816 SPLASH LIVE", (74, 222, 128)
     else:
         biome = BIOME_NAMES[(max(1, stage_cnt) - 1) & 3]
         p_bg = [(21, 128, 61), (180, 83, 9), (3, 105, 161), (107, 33, 168)][(stage_cnt - 1) & 3]
         p_fg = (255, 255, 255)
-        p_txt = f"ACT 4/4 · ▶ STAGE #{stage_cnt}: {biome}{speed_label}"
+        p_txt = f"ACT 4/4 · BIOME {stage_cnt}/4: {biome}{speed_label}"
         pad_txt, pad_col = "AUTOPLAY DEMO", (74, 222, 128)
 
     draw_smw_box(d, 20, 60, HUD_W - 20, 96, fill=p_bg, border=(255, 255, 255))
@@ -634,7 +643,7 @@ def render_hud(
 
     c_info = chunks[active_chunk] if (chunks and 0 <= active_chunk < len(chunks)) else None
     if act < 4 or c_info is None:
-        draw_injection_monitor(d, 20, 106, 472, 356, act, is_ace_freeze, ace_progress, cpu_k, cpu_pc, fh, fs, fxs)
+        draw_injection_monitor(d, 20, 106, 472, 356, act, is_ace_freeze, ace_progress, cpu_k, cpu_pc, seg_bytes, fh, fs, fxs)
     else:
         draw_live_nn_panel(d, 20, 106, 472, 356, stage_cnt, seed_u16, c_info, fh, fs, fxs)
 
@@ -683,6 +692,7 @@ local ow_post_f = 0
 local stg_start_f = {{0, 0, 0}}
 local goal_f = {{0, 0, 0}}
 local chained = {{false, false}}
+local chain_reason = {{0, 0, 0}}  -- 1=goal tape, 2=timed 540f demo cut
 local jump_hold, spin_jump, prev_j = 0, false, false
 local last_mask = 0
 local last_cnt = 0
@@ -844,14 +854,16 @@ emu.addEventCallback(function()
   if cnt >= 1 and cnt <= 3 and gm == 0x14 and stg_start_f[cnt] == 0 then stg_start_f[cnt] = f end
   if cnt >= 1 and cnt <= 2 and gm == 0x14 and end_t > 0 and goal_f[cnt] == 0 then goal_f[cnt] = f end
 
-  -- Cut long castle walkout: ~60 SNES frames (~1.0s) after Goal Tape, clear EndLevelTimer & chain ONCE to next biome!
+  -- Cut long castle walkout: ~60 SNES frames (~1.0s) after Goal Tape, or 540f showcase pacing fallback!
   if cnt == 1 and (not chained[1]) and ((goal_f[1] > 0 and (f - goal_f[1]) >= 60) or (stg_start_f[1] > 0 and (f - stg_start_f[1]) >= 540)) then
     chained[1] = true
+    chain_reason[2] = (goal_f[1] > 0) and 1 or 2
     emu.write(0x1493, 0x00, W)
     emu.write(0x0100, 0x10, W)
     emu.write(0x141A, 0x00, W)
   elseif cnt == 2 and (not chained[2]) and ((goal_f[2] > 0 and (f - goal_f[2]) >= 60) or (stg_start_f[2] > 0 and (f - stg_start_f[2]) >= 540)) then
     chained[2] = true
+    chain_reason[3] = (goal_f[2] > 0) and 1 or 2
     emu.write(0x1493, 0x00, W)
     emu.write(0x0100, 0x10, W)
     emu.write(0x141A, 0x00, W)
@@ -861,18 +873,18 @@ emu.addEventCallback(function()
   local in_splash = (neural_active and gm == 0x12 and cnt == 1)
 
   local step = 2
-  local spd = ""
+  local spd = " (1x)"
   if f < 220 then step = 0
   elseif not in_yi2_ace then step = 8; spd = " (4x)"
   elseif not ace_done then
     if f < 3180 then step = 10; spd = " (5x)"
     else step = 2; spd = " (1x)" end
-  elseif in_splash then step = 2; spd = ""
+  elseif in_splash then step = 2; spd = " (1x)"
   elseif cnt == 0 then
     if gm == 0x0B or gm == 0x0C or gm == 0x0D or gm == 0x0F or gm == 0x10 or gm == 0x11 or gm == 0x13 then step = 0
     else step = 8; spd = " (4x)" end
   elseif gm == 0x11 or gm == 0x10 or gm == 0x13 then step = 0
-  else step = 2; spd = "" end
+  else step = 2; spd = " (1x)" end
 
   if (step > 0 and (f % step == 0)) or is_ace_freeze then
     local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
@@ -881,7 +893,7 @@ emu.addEventCallback(function()
     local cpu_pc = st["cpu.pc"] or 0
     local buf = emu.getScreenBuffer()
     local skip_blk = false
-    if gm == 0x12 and not is_ace_freeze then
+    if not is_ace_freeze then
       local non_blk = 0
       for i = 1, #buf, 64 do if (buf[i] & 0xFFFFFF) ~= 0 then non_blk = non_blk + 1; break end end
       if non_blk == 0 then skip_blk = true end
@@ -889,14 +901,15 @@ emu.addEventCallback(function()
     if not skip_blk then
       local t = {{}}
       for i = 1, #buf do t[i] = string.format("%06X", buf[i] & 0xFFFFFF) end
+      local cr = (cnt >= 1 and cnt <= 3) and chain_reason[cnt] or 0
       print(string.format(
-        "VFRAME %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %s %s",
+        "VFRAME %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %s %s",
         f, gm, cnt, seed_u16, mx, end_t, last_mask,
         in_yi2_ace and 1 or 0, ace_done and 1 or 0,
         stg_start_f[1], stg_start_f[2], stg_start_f[3],
         is_ace_freeze and 1 or 0,
         in_splash and 1 or 0,
-        cpu_k, cpu_pc,
+        cpu_k, cpu_pc, cr,
         spd == "" and "-" or spd:gsub(" ", "_"),
         table.concat(t)
       ))
@@ -926,7 +939,8 @@ end, emu.eventType.endFrame)
             ],
             stdin=subprocess.PIPE,
         )
-        assert ff.stdin is not None
+        if ff.stdin is None:
+            raise RuntimeError("ffmpeg stdin pipe unavailable")
 
         proc = subprocess.Popen(
             [str(args.mesen), "--testRunner", str(lua_path), str(args.base_rom)],
@@ -934,7 +948,20 @@ end, emu.eventType.endFrame)
             stderr=subprocess.PIPE,
             text=True,
         )
-        assert proc.stdout is not None
+        if proc.stdout is None:
+            raise RuntimeError("Mesen stdout pipe unavailable")
+
+        # Exact assembler-derived byte breakdown for the WRAM $7F:A000 payload bar
+        eng_b = payload.labels["tbl_w1"] - (0x7FA000 & 0xFFFF)
+        w_dict = np.load(weights_npz)
+        wts_b = int(
+            w_dict["w1"].size
+            + w_dict["b1"].size
+            + w_dict["w2"].size
+            + w_dict["b2"].size
+        )
+        rest_b = len(payload.code_and_data) - eng_b - wts_b
+        seg_bytes = (eng_b, wts_b, rest_b)
 
         canvas = np.zeros((OUT_H, OUT_W, 3), dtype=np.uint8)
         stage_cache: dict[int, list[dict]] = {}
@@ -945,7 +972,7 @@ end, emu.eventType.endFrame)
             if line.startswith(("ACE_EVT ", "FORGE_EVT ")):
                 print(line.strip())
             elif line.startswith("VFRAME "):
-                parts = line.split(" ", 18)
+                parts = line.split(" ", 19)
                 snes_f = int(parts[1])
                 gm = int(parts[2])
                 cnt = int(parts[3])
@@ -959,10 +986,14 @@ end, emu.eventType.endFrame)
                 in_splash = parts[14] == "1"
                 cpu_k = int(parts[15])
                 cpu_pc = int(parts[16])
-                spd = "" if parts[17] == "-" else parts[17].replace("_", " ")
-                raw = bytes.fromhex(parts[18].strip())
+                chain_reason = int(parts[17])
+                spd = "" if parts[18] == "-" else parts[18].replace("_", " ")
+                raw = bytes.fromhex(parts[19].strip())
                 h = len(raw) // (SNES_W * 3)
                 snes_arr = np.frombuffer(raw, dtype=np.uint8).reshape((h, SNES_W, 3))
+                # Eliminate black/fade frames across ALL acts (incl. Frame 0!) so video opens on live game footage
+                if not is_ace_freeze and float(snes_arr.mean()) < 10.0:
+                    continue
                 scaled = np.repeat(np.repeat(snes_arr, SCALE, axis=0), SCALE, axis=1)
 
                 if cnt >= 1 and seed_u16 not in stage_cache:
@@ -992,7 +1023,7 @@ end, emu.eventType.endFrame)
 
                     hud = render_hud(
                         vid_idx, act, is_ace_freeze, ace_prog, cnt, seed_u16,
-                        cpu_k, cpu_pc, mx, btn_mask, chunks, cur_chunk, spd,
+                        cpu_k, cpu_pc, mx, btn_mask, chunks, cur_chunk, spd, seg_bytes,
                         ft, fh, fs, fxs,
                     )
                     canvas[:, VIEW_W:, :] = hud
@@ -1000,8 +1031,8 @@ end, emu.eventType.endFrame)
                     if is_ace_freeze:
                         overlay_banner(
                             canvas,
-                            "⚡ CPU HIJACKED AT $00:4A15 (1990 ACE GLITCH!)",
-                            "Controller glitch escapes ROM -> Mesen Lua bridges 3,851 B AI into WRAM",
+                            "ACT 2/4 · CPU HIJACKED AT $00:4A15 (ACE FREEZE)",
+                            f"Controller glitch escapes ROM -> Mesen Lua bridges {len(payload.code_and_data):,} B payload to WRAM",
                             (239, 68, 68),
                             fh,
                             fs,
@@ -1009,8 +1040,8 @@ end, emu.eventType.endFrame)
                     elif act == 1:
                         overlay_banner(
                             canvas,
-                            "1. ORIGINAL 1990 SUPER MARIO WORLD (0 BYTES PATCHED)",
-                            "Booting unmodified SNES cartridge and entering Yoshi's Island 2.",
+                            "ACT 1/4 · STOCK 1990 SUPER MARIO WORLD (0 B PATCHED)",
+                            "Booting unmodified USA SNES ROM and entering Yoshi's Island 2.",
                             (56, 189, 248),
                             fh,
                             fs,
@@ -1018,7 +1049,7 @@ end, emu.eventType.endFrame)
                     elif act == 2:
                         overlay_banner(
                             canvas,
-                            "2. TRIGGERING A 1990 MEMORY GLITCH (CONTROLLER ONLY)",
+                            "ACT 2/4 · TRIGGERING 1990 MEMORY GLITCH (PAD ONLY)",
                             "Pure controller inputs exploit a sprite bug to hijack the 65C816 CPU.",
                             (249, 115, 22),
                             fh,
@@ -1027,8 +1058,8 @@ end, emu.eventType.endFrame)
                     elif in_splash:
                         overlay_banner(
                             canvas,
-                            "3. ★ NEW 65C816 PIXEL-ART CODE RUNNING LIVE ON 1990 SNES!",
-                            "100% original PPU splash + 658 B per-tile Neural Net injected into WRAM.",
+                            "ACT 3/4 · NEW 65C816 PIXEL-ART SPLASH LIVE ON SNES PPU",
+                            "Original Mode-0 splash + 658 B per-tile NN in WRAM (press START to play).",
                             (74, 222, 128),
                             fh,
                             fs,
@@ -1036,26 +1067,36 @@ end, emu.eventType.endFrame)
                     elif cnt == 1 and gm == 0x14 and s1_f > 0 and 0 <= (snes_f - s1_f) < 150:
                         overlay_banner(
                             canvas,
-                            "4. ▶ YOUR TURN — STAGE #1: EMERALD FOREST (ENDLESS ★ x 1)",
-                            "Native SMW Status Bar shows 'ENDLESS' + '★ x 1' · 1,120 neural tiles!",
+                            "ACT 4/4 · AUTOPLAY DEMO — BIOME 1/4: EMERALD FOREST",
+                            "In playable build, press START to take control · 1,120 neural tiles!",
                             (74, 222, 128),
                             fh,
                             fs,
                         )
                     elif cnt == 2 and gm == 0x14 and s2_f > 0 and 0 <= (snes_f - s2_f) < 150:
+                        tr_txt = (
+                            "DEMO: LUA-ASSISTED TRANSITION (GOAL TAPE CLEARED -> BIOME 2/4)"
+                            if chain_reason == 1
+                            else "DEMO: LUA-ASSISTED TRANSITION (TIMED 540f DEMO CUT -> BIOME 2/4)"
+                        )
                         overlay_banner(
                             canvas,
-                            "5. ▶ BIOME #2: MISTY HIGHLANDS (ENDLESS ★ x 2)",
-                            "Showcase chain to Biome #2 · 1,120 neural tiles · 0 templates!",
+                            "ACT 4/4 · AUTOPLAY DEMO — BIOME 2/4: MISTY HIGHLANDS",
+                            tr_txt,
                             (250, 204, 21),
                             fh,
                             fs,
                         )
                     elif cnt == 3 and gm == 0x14 and s3_f > 0 and 0 <= (snes_f - s3_f) < 150:
+                        tr_txt = (
+                            "DEMO: LUA-ASSISTED TRANSITION (GOAL TAPE CLEARED -> BIOME 3/4)"
+                            if chain_reason == 1
+                            else "DEMO: LUA-ASSISTED TRANSITION (TIMED 540f DEMO CUT -> BIOME 3/4)"
+                        )
                         overlay_banner(
                             canvas,
-                            "6. ▶ BIOME #3: AZURE SKY-ISLAND (ENDLESS ★ x 3)",
-                            "Forged on 1990 65C816 (~1.31 s) · 4 visual & musical biomes!",
+                            "ACT 4/4 · AUTOPLAY DEMO — BIOME 3/4: AZURE SKY-ISLAND",
+                            tr_txt,
                             (56, 189, 248),
                             fh,
                             fs,

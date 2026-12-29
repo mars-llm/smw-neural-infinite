@@ -673,33 +673,18 @@ def rollout_stage_exact(
     return raw, repaired, edits, lfsr
 
 
-def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[str, float]:
+def train_and_save(
+    out_path: Path,
+    epochs: int = 180,
+    seed: int = 1990,
+    assert_thresholds: bool = False,
+) -> dict[str, float]:
     torch.manual_seed(seed)
     np.random.seed(seed)
 
-    xs_np, ys_np, rows_np, train_windows = build_corpus(num_stages=120, seed=seed)
+    xs_np, ys_np, _, _ = build_corpus(num_stages=120, seed=seed)
     xs = torch.from_numpy(xs_np)
     ys = torch.from_numpy(ys_np)
-
-    # Fit per-row majority baseline on training split only (scored on held-out val split below!)
-    row_maj_cls = np.zeros(spec.SMW_FORGE_PLAY_ROWS, dtype=np.int64)
-    for r in range(spec.SMW_FORGE_PLAY_ROWS):
-        counts = np.bincount(ys_np[rows_np == r], minlength=spec.NUM_TILE_CLASSES)
-        row_maj_cls[r] = int(np.argmax(counts))
-
-    # Build stride-1 sliding-window training set + matrix for exact nearest-neighbor Hamming distance
-    train_sliding: set[bytes] = set()
-    train_sliding_list: list[np.ndarray] = []
-    rng_tr = np.random.default_rng(seed)
-    for _ in range(120):
-        stg, _, _ = generate_continuous_training_stage(rng_tr)
-        for c0 in range(spec.SMW_FORGE_COLS - 15):
-            win = stg[:, c0 : c0 + 16].astype(np.uint8)
-            wb = win.tobytes()
-            if wb not in train_sliding:
-                train_sliding.add(wb)
-                train_sliding_list.append(win.reshape(-1))
-    train_sliding_mat = np.stack(train_sliding_list, axis=0)  # (U_slide, 160)
 
     cls_counts = np.bincount(ys_np, minlength=spec.NUM_TILE_CLASSES).astype(np.float32)
     cls_weights = np.clip((len(ys_np) / (spec.NUM_TILE_CLASSES * np.maximum(cls_counts, 1.0))) ** 0.45, 0.75, 4.5)
@@ -727,8 +712,50 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
         sched.step()
 
     w1, b1, w2, b2 = model.export_quantized()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(out_path, w1=w1, b1=b1, w2=w2, b2=b2)
+    print(f"Saved {w1.size + b1.size + w2.size + b2.size}-byte Phase-Free Per-Tile 65C816 neural weights to {out_path}")
+    return evaluate_quantized_weights(
+        w1,
+        b1,
+        w2,
+        b2,
+        seed=seed,
+        label=str(out_path),
+        assert_thresholds=assert_thresholds,
+    )
 
-    # Evaluate BOTH neural net and row-majority baseline on the EXACT SAME held-out validation split!
+
+def evaluate_quantized_weights(
+    w1: np.ndarray,
+    b1: np.ndarray,
+    w2: np.ndarray,
+    b2: np.ndarray,
+    *,
+    seed: int = 1990,
+    label: str = "weights",
+    assert_thresholds: bool = False,
+) -> dict[str, float]:
+    """Evaluate quantized 658-byte weights on the canonical held-out split and 32-seed closed-loop suite."""
+    _, train_y, train_rows, train_windows = build_corpus(num_stages=120, seed=seed)
+    row_maj_cls = np.zeros(spec.SMW_FORGE_PLAY_ROWS, dtype=np.int32)
+    for r in range(spec.SMW_FORGE_PLAY_ROWS):
+        counts = np.bincount(train_y[train_rows == r], minlength=spec.NUM_TILE_CLASSES)
+        row_maj_cls[r] = int(np.argmax(counts))
+
+    train_sliding: set[bytes] = set()
+    train_sliding_vecs: list[np.ndarray] = []
+    rng_tr = np.random.default_rng(seed)
+    for _ in range(120):
+        stg, _, _ = generate_continuous_training_stage(rng_tr)
+        for c0 in range(spec.SMW_FORGE_COLS - 15):
+            win = stg[:, c0 : c0 + 16].astype(np.uint8)
+            wb = win.tobytes()
+            if wb not in train_sliding:
+                train_sliding.add(wb)
+                train_sliding_vecs.append(win.reshape(-1))
+    train_sliding_mat = np.stack(train_sliding_vecs, axis=0)
+
     val_x, val_y, val_rows, _ = build_corpus(num_stages=10, seed=seed + 77)
     row_maj_acc = float(np.mean(row_maj_cls[val_rows] == val_y))
     h_all = np.maximum(0, (val_x @ w1.T + b1).astype(np.int32)) >> spec.NN_SHIFT1
@@ -744,7 +771,7 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
     total_edits = 0
     total_enemies = 0
     elev_enemies = 0
-    classes_seen = set()
+    classes_seen: set[int] = set()
     gen_screens: list[bytes] = []
     gen_screen_vecs: list[np.ndarray] = []
     train_overlap = 0
@@ -752,7 +779,7 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
 
     for s_idx in range(n_eval):
         seed_u16 = (0x1990 + s_idx * 0x0137) & 0xFFFF
-        raw, rep, edits, _ = rollout_stage_exact(seed_u16, w1, b1, w2, b2)
+        raw, rep, _, _ = rollout_stage_exact(seed_u16, w1, b1, w2, b2)
         if check_stage_playable(raw, big_mario=True):
             raw_play += 1
         if check_stage_playable(rep, big_mario=True):
@@ -776,8 +803,7 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
             if w_bytes in train_sliding:
                 sliding_overlap += 1
 
-    # Compute mean nearest-neighbor tile Hamming distance against ALL stride-1 training windows (batched)
-    gen_mat = np.stack(gen_screen_vecs, axis=0)  # (224, 160)
+    gen_mat = np.stack(gen_screen_vecs, axis=0)
     min_dists = np.full(len(gen_mat), 160, dtype=np.int32)
     for b0 in range(0, len(train_sliding_mat), 1024):
         chunk = train_sliding_mat[b0 : b0 + 1024]
@@ -787,9 +813,6 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
 
     edit_rate = total_edits / (n_eval * spec.SMW_TOTAL_NEURAL_TILES)
     unique_screens = len(set(gen_screens))
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(out_path, w1=w1, b1=b1, w2=w2, b2=b2)
-
     metrics = {
         "exact_acc": exact_acc,
         "row_maj_acc": row_maj_acc,
@@ -807,7 +830,7 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
         "elevated_enemies": float(elev_enemies),
         "weight_bytes": float(w1.size + b1.size + w2.size + b2.size),
     }
-    print(f"Saved {int(metrics['weight_bytes'])}-byte Phase-Free Per-Tile 65C816 neural weights to {out_path}")
+    print(f"Evaluated {int(metrics['weight_bytes'])}-byte Phase-Free Per-Tile 65C816 weights ({label})")
     print(
         f"  Metrics : heldout_tile_acc={exact_acc*100:.1f}% (same-split row_majority={row_maj_acc*100:.1f}%, uniform=10.0%), "
         f"classes={len(classes_seen)}/{spec.NUM_TILE_CLASSES}, "
@@ -821,16 +844,33 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
         f"avg_nn_hamming={avg_nn_hamming:.1f}/160 tiles, "
         f"spawned_enemies={total_enemies/n_eval:.1f}/stage (elevated={elev_enemies})"
     )
+    if assert_thresholds:
+        checks = [
+            (exact_acc >= 0.90, f"heldout_tile_acc={exact_acc:.4f} < 0.90"),
+            (len(classes_seen) == spec.NUM_TILE_CLASSES, f"classes_used={len(classes_seen)} != {spec.NUM_TILE_CLASSES}"),
+            (rep_play == n_eval, f"rep_playability={rep_play}/{n_eval} != 100%"),
+            (rep_pipe_ok == n_eval, f"rep_pipe_ok={rep_pipe_ok}/{n_eval} != 100%"),
+            (edit_rate <= 0.03, f"guardrail_edit_rate={edit_rate:.4f} > 0.03"),
+            (unique_screens == len(gen_screens), f"unique_screens={unique_screens}/{len(gen_screens)} != 100%"),
+            (sliding_overlap == 0, f"sliding_overlap={sliding_overlap} != 0"),
+            (avg_nn_hamming >= 20.0, f"avg_nn_hamming={avg_nn_hamming:.1f} < 20.0"),
+        ]
+        failed = [msg for ok, msg in checks if not ok]
+        if failed:
+            raise RuntimeError("Acceptance thresholds failed: " + "; ".join(failed))
+        print(f"PASS: Acceptance thresholds verified for {label}!")
     return metrics
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train Phase-Free Per-Tile 65C816 SMW Neural Generator.")
+    parser = argparse.ArgumentParser(description="Train or evaluate Phase-Free Per-Tile 65C816 SMW Neural Generator.")
     parser.add_argument(
         "--out",
         type=Path,
         default=Path(__file__).resolve().parent.parent / "weights" / "smw_neural_658b.npz",
     )
+    parser.add_argument("--eval-only", type=Path, default=None, help="Evaluate an existing .npz weight file without retraining.")
+    parser.add_argument("--assert-thresholds", action="store_true", help="Fail with RuntimeError if acceptance thresholds are not met.")
     parser.add_argument("--epochs", type=int, default=180)
     parser.add_argument("--seed", type=int, default=1990)
     args = parser.parse_args()
@@ -854,7 +894,19 @@ def main() -> None:
     rp_test[9, 11] = spec.CLS_SKY
     if check_pipe_integrity(rp_test):
         raise RuntimeError("Pipe integrity regression: accepted pipe with pit under PIPE_R!")
-    train_and_save(args.out, epochs=args.epochs, seed=args.seed)
+    if args.eval_only is not None:
+        d = np.load(args.eval_only)
+        evaluate_quantized_weights(
+            d["w1"].astype(np.int32),
+            d["b1"].astype(np.int32),
+            d["w2"].astype(np.int32),
+            d["b2"].astype(np.int32),
+            seed=args.seed,
+            label=str(args.eval_only),
+            assert_thresholds=args.assert_thresholds,
+        )
+        return
+    train_and_save(args.out, epochs=args.epochs, seed=args.seed, assert_thresholds=args.assert_thresholds)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,7 @@
+# Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com>
+# SPDX-License-Identifier: MIT
+# Core Python dependencies for training, 65C816 payload assembly, patching, and verification.
+numpy>=1.26,<3
+torch>=2.2,<3
+# Optional: only needed to render the showcase video (scripts/record_smw_showcase.py)
+Pillow>=10.0,<12
