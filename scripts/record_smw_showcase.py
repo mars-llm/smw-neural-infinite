@@ -636,15 +636,6 @@ emu.addEventCallback(function()
   if cnt == 1 and end_t > 0 and goal_f == 0 then goal_f = f; print(string.format("GOAL_EVT f=%d", f)) end
   if cnt >= 2 and gm == 0x14 and stg2_f == 0 then stg2_f = f end
 
-  -- Calm, readable pacing (max 3x during setup, 1x everywhere important!):
-  --   * f=220..875   (Title Screen + Overworld -> enter YI2):  2x (every 4th frame = ~5.5s)
-  --   * f=875..3100  (Yoshi's Island 2 glitch setup):          3x (every 6th frame = ~12.4s)
-  --   * f=3100..3337 (Final 4s of glitch climax + 2.5s freeze):1x (every 2nd frame)
-  --   * f=3338..3598 (Clean Overworld return -> re-enter):     2x (every 4th frame = ~2.1s)
-  --   * f=3599..3702 (Dedicated 3.5s Neural Forge animation):  animated in Python!
-  --   * f=3703..5100 (Neural Stage #1 + Goal Gate Clear):      1x (every 2nd frame = ~23s)
-  --   * f=5101..5702 (Overworld -> enter Stage #2):            3x (every 6th frame = ~3.3s)
-  --   * f=5703..6180 (Forge #2 + Stage #2 gameplay):           1x (every 2nd frame = ~8s)
   local step = 2
   local spd = ""
   if f < 220 then step = 0
@@ -653,13 +644,13 @@ emu.addEventCallback(function()
     if f < 3100 then step = 6; spd = " (3x)"
     else step = 2; spd = " (1x)" end
   elseif cnt == 0 then step = 4; spd = " (2x)"
-  elseif cnt == 1 and stg1_f == 0 then step = 0 -- replaced by crisp 3.5s animated Neural Forge sequence!
+  elseif cnt == 1 and gm == 0x12 then step = 2; spd = "" -- Capture LIVE 65C816 Pixel-Art Splash Logo at 1x!
   elseif cnt == 1 and goal_f > 0 and gm ~= 0x14 then step = 6; spd = " (3x)"
   else step = 2; spd = "" end
 
   local is_ace_freeze = (f == 3336)
-  local is_forge1_anim = (f == 3600)
-  if (step > 0 and (f % step == 0)) or is_ace_freeze or is_forge1_anim then
+  local is_forge1_anim = false
+  if (step > 0 and (f % step == 0)) or is_ace_freeze then
     local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
     local buf = emu.getScreenBuffer()
     local t = {{}}
@@ -823,6 +814,15 @@ end, emu.eventType.endFrame)
                             "2. TRIGGERING A 1990 MEMORY GLITCH (CONTROLLER ONLY)",
                             "Pure controller inputs exploit a sprite bug to take over the SNES CPU.",
                             (249, 115, 22),
+                            fh,
+                            fs,
+                        )
+                    elif act == 3 and cnt == 1 and gm == 0x12:
+                        overlay_banner(
+                            canvas,
+                            "3. ★ NEW 65C816 PIXEL-ART CODE RUNNING LIVE ON 1990 SNES!",
+                            "100% original splash screen + 4-biome Neural Net injected into SNES RAM.",
+                            (74, 222, 128),
                             fh,
                             fs,
                         )

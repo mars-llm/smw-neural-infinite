@@ -19,9 +19,11 @@ import numpy as np
 
 try:
     from . import smw_spec as spec
+    from .smw_splash_65816 import build_splash_data, emit_splash_65816
     from .train_smw_neural import smw_nn_forward_exact
 except ImportError:
     import smw_spec as spec
+    from smw_splash_65816 import build_splash_data, emit_splash_65816
     from train_smw_neural import smw_nn_forward_exact
 
 # State & scratch addresses in Bank $7F ($7F:B000-$7F:B1FF, verified 0-write pocket, DBR=$7F)
@@ -896,6 +898,28 @@ def build_smw_65816_payload(
     a.imm8(0xA9, 0x05)            # 1-UP / Ready Chime on $7E:1DFC
     a.long24(0x8F, 0x7E0000 | spec.SMW_SFX_1DFC)
 
+    # Rotate 4 distinct native SMW visual biomes ($7E:192E BG / $192F FG / $1930 Sky) per stage!
+    #   Biome 0 (Stage 1, 5..): stock Emerald Forest (leave level header untouched!)
+    #   Biome 1 (Stage 2, 6..): Misty Golden Highlands (BG=2, FG=2, SKY=2)
+    #   Biome 2 (Stage 3, 7..): Azure Sky-Island       (BG=4, FG=3, SKY=1)
+    #   Biome 3 (Stage 4, 8..): Starlight Twilight     (BG=5, FG=5, SKY=4)
+    a.abs16(0xAD, ST_STAGE_CNT)
+    a.op(0x3A)                    # DEC A -> 0-based stage index
+    a.imm8(0x29, 0x03)            # AND #$03 -> biome 0..3
+    a.rel8(0xF0, "skip_biome")    # Biome 0: keep stock Emerald Forest
+    a.op(0xAA)                    # TAX (1..3)
+    a.long24(0xBF, "tbl_biome_bg");  a.long24(0x8F, 0x7E192E)
+    a.long24(0xBF, "tbl_biome_fg");  a.long24(0x8F, 0x7E192F)
+    a.long24(0xBF, "tbl_biome_sky"); a.long24(0x8F, 0x7E1930)
+    a.label("skip_biome")
+
+    # On Stage #1 (first time Neural Engine runs!), display our 100% original 65C816
+    # SNES PPU Pixel-Art Splash Logo ("NEURAL SMW // 65C816 AI ENGINE INJECTED // > PRESS START <")!
+    a.abs16(0xAD, ST_STAGE_CNT)
+    a.imm8(0xC9, 0x01)
+    a.rel8(0xD0, "restore_nmi")
+    a.abs16(0x20, "show_neural_splash")
+
     a.label("restore_nmi")
     a.long24(0xAF, 0x004210)      # Read RDNMI ($4210) to clear pending NMI latch
     a.imm8(0xA9, 0x81)
@@ -914,7 +938,13 @@ def build_smw_65816_payload(
     a.op(0x6B)                    # RTL
 
     # ------------------------------------------------------------------
-    # Embedded Quantized Weights (408 B) & Map16 Templates (704 B)
+    # 100% Original 65C816 SNES PPU Pixel-Art Splash Logo Subroutine
+    # ------------------------------------------------------------------
+    splash_data = build_splash_data()
+    emit_splash_65816(a, splash_data)
+
+    # ------------------------------------------------------------------
+    # Embedded Quantized Weights (408 B), Map16 Templates (704 B) & Splash Art
     # ------------------------------------------------------------------
     a.label("tbl_w1")
     a.raw(w1.astype(np.uint8).tobytes())
@@ -930,6 +960,20 @@ def build_smw_65816_payload(
     a.raw(arch_hi)
     a.label("tbl_enemies")
     a.raw([spec.SPR_GREEN_KOOPA, spec.SPR_RED_KOOPA, spec.SPR_GOOMBA, spec.SPR_REX])
+    a.label("tbl_biome_bg")
+    a.raw([0, 2, 4, 5])
+    a.label("tbl_biome_fg")
+    a.raw([0, 2, 3, 5])
+    a.label("tbl_biome_sky")
+    a.raw([0, 2, 1, 4])
+    a.label("tbl_sp_cgram")
+    a.raw(splash_data["cgram"])
+    a.label("tbl_sp_font")
+    a.raw(splash_data["font_1bpp"])
+    a.label("tbl_sp_emblem")
+    a.raw(splash_data["emblem_2bpp"])
+    a.label("tbl_sp_cmds")
+    a.raw(splash_data["cmds"])
 
     raw_bytes, labels = a.assemble()
     return SMW65816Payload(

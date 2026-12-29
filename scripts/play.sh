@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 # One-command launcher for Endless Super Mario World (1990 SNES).
 # Usage:
-#   ./scripts/play.sh [path/to/Super Mario World (USA).sfc] [--web]
+#   ./scripts/play.sh [path/to/Super Mario World (USA).sfc] [--ace | --web]
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -12,19 +12,22 @@ if [[ ! -x "$PY" ]]; then
   PY="python3"
 fi
 
-WEB_ONLY=0
+MODE="patched"
 ROM_PATH=""
 for arg in "$@"; do
   if [[ "$arg" == "--web" ]]; then
-    WEB_ONLY=1
+    MODE="web"
+  elif [[ "$arg" == "--ace" ]]; then
+    MODE="ace"
   else
     ROM_PATH="$arg"
   fi
 done
 
-if [[ "$WEB_ONLY" -eq 1 ]]; then
+if [[ "$MODE" == "web" ]]; then
   "$PY" "$REPO_ROOT/src/patch_smw.py" --emit-patch-bundle "$REPO_ROOT/web/smw_patch_payload.bin"
-  echo "[INFO] Serving clean-room SMW browser patcher at http://127.0.0.1:4176/"
+  "$PY" "$REPO_ROOT/src/smw_auto_ace_play.py" --emit-lua "$REPO_ROOT/web/smw_auto_ace_mesen.lua"
+  echo "[INFO] Serving interactive SMW Neural Web Demo at http://127.0.0.1:4176/"
   exec "$PY" -m http.server 4176 --bind 127.0.0.1 --directory "$REPO_ROOT/web"
 fi
 
@@ -33,9 +36,13 @@ if [[ -z "$ROM_PATH" ]]; then
 fi
 
 if [[ ! -f "$ROM_PATH" ]]; then
-  echo "Usage: ./scripts/play.sh [/path/to/Super Mario World (USA).sfc | --web]" >&2
-  echo "Expected user-supplied Super Mario World (USA) ROM (524,288 B, SHA-1 6b47bb75d16514b6a476aa0c73a683a2a4c18765)." >&2
+  echo "Usage: ./scripts/play.sh [/path/to/Super Mario World (USA).sfc | --ace | --web]" >&2
+  echo "Accepts 524,288 B (.sfc) or 524,800 B (.smc) stock SMW (USA) ROMs." >&2
   exit 1
+fi
+
+if [[ "$MODE" == "ace" ]]; then
+  exec "$PY" "$REPO_ROOT/src/smw_auto_ace_play.py" --rom "$ROM_PATH"
 fi
 
 OUT_ROM="$REPO_ROOT/roms/smw_neural_infinite.sfc"
@@ -44,7 +51,7 @@ OUT_ROM="$REPO_ROOT/roms/smw_neural_infinite.sfc"
 MESEN="/Applications/Mesen.app/Contents/MacOS/Mesen"
 if [[ -x "$MESEN" ]]; then
   echo "[INFO] Launching Endless Super Mario World in Mesen 2..."
-  echo "[INFO] Enter Yoshi's Island 2 -> look for ★ x 1 + 1-UP ready chime -> YOU TAKE CONTROL!"
+  echo "[INFO] Enter Yoshi's Island 2 -> NEURAL SMW Pixel-Art Splash Logo -> press START to play 4-biome endless stages!"
   exec "$MESEN" "$OUT_ROM"
 else
   echo "[OK] Built $OUT_ROM (524,288 B). Open it in Mesen 2, bsnes, Snes9x, or a real SNES flash cart."
