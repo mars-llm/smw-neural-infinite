@@ -320,11 +320,21 @@ def build_clean_room_patch_bundle(weights_path: Path | None = None) -> bytes:
     return header + r16 + r24 + payload.code_and_data
 
 
+def _same_target(a: Path, b: Path) -> bool:
+    if a.resolve() == b.resolve():
+        return True
+    try:
+        return a.exists() and b.exists() and a.samefile(b)
+    except OSError:
+        return False
+
+
 def self_test_multi_region_relocation(usa_rom: bytes) -> None:
     """Verify dynamic discovery & relocation on real USA + synthetic shifted JP & PAL ROM layouts."""
     # 1. Real USA ROM
     patched_usa = patch_smw_rom(usa_rom)
-    assert len(patched_usa) == spec.SMW_ROM_SIZE
+    if len(patched_usa) != spec.SMW_ROM_SIZE:
+        raise RuntimeError(f"Expected USA patched length {spec.SMW_ROM_SIZE}, got {len(patched_usa)}")
 
     # 2. Synthetic Japan (region=0x00) with Bank $0F filled -> MUST relocate into REAL Bank $0E $FF cave (3,856 B)!
     jp_rom = bytearray(usa_rom)
@@ -335,11 +345,13 @@ def self_test_multi_region_relocation(usa_rom: bytes) -> None:
     update_snes_lorom_checksum(jp_rom)
     patched_jp = patch_smw_rom(bytes(jp_rom))
     layout_jp = discover_smw_layout(bytes(jp_rom), len(build_smw_65816_payload().code_and_data))
-    assert layout_jp.code_bank == 0x0E, f"Expected Bank $0E relocation, got ${layout_jp.code_bank:02X}"
+    if layout_jp.code_bank != 0x0E:
+        raise RuntimeError(f"Expected Bank $0E relocation, got ${layout_jp.code_bank:02X}")
     # Verify relocated payload matches fresh assembly at layout_jp.code_addr24 BIT-FOR-BIT!
     fresh_jp = build_smw_65816_payload(origin_24=layout_jp.code_addr24).code_and_data
     reloc_jp = patched_jp[layout_jp.code_file_off : layout_jp.code_file_off + len(fresh_jp)]
-    assert reloc_jp == fresh_jp, "Relocated JP Bank $0E payload differs from fresh assembly!"
+    if reloc_jp != fresh_jp:
+        raise RuntimeError("Relocated JP Bank $0E payload differs from fresh assembly!")
 
     # 3. Synthetic Europe/PAL Rev 1 (region=0x02, rev=1) with 512 B SMC copier header!
     pal_rom = bytearray(usa_rom)
@@ -347,14 +359,16 @@ def self_test_multi_region_relocation(usa_rom: bytes) -> None:
     pal_rom[0x7FDB] = 0x01  # Rev 1
     update_snes_lorom_checksum(pal_rom)
     patched_pal = patch_smw_rom((b"\x00" * 512) + bytes(pal_rom))
-    assert len(patched_pal) == spec.SMW_ROM_SIZE
+    if len(patched_pal) != spec.SMW_ROM_SIZE:
+        raise RuntimeError(f"Expected PAL patched length {spec.SMW_ROM_SIZE}, got {len(patched_pal)}")
     layout_pal = discover_smw_layout(bytes(pal_rom), len(build_smw_65816_payload().code_and_data))
     fresh_pal = build_smw_65816_payload(origin_24=layout_pal.code_addr24).code_and_data
-    assert patched_pal[layout_pal.code_file_off : layout_pal.code_file_off + len(fresh_pal)] == fresh_pal
+    if patched_pal[layout_pal.code_file_off : layout_pal.code_file_off + len(fresh_pal)] != fresh_pal:
+        raise RuntimeError("Relocated PAL payload differs from fresh assembly!")
     # 4. Double-patch guard: already-patched ROM MUST be rejected!
     try:
         patch_smw_rom(patched_usa)
-        raise AssertionError("Double-patch guard failed: accepted already-patched ROM!")
+        raise RuntimeError("Double-patch guard failed: accepted already-patched ROM!")
     except ValueError:
         pass
     print(
@@ -374,6 +388,17 @@ def main() -> None:
     parser.add_argument("--self-test-regions", action="store_true")
     args = parser.parse_args()
 
+    # Enforce all in-place / clobber guards BEFORE writing any output file!
+    if args.base_rom is not None and args.emit_patch_bundle is not None:
+        if _same_target(args.base_rom, args.emit_patch_bundle):
+            parser.error("--emit-patch-bundle must not overwrite --base-rom in place.")
+    if args.base_rom is not None and args.out is not None:
+        if _same_target(args.base_rom, args.out):
+            parser.error("--out must not overwrite --base-rom in place.")
+    if args.emit_patch_bundle is not None and args.out is not None:
+        if _same_target(args.emit_patch_bundle, args.out):
+            parser.error("--emit-patch-bundle and --out must not point to the same file.")
+
     if args.emit_patch_bundle is not None:
         bundle = build_clean_room_patch_bundle(weights_path=args.weights)
         args.emit_patch_bundle.parent.mkdir(parents=True, exist_ok=True)
@@ -390,11 +415,6 @@ def main() -> None:
 
     if args.base_rom is None or args.out is None:
         parser.error("--base-rom and --out are required unless --emit-patch-bundle is used alone.")
-
-    if args.base_rom.resolve() == args.out.resolve() or (
-        args.out.exists() and args.base_rom.exists() and args.base_rom.samefile(args.out)
-    ):
-        parser.error("--out must not overwrite --base-rom in place.")
 
     patched = patch_smw_rom(args.base_rom.read_bytes(), weights_path=args.weights)
     args.out.parent.mkdir(parents=True, exist_ok=True)
