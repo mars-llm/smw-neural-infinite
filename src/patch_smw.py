@@ -131,6 +131,11 @@ def discover_smw_layout(rom: bytes, payload_len: int) -> SMWRomLayout:
     gm12_orig = struct.unpack_from("<H", rom, gm12_ptr_off)[0]
     if gm0b_orig < 0x8000 or gm12_orig < 0x8000:
         raise ValueError(f"Invalid GameMode pointers: GM$0B=${gm0b_orig:04X}, GM$12=${gm12_orig:04X}")
+    # Reject already-patched ROMs (GM$12 pointing to our JSL $06..$0F:xxxx; JMP trampoline)
+    gm12_target_off = gm12_orig - 0x8000
+    if gm12_target_off + 7 <= 0x8000 and bank0[gm12_target_off] == 0x22 and bank0[gm12_target_off + 4] == 0x4C:
+        if 0x06 <= bank0[gm12_target_off + 3] <= 0x0F:
+            raise ValueError("Input ROM is already patched (GM$12 points to a Bank $06-$0F trampoline). Supply an unmodified stock ROM.")
 
     # Find >= 17 B $FF cave in Bank $00 (prefer $00:BA4D if free)
     pref_off = PREFERRED_BANK0_TRAMP_ADDR - 0x8000
@@ -258,11 +263,11 @@ def patch_smw_rom(base_rom_raw: bytes, weights_path: Path | None = None) -> byte
     pos = 0
     while True:
         idx = out.find(mario_sig, pos, 0x4000)
-        if idx == -1 or idx + 24 > 0x4000:
+        if idx == -1:
             break
         sb_matches.append(idx)
         pos = idx + 1
-    if len(sb_matches) == 1 and all(out[sb_matches[0] + 10 + 2 * k] == 0xFC for k in range(7)):
+    if len(sb_matches) == 1 and sb_matches[0] + 24 <= 0x4000 and all(out[sb_matches[0] + 10 + 2 * k] == 0xFC for k in range(7)):
         sb_idx = sb_matches[0]
         endless_static = bytes([
             0x0E, 0x38, 0x17, 0x38, 0x0D, 0x38, 0x15, 0x38, 0x0E, 0x38, 0x1C, 0x38, 0x1C, 0x38
@@ -343,9 +348,18 @@ def self_test_multi_region_relocation(usa_rom: bytes) -> None:
     update_snes_lorom_checksum(pal_rom)
     patched_pal = patch_smw_rom((b"\x00" * 512) + bytes(pal_rom))
     assert len(patched_pal) == spec.SMW_ROM_SIZE
+    layout_pal = discover_smw_layout(bytes(pal_rom), len(build_smw_65816_payload().code_and_data))
+    fresh_pal = build_smw_65816_payload(origin_24=layout_pal.code_addr24).code_and_data
+    assert patched_pal[layout_pal.code_file_off : layout_pal.code_file_off + len(fresh_pal)] == fresh_pal
+    # 4. Double-patch guard: already-patched ROM MUST be rejected!
+    try:
+        patch_smw_rom(patched_usa)
+        raise AssertionError("Double-patch guard failed: accepted already-patched ROM!")
+    except ValueError:
+        pass
     print(
-        "PASS: Dynamic discovery & 65C816 relocation verified "
-        "(real USA ROM + synthetic USA-derived Bank-$0E & PAL-SMC layouts — real JP/PAL dumps not yet tested)!"
+        "PASS: Dynamic discovery, double-patch rejection & 65C816 relocation verified "
+        "(real USA ROM + synthetic USA-derived Bank-$0E & headered PAL-SMC layouts — real JP/PAL dumps not yet tested)!"
     )
 
 

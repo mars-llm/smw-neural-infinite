@@ -7,8 +7,9 @@ Concatenates:
      Yoshi's Island 2 ACE prefix landing 65C816 PC at controller registers $4218-$421F)
   2. Stage-1 $4218-$421F controller-register stream (2 bytes written per 2 polls)
      assembling a compact 65C816 long-WRAM block loader at $00:1E00
-  3. Stage-2 4-controller ($4016/$4017) serial stream transferring our 2,021-byte
-     2-layer 65C816 Neural Level Engine directly into untouched WRAM ($7F:A000)
+  3. Stage-2 single-port ($4016 bit 0) serial stream transferring our assembled
+     65C816 Neural Level Engine (size determined at build time, currently 3,852 B)
+     directly into untouched WRAM ($7F:A000)
 
 NOTE: data/smw_ace_prefix.r16m is poll-aligned for lsnes / real SNES TASBot replay
 hardware. Due to SPC700 boot-timing differences between lsnes and Mesen 2, Mode 1

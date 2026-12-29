@@ -407,12 +407,13 @@ def apply_minimal_guardrail(raw_grid: np.ndarray) -> tuple[np.ndarray, int]:
                 grid[r, col] = spec.CLS_SKY
                 edits += 1
 
-    # 2. Pipe pairing, grounding & pipe-top headroom pass
+    # 2. Pipe pairing, grounding & pipe-top headroom pass (prevents overlapping pipes!)
     for col in range(cols):
+        prev_col_has_pipe = col > 0 and int(grid[8, col - 1]) == spec.CLS_PIPE_L
         for r in range(rows - 1):
             t = int(grid[r, col])
             if t == spec.CLS_PIPE_L:
-                if col >= cols - 3:
+                if prev_col_has_pipe or col >= cols - 3:
                     grid[r, col] = spec.CLS_SKY
                     edits += 1
                 else:
@@ -530,7 +531,9 @@ def check_stage_playable(grid: np.ndarray, big_mario: bool = True) -> bool:
             step = 1 if dx > 0 else -1
             adx = abs(dx)
             s_peak = max(1, (adx + 1) // 2)
-            for h in range(0, 5):
+            # Walking (h=0) is restricted to 1-tile steps (no floating horizontally across multi-tile pits!)
+            h_start = 0 if adx == 1 else 1
+            for h in range(h_start, 5):
                 # Discrete parabolic ascent to apex (r - h) at s_peak, then descent toward nc
                 path_ok = True
                 prev_r = r
@@ -615,7 +618,10 @@ def check_pipe_integrity(grid: np.ndarray) -> bool:
                     return False
                 if r < rows - 2 and int(grid[r + 1, col]) != spec.CLS_PIPE_L:
                     return False
-                if r == rows - 2 and int(grid[rows - 1, col]) != spec.CLS_GROUND:
+                if r == rows - 2 and (
+                    int(grid[rows - 1, col]) != spec.CLS_GROUND
+                    or int(grid[rows - 1, col + 1]) != spec.CLS_GROUND
+                ):
                     return False
             elif t == spec.CLS_PIPE_R:
                 if col == 0 or int(grid[r, col - 1]) != spec.CLS_PIPE_L:
@@ -681,17 +687,19 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
         counts = np.bincount(ys_np[rows_np == r], minlength=spec.NUM_TILE_CLASSES)
         row_maj_cls[r] = int(np.argmax(counts))
 
-    # Build sliding-window (stride=1) training set + aligned array for nearest-neighbor Hamming distance
+    # Build stride-1 sliding-window training set + matrix for exact nearest-neighbor Hamming distance
     train_sliding: set[bytes] = set()
-    train_aligned_list: list[np.ndarray] = []
+    train_sliding_list: list[np.ndarray] = []
     rng_tr = np.random.default_rng(seed)
     for _ in range(120):
         stg, _, _ = generate_continuous_training_stage(rng_tr)
         for c0 in range(spec.SMW_FORGE_COLS - 15):
-            train_sliding.add(stg[:, c0 : c0 + 16].astype(np.uint8).tobytes())
-        for scr in range(spec.SMW_FORGE_NUM_SCREENS):
-            train_aligned_list.append(stg[:, scr * 16 : (scr + 1) * 16].astype(np.uint8).reshape(-1))
-    train_aligned_mat = np.stack(train_aligned_list, axis=0)  # (840, 160)
+            win = stg[:, c0 : c0 + 16].astype(np.uint8)
+            wb = win.tobytes()
+            if wb not in train_sliding:
+                train_sliding.add(wb)
+                train_sliding_list.append(win.reshape(-1))
+    train_sliding_mat = np.stack(train_sliding_list, axis=0)  # (U_slide, 160)
 
     cls_counts = np.bincount(ys_np, minlength=spec.NUM_TILE_CLASSES).astype(np.float32)
     cls_weights = np.clip((len(ys_np) / (spec.NUM_TILE_CLASSES * np.maximum(cls_counts, 1.0))) ** 0.45, 0.75, 4.5)
@@ -753,7 +761,7 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
             raw_pipe_ok += 1
         if check_pipe_integrity(rep):
             rep_pipe_ok += 1
-        total_edits += edits
+        total_edits += int(np.count_nonzero(raw != rep))
         classes_seen.update(int(v) for v in np.unique(raw))
         sp_tot, sp_elev = count_spawned_enemies_pass3(rep, max_per_scr=2)
         total_enemies += sp_tot
@@ -768,10 +776,14 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
             if w_bytes in train_sliding:
                 sliding_overlap += 1
 
-    # Compute mean nearest-neighbor tile Hamming distance vs. training windows (out of 160 tiles/screen)
+    # Compute mean nearest-neighbor tile Hamming distance against ALL stride-1 training windows (batched)
     gen_mat = np.stack(gen_screen_vecs, axis=0)  # (224, 160)
-    nn_dists = np.min(np.sum(gen_mat[:, None, :] != train_aligned_mat[None, :, :], axis=2), axis=1)
-    avg_nn_hamming = float(np.mean(nn_dists))
+    min_dists = np.full(len(gen_mat), 160, dtype=np.int32)
+    for b0 in range(0, len(train_sliding_mat), 1024):
+        chunk = train_sliding_mat[b0 : b0 + 1024]
+        d_chunk = np.min(np.sum(gen_mat[:, None, :] != chunk[None, :, :], axis=2), axis=1)
+        min_dists = np.minimum(min_dists, d_chunk)
+    avg_nn_hamming = float(np.mean(min_dists))
 
     edit_rate = total_edits / (n_eval * spec.SMW_TOTAL_NEURAL_TILES)
     unique_screens = len(set(gen_screens))
@@ -822,6 +834,23 @@ def main() -> None:
     parser.add_argument("--epochs", type=int, default=180)
     parser.add_argument("--seed", type=int, default=1990)
     args = parser.parse_args()
+    # Regression self-checks: 3-tile pit under continuous low ceiling must be unreachable, overlapping pipes must repair cleanly
+    pit_test = np.zeros((10, 112), dtype=np.int32)
+    pit_test[9, :] = spec.CLS_GROUND
+    pit_test[9, 10:13] = spec.CLS_SKY
+    pit_test[6, :] = spec.CLS_GROUND
+    assert not check_stage_playable(pit_test, big_mario=True), "BFS regression: crossed 3-tile pit under low ceiling!"
+    ov_test = np.zeros((10, 112), dtype=np.int32)
+    ov_test[9, :] = spec.CLS_GROUND
+    ov_test[7, 10] = spec.CLS_PIPE_L
+    ov_test[6, 11] = spec.CLS_PIPE_L
+    ov_rep, _ = apply_minimal_guardrail(ov_test)
+    assert check_pipe_integrity(ov_rep), "Guardrail regression: overlapping PIPE_L produced malformed pipe!"
+    rp_test = np.zeros((10, 112), dtype=np.int32)
+    rp_test[9, :] = spec.CLS_GROUND
+    rp_test[8, 10] = spec.CLS_PIPE_L; rp_test[8, 11] = spec.CLS_PIPE_R
+    rp_test[9, 11] = spec.CLS_SKY
+    assert not check_pipe_integrity(rp_test), "Pipe integrity regression: accepted pipe with pit under PIPE_R!"
     train_and_save(args.out, epochs=args.epochs, seed=args.seed)
 
 

@@ -234,13 +234,18 @@ def build_smw_65816_payload(
     b1 = npz["b1"].astype(np.int8)
     w2 = npz["w2"].astype(np.int8)
     b2 = npz["b2"].astype(np.int8)
+    if (w1.shape, b1.shape, w2.shape, b2.shape) != ((24, 16), (24,), (10, 24), (10,)):
+        raise ValueError(
+            f"Invalid weight shapes: w1={w1.shape}, b1={b1.shape}, w2={w2.shape}, b2={b2.shape}"
+        )
 
     a = Asm65816(origin_24)
 
     # ------------------------------------------------------------------
-    # Entry: save full 65C816 context (P, DBR, A16, X16, Y16), set DBR=$7F
+    # Entry: save full 65C816 context (P, DBR, A16, X16, Y16), CLD, DBR=$7F
     # ------------------------------------------------------------------
     a.op(0x08)                    # PHP
+    a.op(0xD8)                    # CLD (ensure binary ADC/SBC regardless of caller D flag)
     a.op(0x8B)                    # PHB
     a.imm8(0xC2, 0x30)            # REP #$30
     a.op(0x48); a.op(0xDA); a.op(0x5A)
@@ -558,14 +563,23 @@ def build_smw_65816_payload(
     a.imm16(0xA2, (spec.SMW_FORGE_COLS - 2) * 10); a.abs16(0x20, "sub_clr2cols")
 
     # 2.2 Pipe pairing, grounding & 2-tile Big-Mario pipe-top headroom pass
-    a.imm8(0xA9, 0x00); a.abs16(0x8D, ST_COL); a.imm16(0xA2, 0x0000)
+    a.abs16(0x9C, ST_COL); a.imm16(0xA2, 0x0000)
     a.label("gp_col_lp")
-    a.imm8(0xA9, 0x00); a.abs16(0x8D, ST_ROW)
+    # Track if col-1 already has a PIPE_L (grid[8, col-1] == ST_GRID[X-2]) to prevent overlapping pipes!
+    a.abs16(0x9C, ST_ACC_LO)
+    a.abs16(0xAD, ST_COL); a.rel8(0xF0, "gp_row_init")
+    a.abs16(0xBD, ST_GRID - 2); a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "gp_row_init")
+    a.abs16(0xEE, ST_ACC_LO)
+    a.label("gp_row_init")
+    a.abs16(0x9C, ST_ROW)
     a.label("gp_row_lp")
     a.abs16(0xBD, ST_GRID)
-    a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "gp_chk_pr")
+    a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "gp_is_pl"); a.rel16(0x82, "gp_chk_pr")
+    a.label("gp_is_pl")
+    a.abs16(0xAD, ST_ACC_LO); a.rel8(0xD0, "gp_pl_clr")
     a.abs16(0xAD, ST_COL); a.imm8(0xC9, spec.SMW_FORGE_COLS - 3); a.rel8(0x90, "gp_pl_pair")
-    a.imm8(0xA9, spec.CLS_SKY); a.abs16(0x9D, ST_GRID); a.rel16(0x82, "gp_next_r")
+    a.label("gp_pl_clr")
+    a.abs16(0x9E, ST_GRID); a.rel16(0x82, "gp_next_r")
     a.label("gp_pl_pair")
     a.imm8(0xA9, spec.CLS_PIPE_R); a.abs16(0x9D, ST_GRID + 10)
     # Clear 2-tile Big-Mario headroom (r-1, r-2) over cols (col-1, col, col+1)
@@ -831,12 +845,6 @@ def build_smw_65816_payload(
     a.long24(0x8F, 0x7E0000 | spec.SMW_BONUS_STARS)
     a.imm8(0xA9, 0x05); a.long24(0x8F, 0x7E0000 | spec.SMW_SFX_1DFC)
 
-    # Rolled 7-byte native SMW Layer-3 pixel-art "ENDLESS" stamp ($7E:0F29..$0F2F)
-    a.imm8(0xA2, 6)
-    a.label("st_end_lp")
-    a.long24(0xBF, "tbl_endless"); a.long24(0x9F, 0x7E0F29)
-    a.op(0xCA); a.rel8(0x10, "st_end_lp")
-
     # Rotate 4 distinct native SMW Biomes (Palettes $7E:192E/$192F/$1930 + Biome Music $7E:1DFB/$0DDA!)
     a.abs16(0xAD, ST_STAGE_CNT); a.op(0x3A); a.imm8(0x29, 0x03); a.op(0xAA)
     a.long24(0xBF, "tbl_biome_mus")
@@ -915,7 +923,6 @@ def build_smw_65816_payload(
     a.label("tbl_b2"); a.raw(b2.astype(np.uint8).tobytes())
     a.label("tbl_tile_lo"); a.raw([t & 0xFF for t in TILE_LUT_16])
     a.label("tbl_tile_hi"); a.raw([(t >> 8) & 0xFF for t in TILE_LUT_16])
-    a.label("tbl_endless"); a.raw([0x0E, 0x17, 0x0D, 0x15, 0x0E, 0x1C, 0x1C])
     # Pre-encoded SMW sprite Y bytes for r=0..8 (smw_row = 14 + r -> 14..22)
     a.label("tbl_en_y"); a.raw([(((14 + r) & 0x0F) << 4) | (((14 + r) >> 4) & 0x01) for r in range(9)])
     a.label("tbl_enemies"); a.raw([spec.SPR_GREEN_KOOPA, spec.SPR_RED_KOOPA, spec.SPR_GOOMBA, spec.SPR_REX])
@@ -929,6 +936,9 @@ def build_smw_65816_payload(
     a.label("tbl_sp_cmds"); a.raw(splash_data["cmds"])
 
     raw_bytes, labels, relocs_16, relocs_24 = a.assemble()
+    max_wram = spec.SMW_WRAM_STATE_BASE - spec.SMW_WRAM_CODE_BASE
+    if len(raw_bytes) > max_wram:
+        raise ValueError(f"65C816 payload ({len(raw_bytes)} B) exceeds WRAM code pocket ({max_wram} B)")
     return SMW65816Payload(
         origin_24=origin_24,
         code_and_data=raw_bytes,

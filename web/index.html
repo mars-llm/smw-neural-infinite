@@ -538,7 +538,7 @@
       </h1>
 
       <p class="lead">
-        Injects a <strong>3,854-byte phase-free bottom-to-top 65C816 neural level &amp; enemy generator</strong>
+        Injects a <strong>3,855-byte phase-free bottom-to-top 65C816 neural level &amp; enemy generator</strong>
         (658 B INT8 weights, 0 B column templates, 1,120 neural tiles/stage) + custom 16-bit Pixel-Art Splash Logo + 4 biomes into your legally dumped
         <code>Super Mario World</code> cartridge (USA, Japan 1990, or Europe/PAL).
       </p>
@@ -546,7 +546,7 @@
       <div class="spec-strip" aria-label="Verified 65C816 hardware specifications">
         <div class="spec-tile">
           <span>65C816 Payload</span>
-          <strong>3,854 B (Auto-Bank)</strong>
+          <strong>3,855 B (Auto-Bank)</strong>
         </div>
         <div class="spec-tile">
           <span>Neural Weights</span>
@@ -620,8 +620,8 @@
       </div>
 
       <div class="actions">
-        <button type="button" id="play-browser-btn" class="btn btn-primary" hidden>
-          ▶ Play Patched SMW Right Here in Browser (Snes9x WASM)
+        <button type="button" id="play-browser-btn" class="btn btn-primary" hidden title="Opt-in: loads jsDelivr Nostalgist/Snes9x in this tab; use Download .sfc for strict offline play">
+          ▶ Play in Browser (Opt-In jsDelivr Snes9x WASM)
         </button>
         <a id="download-rom-btn" class="btn btn-cyan" download="smw_neural_infinite.sfc" hidden>
           Download smw_neural_infinite.sfc (524,288 B)
@@ -793,36 +793,57 @@
             grid[r][col] = bestC;
           }
         }
-        // Full 112-column Pass-2 guardrail matching train_smw_neural.py / 65C816
+        // Exact production 112-column Pass-2 guardrail (bit-identical to train_smw_neural.py / 65C816)
+        const isSolid = (t) => t >= 1 && t <= 5;
+        for (const col of [0, 1, cols - 2, cols - 1]) {
+          for (let r = 0; r < 9; r++) grid[r][col] = 0;
+        }
         for (let col = 0; col < cols; col++) {
+          const prevHasPipe = col > 0 && grid[8][col - 1] === 7;
           for (let r = 0; r < 9; r++) {
-            if (grid[r][col] === 7) {
-              if (col >= cols - 1 || r < 5) grid[r][col] = 0;
-              else {
+            const t = grid[r][col];
+            if (t === 7) {
+              if (prevHasPipe || col >= cols - 3) {
+                grid[r][col] = 0;
+              } else {
                 grid[r][col + 1] = 8;
-                if (r + 1 < 9) { grid[r + 1][col] = 7; grid[r + 1][col + 1] = 8; }
+                if (r > 0 && grid[r - 1][col] !== 7) {
+                  for (const dc of [-1, 0, 1]) {
+                    const tc = col + dc;
+                    if (tc >= 0 && tc < cols) {
+                      for (const hr of [r - 1, r - 2]) {
+                        if (hr >= 0) {
+                          const ht = grid[hr][tc];
+                          if (ht !== 0 && ht !== 6 && ht !== 7 && ht !== 8) grid[hr][tc] = 0;
+                        }
+                      }
+                    }
+                  }
+                }
+                if (r + 1 < 9) {
+                  grid[r + 1][col] = 7;
+                  grid[r + 1][col + 1] = 8;
+                }
               }
-            } else if (grid[r][col] === 8 && (col === 0 || grid[r][col - 1] !== 7)) {
+            } else if (t === 8 && (col === 0 || grid[r][col - 1] !== 7)) {
               grid[r][col] = 0;
             }
           }
         }
-        for (let col = 0; col < cols; col++) {
-          for (const r of [0, 1, 2, 3, 4]) {
-            if (grid[r][col] !== 0 && grid[r][col] !== 6 && grid[r][col] !== 9) grid[r][col] = 0;
+        for (let col = 2; col < cols - 2; col++) {
+          const r8s = isSolid(grid[8][col]) || grid[8][col] === 7 || grid[8][col] === 8;
+          const r7s = isSolid(grid[7][col]) || grid[7][col] === 7 || grid[7][col] === 8;
+          if (r8s && r7s) {
+            if (isSolid(grid[4][col])) grid[4][col] = 0;
+            if (isSolid(grid[5][col])) grid[5][col] = 0;
           }
-        }
-        for (const col of [0, 1, cols - 2, cols - 1]) {
-          for (let r = 5; r <= 8; r++) grid[r][col] = 0;
-          grid[9][col] = 1;
+          if (isSolid(grid[4][col]) && isSolid(grid[5][col])) grid[4][col] = 0;
         }
         let pitRun = 0;
         for (let col = 0; col < cols; col++) {
           const mustSolid =
             col < 2 || col >= cols - 2 ||
             grid[8][col] === 7 || grid[8][col] === 8 ||
-            (col > 0 && (grid[8][col - 1] === 7 || grid[8][col - 1] === 8)) ||
-            (col + 1 < cols && (grid[8][col + 1] === 7 || grid[8][col + 1] === 8)) ||
             pitRun >= 2;
           if (grid[9][col] !== 1) {
             if (mustSolid) { grid[9][col] = 1; pitRun = 0; }
@@ -935,6 +956,7 @@
       let lastBlobUrl = null;
       let patchedRomBytes = null;
       let nostalgistInstance = null;
+      let uploadGen = 0;
 
       function setStatus(msg, cls = "") {
         statusEl.textContent = msg;
@@ -1041,6 +1063,12 @@
         if (gm0bOrig < 0x8000 || gm12Orig < 0x8000) {
           throw new Error(`Invalid GameMode pointers: GM$0B=$${gm0bOrig.toString(16)}, GM$12=$${gm12Orig.toString(16)}.`);
         }
+        const gm12TargetOff = gm12Orig - 0x8000;
+        if (gm12TargetOff + 7 <= 0x8000 && raw[gm12TargetOff] === 0x22 && raw[gm12TargetOff + 4] === 0x4c) {
+          if (raw[gm12TargetOff + 3] >= 0x06 && raw[gm12TargetOff + 3] <= 0x0f) {
+            throw new Error("Input ROM is already patched (GM$12 points to a Bank $06-$0F trampoline). Supply an unmodified stock ROM.");
+          }
+        }
 
         let trampOff = 0xba4d - 0x8000;
         let prefOk = true;
@@ -1109,16 +1137,16 @@
         out.set(tramp, layout.trampOff);
         view.setUint16(layout.gm12PtrOff, layout.trampAddr, true);
         view.setUint16(layout.gm0bPtrOff, layout.trampAddr + 7, true);
-        // Stamp permanent "ENDLESS" only if unique MARIO signature followed by 7 unused 0xFC tiles
+        // Stamp permanent "ENDLESS" only if unique MARIO signature in $0000..$3FFF followed by 7 unused 0xFC tiles
         const marioSig = [0x30, 0x28, 0x31, 0x28, 0x32, 0x28, 0x33, 0x28, 0x34, 0x28];
         const sbMatches = [];
-        for (let i = 0; i <= 0x4000 - 24; i++) {
+        for (let i = 0; i <= 0x4000 - 10; i++) {
           let ok = true;
           for (let k = 0; k < 10; k++) if (out[i + k] !== marioSig[k]) { ok = false; break; }
           if (ok) sbMatches.push(i);
         }
         let stampedEndless = false;
-        if (sbMatches.length === 1) {
+        if (sbMatches.length === 1 && sbMatches[0] + 24 <= 0x4000) {
           const idx = sbMatches[0];
           let blanksOk = true;
           for (let k = 0; k < 7; k++) if (out[idx + 10 + 2 * k] !== 0xfc) { blanksOk = false; break; }
@@ -1152,6 +1180,7 @@
 
       async function handleFile(file) {
         if (!file || !bundle) return;
+        const myGen = ++uploadGen;
         patchedRomBytes = null;
         downloadRomBtn.hidden = true;
         playBrowserBtn.hidden = true;
@@ -1159,7 +1188,9 @@
         const t0 = performance.now();
         try {
           const raw = new Uint8Array(await file.arrayBuffer());
+          if (myGen !== uploadGen) return;
           const { out, layout, relocLen, sum, comp, strippedHeader, stampedEndless } = patchSmwBytes(bundle, raw);
+          if (myGen !== uploadGen) return;
           lastBlobUrl = URL.createObjectURL(new Blob([out], { type: "application/octet-stream" }));
           patchedRomBytes = out;
           downloadRomBtn.href = lastBlobUrl;
@@ -1176,6 +1207,7 @@
             "ok"
           );
         } catch (err) {
+          if (myGen !== uploadGen) return;
           setStatus(`Error: ${err.message}`, "err");
         }
       }

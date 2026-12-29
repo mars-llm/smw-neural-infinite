@@ -67,19 +67,27 @@ def check_blob(rel: str, data: bytes, source_label: str, errors: list[str]) -> b
     return False
 
 
+def check_policy_files(lic_text: str, gi_text: str, source_label: str, errors: list[str]) -> None:
+    if "MIT License" not in lic_text or "Marsmensch" not in lic_text:
+        errors.append(f"[{source_label}] LICENSE must contain MIT License for Marsmensch (2026)")
+    gi_lines = {ln.strip() for ln in gi_text.splitlines()}
+    for req in ("*.sfc", "*.smc", "roms/", "*.ips", "*.bps", "*.zip"):
+        if req not in gi_lines:
+            errors.append(f"[{source_label}] .gitignore missing clean-room rule: {req}")
+
+
 def main() -> int:
     repo_root = Path(__file__).resolve().parent.parent
     errors: list[str] = []
 
     lic = repo_root / "LICENSE"
-    if not lic.is_file() or "MIT License" not in lic.read_text(encoding="utf-8") or "Marsmensch" not in lic.read_text(encoding="utf-8"):
-        errors.append("LICENSE must contain MIT License for Marsmensch (2026)")
-
     gi = repo_root / ".gitignore"
-    gi_lines = {ln.strip() for ln in gi.read_text(encoding="utf-8").splitlines()} if gi.is_file() else set()
-    for req in ("*.sfc", "*.smc", "roms/", "*.ips", "*.bps", "*.zip"):
-        if req not in gi_lines:
-            errors.append(f".gitignore missing clean-room rule: {req}")
+    check_policy_files(
+        lic.read_text(encoding="utf-8") if lic.is_file() else "",
+        gi.read_text(encoding="utf-8") if gi.is_file() else "",
+        "worktree",
+        errors,
+    )
 
     # 1. Audit working tree (tracked + untracked non-ignored)
     wt_rels = list_git_paths(repo_root, staged_only=False)
@@ -90,11 +98,19 @@ def main() -> int:
             if check_blob(rel, p.read_bytes(), "worktree", errors):
                 src_checked += 1
 
-    # 2. Audit staged Git index blobs directly (catches staged ROMs/paths even if working tree was cleaned!)
+    # 2. Audit staged Git index blobs directly (including LICENSE & .gitignore!)
     idx_rels = list_git_paths(repo_root, staged_only=True)
+    idx_map: dict[str, bytes] = {}
     for rel in idx_rels:
         proc = subprocess.run(["git", "show", f":{rel}"], cwd=repo_root, capture_output=True, check=True)
+        idx_map[rel] = proc.stdout
         check_blob(rel, proc.stdout, "git-index", errors)
+    check_policy_files(
+        idx_map.get("LICENSE", b"").decode("utf-8", errors="replace"),
+        idx_map.get(".gitignore", b"").decode("utf-8", errors="replace"),
+        "git-index",
+        errors,
+    )
 
     if errors:
         print(f"FAIL: clean-room audit failed ({len(errors)} issue(s))")

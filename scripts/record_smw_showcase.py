@@ -8,7 +8,7 @@ Features:
   - Live 65C816 CPU & WRAM $7F:A000 Injection Monitor during Acts 1-3
   - Unmistakable 1x-speed capture of our 65C816 Pixel-Art Splash Logo ("NEURAL SMW") on SNES PPU
   - Native SMW Layer-3 Status Bar badges ("ENDLESS" + "★ x N") right inside gameplay
-  - True Endless Loop across 3 visually distinct biomes (Emerald Forest -> Misty Highlands -> Azure Sky)
+  - 3 visually distinct biomes (Emerald Forest -> Misty Highlands -> Azure Sky) driven by autoplay demo
   - High-contrast 16-Bit SNES Per-Tile 16->24->10 Neural Network Telemetry + Minimap Sidebar
 """
 
@@ -370,7 +370,7 @@ def draw_injection_monitor(
     d.text((x0 + 28, y0 + 98), st_str, fill=st_col, font=fxs)
 
     # 3. Animated SNES WRAM $7F:A000 Payload Injection Bar
-    d.text((x0 + 18, y0 + 140), "SNES WRAM $7F:A000 PAYLOAD (3,854 BYTES TOTAL)", fill=(250, 204, 21), font=fxs)
+    d.text((x0 + 18, y0 + 140), "SNES WRAM $7F:A000 PAYLOAD (3,855 BYTES TOTAL)", fill=(250, 204, 21), font=fxs)
     bx0, by0, bx1, by1 = x0 + 18, y0 + 160, x0 + w - 18, y0 + 196
     bw = bx1 - bx0
     d.rounded_rectangle([bx0, by0, bx1, by1], radius=6, fill=(9, 15, 28), outline=(71, 85, 105), width=2)
@@ -418,7 +418,7 @@ def draw_injection_monitor(
     d.rounded_rectangle([x0 + 16, y0 + 270, x0 + w - 16, y0 + h_box - 14], radius=7, fill=(24, 39, 68), outline=border_col, width=2)
     if is_ace_freeze:
         l1 = "Controller glitch escaped ROM to $00:4A15!"
-        l2 = "Mesen Lua bridges 3,854 B 65C816 AI to WRAM."
+        l2 = "Mesen Lua bridges 3,855 B 65C816 AI to WRAM."
     elif act == 3:
         l1 = "100% original 65C816 code live on SNES PPU!"
         l2 = "Forging 1,120 neural Map16 tiles -> YOUR TURN!"
@@ -620,14 +620,14 @@ def render_hud(
         pad_txt, pad_col = "CONTROLLER EXPLOIT", (253, 186, 116)
     elif act == 3:
         p_bg, p_fg = (21, 128, 61), (254, 240, 138)
-        p_txt = "ACT 3/4 · ★ 65C816 PIXEL-ART CODE LIVE!"
+        p_txt = f"ACT 3/4 · ★ 65C816 PIXEL-ART CODE LIVE!{speed_label}"
         pad_txt, pad_col = "65C816 SPLASH LIVE", (74, 222, 128)
     else:
         biome = BIOME_NAMES[(max(1, stage_cnt) - 1) & 3]
         p_bg = [(21, 128, 61), (180, 83, 9), (3, 105, 161), (107, 33, 168)][(stage_cnt - 1) & 3]
         p_fg = (255, 255, 255)
-        p_txt = f"ACT 4/4 · ▶ STAGE #{stage_cnt}: {biome}"
-        pad_txt, pad_col = "PLAYER CONTROL LIVE", (74, 222, 128)
+        p_txt = f"ACT 4/4 · ▶ STAGE #{stage_cnt}: {biome}{speed_label}"
+        pad_txt, pad_col = "AUTOPLAY DEMO", (74, 222, 128)
 
     draw_smw_box(d, 20, 60, HUD_W - 20, 96, fill=p_bg, border=(255, 255, 255))
     d.text((34, 69), p_txt, fill=p_fg, font=fh)
@@ -1001,7 +1001,7 @@ end, emu.eventType.endFrame)
                         overlay_banner(
                             canvas,
                             "⚡ CPU HIJACKED AT $00:4A15 (1990 ACE GLITCH!)",
-                            "Controller glitch escapes ROM -> Mesen Lua bridges 3,854 B AI into WRAM",
+                            "Controller glitch escapes ROM -> Mesen Lua bridges 3,855 B AI into WRAM",
                             (239, 68, 68),
                             fh,
                             fs,
