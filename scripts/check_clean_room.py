@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com>
-"""Clean-room repository auditor for smw-neural-infinite."""
+"""Clean-room repository auditor for smw-neural-infinite.
+
+Inspects BOTH staged Git index blobs (`git show :<path>`) and working-tree files
+for forbidden ROM/archive extensions, known whole-ROM hashes, missing MIT headers,
+and hardcoded local home paths across all tracked text/documentation files.
+Note: Automated hash/extension checks cannot formally prove absence of arbitrary
+embedded byte fragments; manual clean-room review remains required.
+"""
 
 from __future__ import annotations
 
@@ -17,19 +24,47 @@ FORBIDDEN_SHA1 = {
 FORBIDDEN_CRC32_EXACT_SIZE = {
     (524288, 0xB19ED489): "Super Mario World (USA) 512 KiB LoROM",
 }
-FORBIDDEN_EXTS = {".sfc", ".smc", ".swc", ".fig", ".ips", ".bps", ".ups", ".xdelta", ".srm", ".sav", ".zip", ".7z"}
+FORBIDDEN_EXTS = {
+    ".sfc", ".smc", ".swc", ".fig", ".ips", ".bps", ".ups", ".xdelta",
+    ".srm", ".sav", ".zip", ".7z", ".rar", ".tar", ".gz", ".bz2", ".xz",
+}
 HEADER_CHECK_EXTS = {".py", ".c", ".h", ".lua", ".sh", ".html", ".js"}
+TEXT_PATH_SCAN_EXTS = HEADER_CHECK_EXTS | {".md", ".txt", ".json", ".yml", ".yaml", ".toml"}
 
 
-def list_repo_files(repo_root: Path) -> list[Path]:
-    proc = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-        cwd=repo_root,
-        capture_output=True,
-        check=True,
-    )
-    rels = sorted({p for p in proc.stdout.decode("utf-8", errors="replace").split("\0") if p})
-    return [repo_root / r for r in rels if (repo_root / r).is_file()]
+def list_git_paths(repo_root: Path, staged_only: bool = False) -> list[str]:
+    cmd = ["git", "ls-files", "-z", "--cached"]
+    if not staged_only:
+        cmd.extend(["--others", "--exclude-standard"])
+    proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, check=True)
+    return sorted({p for p in proc.stdout.decode("utf-8", errors="replace").split("\0") if p})
+
+
+def check_blob(rel: str, data: bytes, source_label: str, errors: list[str]) -> bool:
+    ext = Path(rel).suffix.lower()
+    if ext in FORBIDDEN_EXTS:
+        errors.append(f"[{source_label}] forbidden binary/ROM/archive file in repo: {rel}")
+    sha1 = hashlib.sha1(data).hexdigest()
+    if sha1 in FORBIDDEN_SHA1:
+        errors.append(f"[{source_label}] {rel}: matches forbidden SHA-1 ({FORBIDDEN_SHA1[sha1]})")
+    crc = zlib.crc32(data) & 0xFFFFFFFF
+    if (len(data), crc) in FORBIDDEN_CRC32_EXACT_SIZE:
+        errors.append(
+            f"[{source_label}] {rel}: matches forbidden CRC32 ({FORBIDDEN_CRC32_EXACT_SIZE[(len(data), crc)]})"
+        )
+    if ext in TEXT_PATH_SCAN_EXTS:
+        text = data.decode("utf-8", errors="replace")
+        if rel != "scripts/check_clean_room.py":
+            for forbidden_pfx in ("/Users/", "/home/", "C:\\Users\\"):
+                if forbidden_pfx in text:
+                    errors.append(f"[{source_label}] {rel}: contains hardcoded local home path ({forbidden_pfx})")
+    if ext in HEADER_CHECK_EXTS:
+        text = data.decode("utf-8", errors="replace")
+        head = "\n".join(text.splitlines()[:12])
+        if "SPDX-License-Identifier: MIT" not in head or "Marsmensch" not in head or "2026" not in head:
+            errors.append(f"[{source_label}] {rel}: missing MIT SPDX/copyright header")
+        return True
+    return False
 
 
 def main() -> int:
@@ -46,30 +81,20 @@ def main() -> int:
         if req not in gi_lines:
             errors.append(f".gitignore missing clean-room rule: {req}")
 
-    files = list_repo_files(repo_root)
+    # 1. Audit working tree (tracked + untracked non-ignored)
+    wt_rels = list_git_paths(repo_root, staged_only=False)
     src_checked = 0
-    for path in files:
-        rel = path.relative_to(repo_root).as_posix()
-        ext = path.suffix.lower()
-        if ext in FORBIDDEN_EXTS:
-            errors.append(f"forbidden binary/ROM file in repo: {rel}")
-        data = path.read_bytes()
-        sha1 = hashlib.sha1(data).hexdigest()
-        if sha1 in FORBIDDEN_SHA1:
-            errors.append(f"{rel}: matches forbidden SHA-1 ({FORBIDDEN_SHA1[sha1]})")
-        crc = zlib.crc32(data) & 0xFFFFFFFF
-        if (len(data), crc) in FORBIDDEN_CRC32_EXACT_SIZE:
-            errors.append(f"{rel}: matches forbidden CRC32 ({FORBIDDEN_CRC32_EXACT_SIZE[(len(data), crc)]})")
-        if ext in HEADER_CHECK_EXTS:
-            src_checked += 1
-            text = path.read_text(encoding="utf-8")
-            head = "\n".join(text.splitlines()[:12])
-            if "SPDX-License-Identifier: MIT" not in head or "Marsmensch" not in head or "2026" not in head:
-                errors.append(f"{rel}: missing MIT SPDX/copyright header")
-            if rel != "scripts/check_clean_room.py":
-                for forbidden_pfx in ("/Users/", "/home/"):
-                    if forbidden_pfx in text:
-                        errors.append(f"{rel}: contains hardcoded local home path ({forbidden_pfx})")
+    for rel in wt_rels:
+        p = repo_root / rel
+        if p.is_file():
+            if check_blob(rel, p.read_bytes(), "worktree", errors):
+                src_checked += 1
+
+    # 2. Audit staged Git index blobs directly (catches staged ROMs/paths even if working tree was cleaned!)
+    idx_rels = list_git_paths(repo_root, staged_only=True)
+    for rel in idx_rels:
+        proc = subprocess.run(["git", "show", f":{rel}"], cwd=repo_root, capture_output=True, check=True)
+        check_blob(rel, proc.stdout, "git-index", errors)
 
     if errors:
         print(f"FAIL: clean-room audit failed ({len(errors)} issue(s))")
@@ -77,7 +102,10 @@ def main() -> int:
             print(f"  - {e}")
         return 1
 
-    print(f"PASS: clean-room audit succeeded (files={len(files)}, mit_headers={src_checked}, roms_tracked=0)")
+    print(
+        f"PASS: clean-room audit succeeded (worktree_files={len(wt_rels)}, "
+        f"index_blobs={len(idx_rels)}, mit_headers={src_checked}, roms_tracked=0)"
+    )
     return 0
 
 

@@ -481,10 +481,12 @@ def apply_minimal_guardrail(raw_grid: np.ndarray) -> tuple[np.ndarray, int]:
 
 
 def check_stage_playable(grid: np.ndarray, big_mario: bool = True) -> bool:
-    """Strict collision-checked 2D BFS from Screen-0 entry (col=0, feet r=8) to col=111.
+    """Terrain-only 2D Big-Mario reachability BFS with discrete parabolic jump arcs.
 
-    Checks real step-by-step cell occupancy (no wall teleportation) and enforces
-    2-tile vertical body clearance when big_mario=True.
+    Checks step-by-step cell occupancy from Screen-0 entry (col=0, feet r=8) to col=111,
+    requiring full 2-tile vertical clearance inside the modeled grid (r >= 1 when big_mario=True).
+    Note: Enemies (CLS_ENEMY) are treated as non-solid terrain; this verifies terrain-only
+    reachability rather than full dynamic SMW physics + enemy combat.
     """
     from collections import deque
 
@@ -501,15 +503,14 @@ def check_stage_playable(grid: np.ndarray, big_mario: bool = True) -> bool:
         return True
 
     def can_occupy(r: int, c: int) -> bool:
-        if r < 0 or r >= rows or c < 0 or c >= cols:
+        if r < (1 if big_mario else 0) or r >= rows or c < 0 or c >= cols:
             return False
         if solid[r, c]:
             return False
-        if big_mario and r > 0 and solid[r - 1, c]:
+        if big_mario and solid[r - 1, c]:
             return False
         return True
 
-    # Must enter cleanly from Screen 0 floor (r=8, col=0)
     if not can_stand(8, 0):
         return False
 
@@ -521,29 +522,51 @@ def check_stage_playable(grid: np.ndarray, big_mario: bool = True) -> bool:
         r, c = q.popleft()
         if c == cols - 1:
             return True
-        # Try jumps/walks with dx in {-1, +1, +2, +3, +4} and peak rise up to 4 tiles
+        # Walk or parabolic jump with dx in {+1, +2, +3, +4, -1} and peak rise h in 0..4 tiles
         for dx in (1, 2, 3, 4, -1):
             nc = c + dx
             if nc < 0 or nc >= cols:
                 continue
             step = 1 if dx > 0 else -1
-            # Check all reachable jump apexes apex_r in [max(0, r-4) .. r]
-            for apex_r in range(r, max(-1, r - 5), -1):
-                # 1. Rise vertically at col c from r to apex_r
-                if not can_occupy(apex_r, c):
-                    break  # Ceiling blocks higher jump from (r, c)
-                # 2. Traverse horizontally at apex_r from c to nc
-                horiz_ok = True
-                cc = c
-                while cc != nc:
-                    cc += step
-                    if not can_occupy(apex_r, cc):
-                        horiz_ok = False
+            adx = abs(dx)
+            s_peak = max(1, (adx + 1) // 2)
+            for h in range(0, 5):
+                # Discrete parabolic ascent to apex (r - h) at s_peak, then descent toward nc
+                path_ok = True
+                prev_r = r
+                if h > 0 and not can_occupy(r - 1, c):
+                    break  # Low ceiling directly overhead blocks upward takeoff
+                for s in range(1, adx + 1):
+                    cc = c + step * s
+                    if h == 0:
+                        target_r = r
+                    elif s <= s_peak:
+                        u = s / s_peak
+                        target_r = r - int(round(h * (2.0 * u - u * u)))
+                    else:
+                        v = (s - s_peak) / max(1, adx - s_peak)
+                        target_r = (r - h) + int(round((h * 0.5) * v * v))
+                    if target_r < prev_r:
+                        # Ascending: rise inside previous column (cc - step), then enter cc at target_r
+                        for rr in range(prev_r - 1, target_r - 1, -1):
+                            if not can_occupy(rr, cc - step):
+                                path_ok = False
+                                break
+                        if path_ok and not can_occupy(target_r, cc):
+                            path_ok = False
+                    else:
+                        # Level or descending: enter cc at prev_r, then drop inside cc to target_r
+                        for rr in range(prev_r, target_r + 1):
+                            if not can_occupy(rr, cc):
+                                path_ok = False
+                                break
+                    if not path_ok:
                         break
-                if not horiz_ok:
+                    prev_r = target_r
+                if not path_ok:
                     continue
-                # 3. Drop vertically at nc from apex_r until hitting solid floor
-                dr = apex_r
+                # Fall vertically at landing column nc until hitting solid floor
+                dr = prev_r
                 while dr < rows - 1 and not solid[dr + 1, nc]:
                     dr += 1
                     if not can_occupy(dr, nc):
@@ -652,12 +675,23 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
     xs = torch.from_numpy(xs_np)
     ys = torch.from_numpy(ys_np)
 
-    row_maj_correct = 0
+    # Fit per-row majority baseline on training split only (scored on held-out val split below!)
+    row_maj_cls = np.zeros(spec.SMW_FORGE_PLAY_ROWS, dtype=np.int64)
     for r in range(spec.SMW_FORGE_PLAY_ROWS):
-        mask = rows_np == r
-        counts = np.bincount(ys_np[mask], minlength=spec.NUM_TILE_CLASSES)
-        row_maj_correct += int(counts.max())
-    row_maj_acc = row_maj_correct / len(ys_np)
+        counts = np.bincount(ys_np[rows_np == r], minlength=spec.NUM_TILE_CLASSES)
+        row_maj_cls[r] = int(np.argmax(counts))
+
+    # Build sliding-window (stride=1) training set + aligned array for nearest-neighbor Hamming distance
+    train_sliding: set[bytes] = set()
+    train_aligned_list: list[np.ndarray] = []
+    rng_tr = np.random.default_rng(seed)
+    for _ in range(120):
+        stg, _, _ = generate_continuous_training_stage(rng_tr)
+        for c0 in range(spec.SMW_FORGE_COLS - 15):
+            train_sliding.add(stg[:, c0 : c0 + 16].astype(np.uint8).tobytes())
+        for scr in range(spec.SMW_FORGE_NUM_SCREENS):
+            train_aligned_list.append(stg[:, scr * 16 : (scr + 1) * 16].astype(np.uint8).reshape(-1))
+    train_aligned_mat = np.stack(train_aligned_list, axis=0)  # (840, 160)
 
     cls_counts = np.bincount(ys_np, minlength=spec.NUM_TILE_CLASSES).astype(np.float32)
     cls_weights = np.clip((len(ys_np) / (spec.NUM_TILE_CLASSES * np.maximum(cls_counts, 1.0))) ** 0.45, 0.75, 4.5)
@@ -686,7 +720,9 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
 
     w1, b1, w2, b2 = model.export_quantized()
 
-    val_x, val_y, _, _ = build_corpus(num_stages=10, seed=seed + 77)
+    # Evaluate BOTH neural net and row-majority baseline on the EXACT SAME held-out validation split!
+    val_x, val_y, val_rows, _ = build_corpus(num_stages=10, seed=seed + 77)
+    row_maj_acc = float(np.mean(row_maj_cls[val_rows] == val_y))
     h_all = np.maximum(0, (val_x @ w1.T + b1).astype(np.int32)) >> spec.NN_SHIFT1
     h_all = np.minimum(15, h_all)
     preds_all = np.argmax((h_all @ w2.T + b2).astype(np.int32), axis=1)
@@ -696,12 +732,15 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
     raw_play = 0
     rep_play = 0
     raw_pipe_ok = 0
+    rep_pipe_ok = 0
     total_edits = 0
     total_enemies = 0
     elev_enemies = 0
     classes_seen = set()
     gen_screens: list[bytes] = []
+    gen_screen_vecs: list[np.ndarray] = []
     train_overlap = 0
+    sliding_overlap = 0
 
     for s_idx in range(n_eval):
         seed_u16 = (0x1990 + s_idx * 0x0137) & 0xFFFF
@@ -712,16 +751,27 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
             rep_play += 1
         if check_pipe_integrity(raw):
             raw_pipe_ok += 1
+        if check_pipe_integrity(rep):
+            rep_pipe_ok += 1
         total_edits += edits
         classes_seen.update(int(v) for v in np.unique(raw))
         sp_tot, sp_elev = count_spawned_enemies_pass3(rep, max_per_scr=2)
         total_enemies += sp_tot
         elev_enemies += sp_elev
         for scr in range(spec.SMW_FORGE_NUM_SCREENS):
-            w_bytes = rep[:, scr * 16 : (scr + 1) * 16].astype(np.uint8).tobytes()
+            win = rep[:, scr * 16 : (scr + 1) * 16].astype(np.uint8)
+            w_bytes = win.tobytes()
             gen_screens.append(w_bytes)
+            gen_screen_vecs.append(win.reshape(-1))
             if w_bytes in train_windows:
                 train_overlap += 1
+            if w_bytes in train_sliding:
+                sliding_overlap += 1
+
+    # Compute mean nearest-neighbor tile Hamming distance vs. training windows (out of 160 tiles/screen)
+    gen_mat = np.stack(gen_screen_vecs, axis=0)  # (224, 160)
+    nn_dists = np.min(np.sum(gen_mat[:, None, :] != train_aligned_mat[None, :, :], axis=2), axis=1)
+    avg_nn_hamming = float(np.mean(nn_dists))
 
     edit_rate = total_edits / (n_eval * spec.SMW_TOTAL_NEURAL_TILES)
     unique_screens = len(set(gen_screens))
@@ -734,25 +784,29 @@ def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[
         "raw_playability": raw_play / n_eval,
         "rep_playability": rep_play / n_eval,
         "raw_pipe_ok": raw_pipe_ok / n_eval,
+        "rep_pipe_ok": rep_pipe_ok / n_eval,
         "guardrail_edit_rate": edit_rate,
         "classes_used": float(len(classes_seen)),
         "unique_screen_rate": unique_screens / len(gen_screens),
         "train_overlap_rate": train_overlap / len(gen_screens),
+        "sliding_overlap_rate": sliding_overlap / len(gen_screens),
+        "avg_nn_hamming": avg_nn_hamming,
         "avg_neural_enemies": total_enemies / n_eval,
         "elevated_enemies": float(elev_enemies),
         "weight_bytes": float(w1.size + b1.size + w2.size + b2.size),
     }
     print(f"Saved {int(metrics['weight_bytes'])}-byte Phase-Free Per-Tile 65C816 neural weights to {out_path}")
     print(
-        f"  Metrics : per_tile_acc={exact_acc*100:.1f}% (vs row_majority={row_maj_acc*100:.1f}%, uniform=10.0%), "
+        f"  Metrics : heldout_tile_acc={exact_acc*100:.1f}% (same-split row_majority={row_maj_acc*100:.1f}%, uniform=10.0%), "
         f"classes={len(classes_seen)}/{spec.NUM_TILE_CLASSES}, "
-        f"raw_playable={raw_play}/{n_eval} ({raw_play/n_eval*100:.1f}%), "
-        f"raw_pipe_ok={raw_pipe_ok}/{n_eval} ({raw_pipe_ok/n_eval*100:.1f}%), "
-        f"guardrail_edits={edit_rate*100:.2f}%, repaired_playable={rep_play}/{n_eval}"
+        f"terrain_bfs_raw={raw_play}/{n_eval} ({raw_play/n_eval*100:.1f}%) -> rep={rep_play}/{n_eval}, "
+        f"pipe_ok_raw={raw_pipe_ok}/{n_eval} ({raw_pipe_ok/n_eval*100:.1f}%) -> rep={rep_pipe_ok}/{n_eval}, "
+        f"guardrail_edits={edit_rate*100:.2f}% of 1,120 neural tiles (+224 auto-dirt/sky = 1,344 Map16)"
     )
     print(
         f"  Novelty : unique_screens={unique_screens}/{len(gen_screens)} ({unique_screens/len(gen_screens)*100:.1f}%), "
-        f"train_window_overlap={train_overlap}/{len(gen_screens)} ({train_overlap/len(gen_screens)*100:.2f}%), "
+        f"aligned_overlap={train_overlap}/{len(gen_screens)}, sliding_overlap={sliding_overlap}/{len(gen_screens)}, "
+        f"avg_nn_hamming={avg_nn_hamming:.1f}/160 tiles, "
         f"spawned_enemies={total_enemies/n_eval:.1f}/stage (elevated={elev_enemies})"
     )
     return metrics

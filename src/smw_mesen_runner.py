@@ -3,14 +3,18 @@
 """Mode 1: Unmodified-ROM In-WRAM 65C816 Neural Level Forge Verifier (Mesen 2 SNES).
 
 Boots an UNMODIFIED Super Mario World (USA).sfc (0 / 524,288 B ROM patched) in
-dot-accurate Mesen 2, loads the ~1.95 KiB 65C816 2-layer neural engine into
-persistent WRAM ($7F9000), triggers JSL $7F9000 at GameMode $12 ($00:A59C, right
-after LoadLevel fills $7EC800/$7FC800 and before PrepareLevel draws VRAM), and
-verifies:
-  - 100.000% exact-seed (zero brute-force) bit parity across all 2,464 forged
-    Map16 tiles (4,928 B low+high across Screens 1..14) + final 16-bit LFSR
-  - Real 65C816 cycle count & wall-clock time @ 3.58 MHz (< 1 single 60 Hz frame)
-  - Multi-stage uniqueness (Stage 1 != Stage 2) and live gameplay survival
+cycle-accurate Mesen 2, loads the 3,854 B phase-free per-tile 65C816 neural engine
+into persistent WRAM ($7F:A000), triggers JSL $7F:A000 at GameMode $12 ($00:A59C,
+right after LoadLevel fills $7E:C800/$7F:C800 and before PrepareLevel draws VRAM),
+and verifies:
+  - 100.000% exact-seed bit parity across all 1,344 forged Map16 tiles
+    (2,688 B low+high across Screens 1..7) + final 16-bit Galois LFSR
+  - Real 65C816 master cycle count & wall-clock time @ 21.48 MHz (~1.31 s on Stage 2+)
+  - Multi-stage uniqueness (Stage 1 != Stage 2)
+
+Note: This Stage-4 verifier injects directly at GM $12 for deterministic parity testing;
+controller-only ACE up to PC=$00:4A15 is exercised in src/smw_auto_ace_play.py and
+scripts/record_smw_showcase.py.
 """
 
 from __future__ import annotations

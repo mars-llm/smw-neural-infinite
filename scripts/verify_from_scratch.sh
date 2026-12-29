@@ -46,11 +46,37 @@ else
   SKIPPED=$((SKIPPED + 1))
 fi
 
-echo "=== [5/6] Mode 2: Multi-Region Dynamic Signature Patcher & Standalone Mesen 2 Playtest ==="
-if [[ -f "$ROM_PATH" && -x "$MESEN_BIN" ]]; then
+echo "=== [5/6] Mode 2: Clean-Room Bundle, Browser JS Parity & Standalone Mesen 2 Playtest ==="
+"$PYTHON" src/patch_smw.py --emit-patch-bundle "$WORK/smw_patch_payload.bin"
+cmp -s "$WORK/smw_patch_payload.bin" "web/smw_patch_payload.bin"
+echo "PASS: Clean-room web/smw_patch_payload.bin matches builder bit-for-bit!"
+if [[ -f "$ROM_PATH" ]]; then
   "$PYTHON" src/patch_smw.py --base-rom "$ROM_PATH" --self-test-regions
   "$PYTHON" src/patch_smw.py --base-rom "$ROM_PATH" --out "$WORK/smw_patched.sfc"
-  "$PYTHON" - "$WORK/smw_patched.sfc" "$MESEN_BIN" <<'PY'
+  if command -v node >/dev/null 2>&1; then
+    node - "$ROM_PATH" "$WORK/smw_patched.sfc" "web/smw_patch_payload.bin" "web/index.html" <<'JS'
+const fs = require("fs");
+const [romPath, pyOutPath, bundlePath, htmlPath] = process.argv.slice(2);
+const html = fs.readFileSync(htmlPath, "utf8");
+const m = html.match(/function parseBundle[\s\S]*?function patchSmwBytes[\s\S]*?\n      \}/);
+if (!m) throw new Error("SMW2 JS patcher production functions not found in web/index.html");
+const run = new Function("buf", "raw", m[0] + `
+  const bundle = parseBundle(buf);
+  return patchSmwBytes(bundle, raw).out;
+`);
+const b = fs.readFileSync(bundlePath);
+const jsOut = run(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), new Uint8Array(fs.readFileSync(romPath)));
+const pyOut = new Uint8Array(fs.readFileSync(pyOutPath));
+if (jsOut.length !== pyOut.length) throw new Error("Length mismatch");
+for (let i = 0; i < pyOut.length; i++) if (jsOut[i] !== pyOut[i]) throw new Error("Byte diff at " + i);
+console.log("PASS: Browser JS (web/index.html patchSmwBytes) <-> Python SMW2 patcher byte-for-byte parity (0 diffs)!");
+JS
+  else
+    echo "SKIP: node not found — skipped browser JS <-> Python SMW2 parity check."
+    SKIPPED=$((SKIPPED + 1))
+  fi
+  if [[ -x "$MESEN_BIN" ]]; then
+    "$PYTHON" - "$WORK/smw_patched.sfc" "$MESEN_BIN" <<'PY'
 import subprocess, sys, tempfile
 from pathlib import Path
 from src.smw_inram_65816 import (
@@ -135,58 +161,13 @@ try:
 finally:
     tf.unlink(missing_ok=True)
 PY
-  "$PYTHON" src/patch_smw.py --emit-patch-bundle "$WORK/smw_patch_payload.bin"
-  cmp -s "$WORK/smw_patch_payload.bin" "web/smw_patch_payload.bin"
-  echo "PASS: Clean-room web/smw_patch_payload.bin matches builder bit-for-bit!"
-  if command -v node >/dev/null 2>&1; then
-    node - "$ROM_PATH" "$WORK/smw_patched.sfc" "web/smw_patch_payload.bin" "web/index.html" <<'JS'
-const fs = require("fs");
-const [romPath, pyOutPath, bundlePath, htmlPath] = process.argv.slice(2);
-const html = fs.readFileSync(htmlPath, "utf8");
-const m = html.match(/function parseBundle[\s\S]*?function relocateCode[\s\S]*?\n      \}/);
-if (!m) throw new Error("SMW2 JS patcher functions not found in web/index.html");
-const run = new Function("buf", "raw", m[0] + `
-  const bundle = parseBundle(buf);
-  const layout = discoverSmwLayout(raw, bundle.code.length);
-  const relocCode = relocateCode(bundle, layout.codeAddr24);
-  const gm0bHook24 = (layout.codeBank << 16) | ((layout.codeAddr16 + bundle.gm0bRelOff) & 0xffff);
-  const tramp = new Uint8Array([
-    0x22, layout.codeAddr24 & 0xff, (layout.codeAddr24 >> 8) & 0xff, (layout.codeAddr24 >> 16) & 0xff,
-    0x4c, layout.gm12Orig & 0xff, (layout.gm12Orig >> 8) & 0xff,
-    0x22, gm0bHook24 & 0xff, (gm0bHook24 >> 8) & 0xff, (gm0bHook24 >> 16) & 0xff,
-    0xd0, 0x03, 0x4c, layout.gm0bOrig & 0xff, (layout.gm0bOrig >> 8) & 0xff, 0x60,
-  ]);
-  const out = new Uint8Array(raw);
-  const view = new DataView(out.buffer);
-  out.set(relocCode, layout.codeFileOff);
-  out.set(tramp, layout.trampOff);
-  view.setUint16(layout.gm12PtrOff, layout.trampAddr, true);
-  view.setUint16(layout.gm0bPtrOff, layout.trampAddr + 7, true);
-  const marioSig = [0x30, 0x28, 0x31, 0x28, 0x32, 0x28, 0x33, 0x28, 0x34, 0x28];
-  for (let i = 0; i <= 0x4000 - 24; i++) {
-    let ok = true;
-    for (let k = 0; k < 10; k++) if (out[i + k] !== marioSig[k]) { ok = false; break; }
-    if (ok) {
-      out.set([0x0e, 0x38, 0x17, 0x38, 0x0d, 0x38, 0x15, 0x38, 0x0e, 0x38, 0x1c, 0x38, 0x1c, 0x38], i + 10);
-      break;
-    }
-  }
-  out[0x7fdc] = 0xff; out[0x7fdd] = 0xff; out[0x7fde] = 0x00; out[0x7fdf] = 0x00;
-  let sum = 0; for (let i = 0; i < out.length; i++) sum = (sum + out[i]) & 0xffff;
-  view.setUint16(0x7fdc, sum ^ 0xffff, true); view.setUint16(0x7fde, sum, true);
-  return out;
-`);
-const b = fs.readFileSync(bundlePath);
-const jsOut = run(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), new Uint8Array(fs.readFileSync(romPath)));
-const pyOut = new Uint8Array(fs.readFileSync(pyOutPath));
-if (jsOut.length !== pyOut.length) throw new Error("Length mismatch");
-for (let i = 0; i < pyOut.length; i++) if (jsOut[i] !== pyOut[i]) throw new Error("Byte diff at " + i);
-console.log("PASS: Browser JS (web/index.html) <-> Python SMW2 patcher byte-for-byte parity (0 diffs)!");
-JS
+    PASSED=$((PASSED + 1))
+  else
+    echo "SKIP: Mesen 2 not found — skipped Mode 2 Mesen 2 playtest."
+    SKIPPED=$((SKIPPED + 1))
   fi
-  PASSED=$((PASSED + 1))
 else
-  echo "SKIP: Local gitignored $ROM_PATH or Mesen 2 not found."
+  echo "SKIP: Local gitignored $ROM_PATH not found — skipped ROM patching & Mesen 2 tests."
   SKIPPED=$((SKIPPED + 1))
 fi
 

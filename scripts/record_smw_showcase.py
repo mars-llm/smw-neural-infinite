@@ -417,8 +417,8 @@ def draw_injection_monitor(
     # 5. Plain-English live story box
     d.rounded_rectangle([x0 + 16, y0 + 270, x0 + w - 16, y0 + h_box - 14], radius=7, fill=(24, 39, 68), outline=border_col, width=2)
     if is_ace_freeze:
-        l1 = "CPU escaped cartridge ROM via sprite bug!"
-        l2 = "Writing 65C816 Neural Net + Splash to WRAM."
+        l1 = "Controller glitch escaped ROM to $00:4A15!"
+        l2 = "Mesen Lua bridges 3,854 B 65C816 AI to WRAM."
     elif act == 3:
         l1 = "100% original 65C816 code live on SNES PPU!"
         l2 = "Forging 1,120 neural Map16 tiles -> YOUR TURN!"
@@ -449,7 +449,7 @@ def draw_live_nn_panel(
     draw_smw_box(d, x0, y0, x0 + w, y0 + h_box, fill=(16, 26, 48), border=(250, 204, 21))
 
     # Header bar
-    d.text((x0 + 16, y0 + 11), "PER-TILE 65C816 NEURAL NET", fill=(250, 204, 21), font=fh)
+    d.text((x0 + 16, y0 + 11), "65C816 NN (SEED REPLAY)", fill=(250, 204, 21), font=fh)
     d.rounded_rectangle([x0 + w - 156, y0 + 9, x0 + w - 14, y0 + 31], radius=6, fill=(9, 15, 28), outline=(56, 189, 248))
     d.text((x0 + w - 146, y0 + 13), f"SEED ${seed_u16:04X} · 658B", fill=(125, 211, 252), font=fxs)
     d.text((x0 + 16, y0 + 34), f"Bottom-Up Tile ({chunk_info['r']},{chunk_info['col']}) · 16->24->10 · 0 Templates", fill=(186, 230, 253), font=fxs)
@@ -1000,8 +1000,8 @@ end, emu.eventType.endFrame)
                     if is_ace_freeze:
                         overlay_banner(
                             canvas,
-                            "⚡ CPU HIJACKED! (REAL 1990 ARBITRARY CODE EXECUTION)",
-                            "Sprite glitch breaks out of ROM -> loads 3,854 B 65C816 AI into WRAM",
+                            "⚡ CPU HIJACKED AT $00:4A15 (1990 ACE GLITCH!)",
+                            "Controller glitch escapes ROM -> Mesen Lua bridges 3,854 B AI into WRAM",
                             (239, 68, 68),
                             fh,
                             fs,
@@ -1045,8 +1045,8 @@ end, emu.eventType.endFrame)
                     elif cnt == 2 and gm == 0x14 and s2_f > 0 and 0 <= (snes_f - s2_f) < 150:
                         overlay_banner(
                             canvas,
-                            "5. ▶ ENDLESS CHAIN — STAGE #2: MISTY HIGHLANDS (ENDLESS ★ x 2)",
-                            "Auto-chains directly to Biome #2 · 1,120 neural tiles · 0 templates!",
+                            "5. ▶ BIOME #2: MISTY HIGHLANDS (ENDLESS ★ x 2)",
+                            "Showcase chain to Biome #2 · 1,120 neural tiles · 0 templates!",
                             (250, 204, 21),
                             fh,
                             fs,
@@ -1054,8 +1054,8 @@ end, emu.eventType.endFrame)
                     elif cnt == 3 and gm == 0x14 and s3_f > 0 and 0 <= (snes_f - s3_f) < 150:
                         overlay_banner(
                             canvas,
-                            "6. ▶ ENDLESS CHAIN — STAGE #3: AZURE SKY-ISLAND (ENDLESS ★ x 3)",
-                            "Forged on 1990 65C816 (~1.26 s) · endless loop across all 4 biomes!",
+                            "6. ▶ BIOME #3: AZURE SKY-ISLAND (ENDLESS ★ x 3)",
+                            "Forged on 1990 65C816 (~1.31 s) · 4 visual & musical biomes!",
                             (56, 189, 248),
                             fh,
                             fs,

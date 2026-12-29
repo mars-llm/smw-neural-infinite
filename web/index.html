@@ -523,7 +523,7 @@
   <main>
     <header class="hero">
       <div class="hero-top">
-        <div class="badge">100% LOCAL · ZERO UPLOADS · ZERO NINTENDO BYTES · REAL 65C816 ENGINE</div>
+        <div class="badge">LOCAL PATCHING (0 UPLOADS) · OPT-IN CDN SNES9X ON PLAY · ZERO NINTENDO BYTES</div>
         <div class="snes-dots" aria-hidden="true" title="Super Famicom / SNES 4-Color Pad">
           <span class="snes-dot y"></span>
           <span class="snes-dot b"></span>
@@ -751,7 +751,7 @@
         let lfsr = (seedU16 & 0xffff) || 0x1990;
         let zMicro = 0;
         let zMacro = (lfsr >> 8) & 3;
-        const cols = 16;
+        const cols = 112;
         const grid = Array.from({ length: 10 }, () => new Uint8Array(cols));
         const x = new Uint8Array(16);
         const h = new Uint8Array(24);
@@ -793,10 +793,11 @@
             grid[r][col] = bestC;
           }
         }
+        // Full 112-column Pass-2 guardrail matching train_smw_neural.py / 65C816
         for (let col = 0; col < cols; col++) {
           for (let r = 0; r < 9; r++) {
             if (grid[r][col] === 7) {
-              if (col >= cols - 1) grid[r][col] = 0;
+              if (col >= cols - 1 || r < 5) grid[r][col] = 0;
               else {
                 grid[r][col + 1] = 8;
                 if (r + 1 < 9) { grid[r + 1][col] = 7; grid[r + 1][col + 1] = 8; }
@@ -806,15 +807,30 @@
             }
           }
         }
+        for (let col = 0; col < cols; col++) {
+          for (const r of [0, 1, 2, 3, 4]) {
+            if (grid[r][col] !== 0 && grid[r][col] !== 6 && grid[r][col] !== 9) grid[r][col] = 0;
+          }
+        }
+        for (const col of [0, 1, cols - 2, cols - 1]) {
+          for (let r = 5; r <= 8; r++) grid[r][col] = 0;
+          grid[9][col] = 1;
+        }
         let pitRun = 0;
         for (let col = 0; col < cols; col++) {
-          const mustSolid = col < 2 || col >= cols - 2 || grid[8][col] === 7 || grid[8][col] === 8 || pitRun >= 2;
+          const mustSolid =
+            col < 2 || col >= cols - 2 ||
+            grid[8][col] === 7 || grid[8][col] === 8 ||
+            (col > 0 && (grid[8][col - 1] === 7 || grid[8][col - 1] === 8)) ||
+            (col + 1 < cols && (grid[8][col + 1] === 7 || grid[8][col + 1] === 8)) ||
+            pitRun >= 2;
           if (grid[9][col] !== 1) {
             if (mustSolid) { grid[9][col] = 1; pitRun = 0; }
             else { grid[9][col] = 0; pitRun++; }
           } else pitRun = 0;
         }
-        return grid;
+        // Return Screen 1 slice (cols 0..15) of the complete 112-column stage
+        return grid.map((row) => row.subarray(0, 16));
       }
 
       function drawBiomePreview() {
@@ -913,9 +929,12 @@
       const dropzone = document.getElementById("dropzone");
       const fileInput = document.getElementById("rom-input");
       const downloadRomBtn = document.getElementById("download-rom-btn");
+      const playBrowserBtn = document.getElementById("play-browser-btn");
 
       let bundle = null;
       let lastBlobUrl = null;
+      let patchedRomBytes = null;
+      let nostalgistInstance = null;
 
       function setStatus(msg, cls = "") {
         statusEl.textContent = msg;
@@ -994,6 +1013,12 @@
         if ((comp ^ csum) !== 0xffff) {
           throw new Error("Invalid SNES LoROM checksum header.");
         }
+        let calcSum = 0;
+        for (let i = 0; i < raw.length; i++) calcSum = (calcSum + raw[i]) & 0xffff;
+        calcSum = (calcSum - raw[0x7fdc] - raw[0x7fdd] - raw[0x7fde] - raw[0x7fdf] + 0x1fe) & 0xffff;
+        if (calcSum !== csum) {
+          throw new Error(`Corrupt or already-modified input ROM: header checksum 0x${csum.toString(16).toUpperCase().padStart(4, "0")} != computed 0x${calcSum.toString(16).toUpperCase().padStart(4, "0")}.`);
+        }
         const regions = { 0: "Japan (NTSC-J)", 1: "USA (NTSC-U)", 2: "Europe (PAL)" };
         const regionName = regions[raw[0x7fd9]] || `Region 0x${raw[0x7fd9].toString(16)}`;
         const revision = raw[0x7fdb];
@@ -1056,6 +1081,61 @@
         return out;
       }
 
+      function patchSmwBytes(bundle, inputBytes) {
+        let raw = inputBytes;
+        let strippedHeader = false;
+        if (raw.length === bundle.romSize + 512) {
+          raw = raw.slice(512);
+          strippedHeader = true;
+        }
+        if (raw.length !== bundle.romSize) {
+          throw new Error(`Expected 524,288 B (.sfc) or 524,800 B (.smc) SMW LoROM, got ${raw.length.toLocaleString()} B.`);
+        }
+        const layout = discoverSmwLayout(raw, bundle.code.length);
+        const relocCode = relocateCode(bundle, layout.codeAddr24);
+        const gm0bHook24 = (layout.codeBank << 16) | ((layout.codeAddr16 + bundle.gm0bRelOff) & 0xffff);
+        const tramp = new Uint8Array([
+          0x22, layout.codeAddr24 & 0xff, (layout.codeAddr24 >> 8) & 0xff, (layout.codeAddr24 >> 16) & 0xff,
+          0x4c, layout.gm12Orig & 0xff, (layout.gm12Orig >> 8) & 0xff,
+          0x22, gm0bHook24 & 0xff, (gm0bHook24 >> 8) & 0xff, (gm0bHook24 >> 16) & 0xff,
+          0xd0, 0x03,
+          0x4c, layout.gm0bOrig & 0xff, (layout.gm0bOrig >> 8) & 0xff,
+          0x60,
+        ]);
+
+        const out = new Uint8Array(raw);
+        const view = new DataView(out.buffer);
+        out.set(relocCode, layout.codeFileOff);
+        out.set(tramp, layout.trampOff);
+        view.setUint16(layout.gm12PtrOff, layout.trampAddr, true);
+        view.setUint16(layout.gm0bPtrOff, layout.trampAddr + 7, true);
+        // Stamp permanent "ENDLESS" only if unique MARIO signature followed by 7 unused 0xFC tiles
+        const marioSig = [0x30, 0x28, 0x31, 0x28, 0x32, 0x28, 0x33, 0x28, 0x34, 0x28];
+        const sbMatches = [];
+        for (let i = 0; i <= 0x4000 - 24; i++) {
+          let ok = true;
+          for (let k = 0; k < 10; k++) if (out[i + k] !== marioSig[k]) { ok = false; break; }
+          if (ok) sbMatches.push(i);
+        }
+        let stampedEndless = false;
+        if (sbMatches.length === 1) {
+          const idx = sbMatches[0];
+          let blanksOk = true;
+          for (let k = 0; k < 7; k++) if (out[idx + 10 + 2 * k] !== 0xfc) { blanksOk = false; break; }
+          if (blanksOk) {
+            out.set([0x0e, 0x38, 0x17, 0x38, 0x0d, 0x38, 0x15, 0x38, 0x0e, 0x38, 0x1c, 0x38, 0x1c, 0x38], idx + 10);
+            stampedEndless = true;
+          }
+        }
+        out[0x7fdc] = 0xff; out[0x7fdd] = 0xff; out[0x7fde] = 0x00; out[0x7fdf] = 0x00;
+        let sum = 0;
+        for (let i = 0; i < out.length; i++) sum = (sum + out[i]) & 0xffff;
+        const comp = sum ^ 0xffff;
+        view.setUint16(0x7fdc, comp, true);
+        view.setUint16(0x7fde, sum, true);
+        return { out, layout, relocLen: relocCode.length, sum, comp, strippedHeader, stampedEndless };
+      }
+
       async function loadBundle() {
         try {
           const res = await fetch("./smw_patch_payload.bin", { cache: "no-store" });
@@ -1072,66 +1152,26 @@
 
       async function handleFile(file) {
         if (!file || !bundle) return;
+        patchedRomBytes = null;
         downloadRomBtn.hidden = true;
+        playBrowserBtn.hidden = true;
+        if (lastBlobUrl) { URL.revokeObjectURL(lastBlobUrl); lastBlobUrl = null; }
         const t0 = performance.now();
         try {
-          let raw = new Uint8Array(await file.arrayBuffer());
-          let strippedHeader = false;
-          if (raw.length === bundle.romSize + 512) {
-            raw = raw.slice(512);
-            strippedHeader = true;
-          }
-          if (raw.length !== bundle.romSize) {
-            throw new Error(`Expected 524,288 B (.sfc) or 524,800 B (.smc) SMW LoROM, got ${raw.length.toLocaleString()} B.`);
-          }
-          const layout = discoverSmwLayout(raw, bundle.code.length);
-          const relocCode = relocateCode(bundle, layout.codeAddr24);
-          const gm0bHook24 = (layout.codeBank << 16) | ((layout.codeAddr16 + bundle.gm0bRelOff) & 0xffff);
-          const tramp = new Uint8Array([
-            0x22, layout.codeAddr24 & 0xff, (layout.codeAddr24 >> 8) & 0xff, (layout.codeAddr24 >> 16) & 0xff,
-            0x4c, layout.gm12Orig & 0xff, (layout.gm12Orig >> 8) & 0xff,
-            0x22, gm0bHook24 & 0xff, (gm0bHook24 >> 8) & 0xff, (gm0bHook24 >> 16) & 0xff,
-            0xd0, 0x03,
-            0x4c, layout.gm0bOrig & 0xff, (layout.gm0bOrig >> 8) & 0xff,
-            0x60,
-          ]);
-
-          const out = new Uint8Array(raw);
-          const view = new DataView(out.buffer);
-          out.set(relocCode, layout.codeFileOff);
-          out.set(tramp, layout.trampOff);
-          view.setUint16(layout.gm12PtrOff, layout.trampAddr, true);
-          view.setUint16(layout.gm0bPtrOff, layout.trampAddr + 7, true);
-          // Stamp permanent "ENDLESS" into the 7 unused blank tiles after "MARIO" in static Layer-3 status bar
-          const marioSig = [0x30, 0x28, 0x31, 0x28, 0x32, 0x28, 0x33, 0x28, 0x34, 0x28];
-          for (let i = 0; i <= 0x4000 - 24; i++) {
-            let ok = true;
-            for (let k = 0; k < 10; k++) if (out[i + k] !== marioSig[k]) { ok = false; break; }
-            if (ok) {
-              out.set([0x0e, 0x38, 0x17, 0x38, 0x0d, 0x38, 0x15, 0x38, 0x0e, 0x38, 0x1c, 0x38, 0x1c, 0x38], i + 10);
-              break;
-            }
-          }
-          out[0x7fdc] = 0xff; out[0x7fdd] = 0xff; out[0x7fde] = 0x00; out[0x7fdf] = 0x00;
-          let sum = 0;
-          for (let i = 0; i < out.length; i++) sum = (sum + out[i]) & 0xffff;
-          const comp = sum ^ 0xffff;
-          view.setUint16(0x7fdc, comp, true);
-          view.setUint16(0x7fde, sum, true);
-
-          const playBrowserBtn = document.getElementById("play-browser-btn");
-          if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
+          const raw = new Uint8Array(await file.arrayBuffer());
+          const { out, layout, relocLen, sum, comp, strippedHeader, stampedEndless } = patchSmwBytes(bundle, raw);
           lastBlobUrl = URL.createObjectURL(new Blob([out], { type: "application/octet-stream" }));
-          window.__smwPatchedBytes = out;
+          patchedRomBytes = out;
           downloadRomBtn.href = lastBlobUrl;
           downloadRomBtn.hidden = false;
           playBrowserBtn.hidden = false;
 
           const dt = (performance.now() - t0).toFixed(1);
           const hdr = strippedHeader ? " (auto-stripped 512 B SMC copier header)" : "";
+          const sbNote = stampedEndless ? " | ENDLESS badge stamped" : " | [WARN] ENDLESS badge skipped (signature mismatch)";
           setStatus(
             `SUCCESS in ${dt} ms — Detected ${layout.regionName} Rev ${layout.revision}${hdr}!\n` +
-            `Relocated ${relocCode.length.toLocaleString()} B Per-Tile Neural Engine @ $${layout.codeAddr24.toString(16).toUpperCase().padStart(6, "0")} | Tramp @ $${layout.trampAddr.toString(16).toUpperCase()}\n` +
+            `Relocated ${relocLen.toLocaleString()} B Per-Tile Neural Engine @ $${layout.codeAddr24.toString(16).toUpperCase().padStart(6, "0")} | Tramp @ $${layout.trampAddr.toString(16).toUpperCase()}${sbNote}\n` +
             `SNES LoROM Checksum: 0x${sum.toString(16).toUpperCase().padStart(4, "0")} / 0x${comp.toString(16).toUpperCase().padStart(4, "0")}`,
             "ok"
           );
@@ -1160,18 +1200,18 @@
         });
       }
 
-      document.getElementById("play-browser-btn").addEventListener("click", async () => {
-        const romBytes = window.__smwPatchedBytes;
+      playBrowserBtn.addEventListener("click", async () => {
+        const romBytes = patchedRomBytes;
         if (!romBytes) return;
         const wrap = document.getElementById("browser-snes-wrap");
         const canvas = document.getElementById("browser-snes-canvas");
         wrap.hidden = false;
-        setStatus("Loading Snes9x WASM core locally (ROM stays 100% in browser RAM)...", "ok");
+        setStatus("Loading Snes9x WASM core from jsDelivr CDN (opt-in on Play; ROM passed locally to browser RAM)...", "ok");
         try {
           const Nostalgist = await loadScriptOnce("https://cdn.jsdelivr.net/npm/nostalgist@0.17.1/dist/nostalgist.umd.min.js");
-          if (window.__smwNostalgist) await window.__smwNostalgist.exit({ removeCanvas: false });
+          if (nostalgistInstance) await nostalgistInstance.exit({ removeCanvas: false });
           const romFile = new File([romBytes], "smw_neural_infinite.sfc", { type: "application/octet-stream" });
-          window.__smwNostalgist = await Nostalgist.launch({
+          nostalgistInstance = await Nostalgist.launch({
             core: "snes9x",
             rom: romFile,
             element: canvas,

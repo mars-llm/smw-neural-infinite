@@ -99,6 +99,11 @@ def discover_smw_layout(rom: bytes, payload_len: int) -> SMWRomLayout:
     comp, csum = struct.unpack_from("<HH", rom, 0x7FDC)
     if (comp ^ csum) != 0xFFFF:
         raise ValueError(f"Invalid SNES LoROM checksum header: comp=0x{comp:04X}, sum=0x{csum:04X}")
+    calc_sum = (sum(rom) - rom[0x7FDC] - rom[0x7FDD] - rom[0x7FDE] - rom[0x7FDF] + 0x1FE) & 0xFFFF
+    if calc_sum != csum:
+        raise ValueError(
+            f"Corrupt or already-modified input ROM: header checksum 0x{csum:04X} != computed 0x{calc_sum:04X}"
+        )
 
     region_code = rom[0x7FD9]
     revision = rom[0x7FDB]
@@ -249,12 +254,22 @@ def patch_smw_rom(base_rom_raw: bytes, weights_path: Path | None = None) -> byte
     struct.pack_into("<H", out, layout.gm0b_ptr_off, layout.bank0_tramp_addr + 7)
     # 4. Stamp permanent "ENDLESS" into the 7 unused blank tiles after "MARIO" in SMW's static Layer-3 status bar
     mario_sig = bytes.fromhex("30283128322833283428")
-    sb_idx = out.find(mario_sig, 0, 0x4000)
-    if sb_idx != -1 and sb_idx + 24 <= 0x4000:
+    sb_matches: list[int] = []
+    pos = 0
+    while True:
+        idx = out.find(mario_sig, pos, 0x4000)
+        if idx == -1 or idx + 24 > 0x4000:
+            break
+        sb_matches.append(idx)
+        pos = idx + 1
+    if len(sb_matches) == 1 and all(out[sb_matches[0] + 10 + 2 * k] == 0xFC for k in range(7)):
+        sb_idx = sb_matches[0]
         endless_static = bytes([
             0x0E, 0x38, 0x17, 0x38, 0x0D, 0x38, 0x15, 0x38, 0x0E, 0x38, 0x1C, 0x38, 0x1C, 0x38
         ])
         out[sb_idx + 10 : sb_idx + 24] = endless_static
+    else:
+        print(f"[WARN] Skipped static status-bar ENDLESS stamp (matches={len(sb_matches)})")
     comp, csum = update_snes_lorom_checksum(out)
     hdr_note = " (stripped 512 B SMC header)" if stripped else ""
     print(
@@ -328,7 +343,10 @@ def self_test_multi_region_relocation(usa_rom: bytes) -> None:
     update_snes_lorom_checksum(pal_rom)
     patched_pal = patch_smw_rom((b"\x00" * 512) + bytes(pal_rom))
     assert len(patched_pal) == spec.SMW_ROM_SIZE
-    print("PASS: Multi-region dynamic discovery & 65C816 relocation verified (USA + shifted JP Bank $0E + PAL SMC)!")
+    print(
+        "PASS: Dynamic discovery & 65C816 relocation verified "
+        "(real USA ROM + synthetic USA-derived Bank-$0E & PAL-SMC layouts — real JP/PAL dumps not yet tested)!"
+    )
 
 
 def main() -> None:
