@@ -271,8 +271,8 @@
     <div class="badge">100% LOCAL · ZERO UPLOADS · ZERO NINTENDO BYTES · REAL 65C816 PIXEL-ART SPLASH</div>
     <h1>NEURAL SMW (1990 SNES)</h1>
     <p class="lead">
-      Injects a 3,621-byte <strong>per-tile direct 65C816 neural level generator</strong> (0 column templates, 1,120 neural tiles/stage)
-      + custom 16-bit Pixel-Art Splash Logo + 4 visual biomes into your legally dumped
+      Injects a 4,032-byte <strong>phase-free per-tile 65C816 neural level &amp; enemy generator</strong> (0 column templates, 1,120 neural tiles/stage)
+      + custom 16-bit Pixel-Art Splash Logo + 4 visual/musical biomes into your legally dumped
       <code>Super Mario World</code> cartridge (USA, Japan 1990, or Europe/PAL).
     </p>
 
@@ -378,9 +378,9 @@
 
         sctx.font = "bold 10px ui-monospace, Menlo, monospace";
         sctx.fillStyle = "#4ade80";
-        sctx.fillText("UNMODIFIED 1990 SNES ROM", 128, 118);
+        sctx.fillText("1990 SNES 65C816 ENGINE", 128, 118);
         sctx.fillStyle = "#38bdf8";
-        sctx.fillText("16-16-8 NET ON 5A22 CPU", 128, 134);
+        sctx.fillText("16-24-10 NET ON 5A22 CPU", 128, 134);
         sctx.fillStyle = "#f8fafc";
         sctx.fillText("4 BIOMES · ENDLESS STAGES", 128, 150);
 
@@ -393,7 +393,7 @@
       }
       drawSplashPreview();
 
-      // --- 2. Interactive 4-Biome Neural Stage Preview (100% clean-room canvas) ---
+      // --- 2. Live 4-Biome Per-Tile Neural Preview (runs the EXACT 658 B 65C816 weights!) ---
       const bCanvas = document.getElementById("biome-canvas");
       const bctx = bCanvas.getContext("2d");
       const BIOMES = [
@@ -403,73 +403,122 @@
         { name: "STAGE #4 · STARLIGHT TWILIGHT", sky: "#6670a6", hill: "#4c468f", grass: "#22c55e", dirt: "#c29258" },
       ];
       let curBiome = 0;
-      let curSeed = 0x1927;
+      let curSeed = 0x19C7;
+
+      function runExactPerTileNeuralScreen(seedU16, weights) {
+        const { w1, b1, w2, b2 } = weights;
+        let lfsr = (seedU16 & 0xffff) || 0x1990;
+        let zMicro = 0;
+        let zMacro = (lfsr >> 8) & 3;
+        const cols = 16;
+        const grid = Array.from({ length: 10 }, () => new Uint8Array(cols));
+        const x = new Uint8Array(16);
+        const h = new Uint8Array(24);
+
+        for (let col = 0; col < cols; col++) {
+          const lsb = lfsr & 1;
+          lfsr = (lfsr >> 1) ^ (lsb ? 0xb400 : 0);
+          if (col === 0 || (lfsr & 4) === 0) zMicro = lfsr & 3;
+          if ((lfsr & 0x18) === 0) zMacro = (zMacro + 1 + ((lfsr >> 5) & 1)) & 3;
+          const lfFloor = col > 0 ? grid[9][col - 1] : 1;
+
+          for (let r = 0; r < 10; r++) {
+            const ab = r > 0 ? grid[r - 1][col] : 0;
+            const lf = col > 0 ? grid[r][col - 1] : (r === 9 ? 1 : 0);
+            const lb = (col > 0 && r < 9) ? grid[r + 1][col - 1] : 1;
+            x[0] = r & 1; x[1] = (r >> 1) & 1; x[2] = (r >> 2) & 1; x[3] = (r >> 3) & 1;
+            x[4] = r === 9 ? 1 : 0;
+            x[5] = ab === 7 ? 1 : 0; x[6] = ab === 8 ? 1 : 0;
+            x[7] = lf === 7 ? 1 : 0; x[8] = (lf >= 1 && lf <= 5) ? 1 : 0;
+            x[9] = (lb === 1 || lb === 5) ? 1 : 0;
+            x[10] = (ab === 1 || ab === 5) ? 1 : 0;
+            x[11] = lfFloor === 0 ? 1 : 0;
+            x[12] = zMicro & 1; x[13] = (zMicro >> 1) & 1;
+            x[14] = zMacro & 1; x[15] = (zMacro >> 1) & 1;
+
+            for (let j = 0; j < 24; j++) {
+              let acc = b1[j];
+              const rowOff = j * 16;
+              for (let i = 0; i < 16; i++) if (x[i]) acc += w1[rowOff + i];
+              h[j] = acc <= 0 ? 0 : Math.min(15, acc >> 3);
+            }
+            let bestC = 0, bestS = -32768;
+            for (let c = 0; c < 10; c++) {
+              let acc = b2[c];
+              const rowOff = c * 24;
+              for (let j = 0; j < 24; j++) if (h[j]) acc += w2[rowOff + j] * h[j];
+              if (acc > bestS) { bestS = acc; bestC = c; }
+            }
+            grid[r][col] = bestC;
+          }
+        }
+        return grid;
+      }
 
       function drawBiomePreview() {
         const b = BIOMES[curBiome];
         bctx.fillStyle = b.sky;
         bctx.fillRect(0, 0, 256, 224);
-        // Distant hills
         bctx.fillStyle = b.hill;
         for (let i = 0; i < 4; i++) {
           bctx.beginPath();
           bctx.arc(32 + i * 72, 188, 52, Math.PI, 0);
           bctx.fill();
         }
-        // Deterministic 4-chunk preview from curSeed
-        let lfsr = curSeed & 0xffff;
-        for (let c = 0; c < 4; c++) {
-          const lsb = lfsr & 1;
-          lfsr = (lfsr >> 1) ^ (lsb ? 0xb400 : 0);
-          const cls = lfsr & 7;
-          const x0 = c * 64;
-          // Ground unless Pit (cls===7)
-          if (cls !== 7) {
-            bctx.fillStyle = b.dirt;
-            bctx.fillRect(x0, 192, 64, 32);
-            bctx.fillStyle = b.grass;
-            bctx.fillRect(x0, 186, 64, 6);
-          } else {
-            bctx.fillStyle = b.dirt;
-            bctx.fillRect(x0, 192, 16, 32);
-            bctx.fillRect(x0 + 48, 192, 16, 32);
-            bctx.fillStyle = b.grass;
-            bctx.fillRect(x0, 186, 16, 6);
-            bctx.fillRect(x0 + 48, 186, 16, 6);
+        if (bundle && bundle.weights) {
+          const grid = runExactPerTileNeuralScreen(curSeed, bundle.weights);
+          const tilePx = 16;
+          const yBase = 36;
+          for (let col = 0; col < 16; col++) {
+            const x0 = col * tilePx;
+            for (let r = 0; r < 10; r++) {
+              const cls = grid[r][col];
+              const y0 = yBase + r * tilePx;
+              if (cls === 1) {
+                bctx.fillStyle = b.dirt;
+                bctx.fillRect(x0, y0, tilePx, tilePx);
+                if (r === 0 || grid[r - 1][col] !== 1) {
+                  bctx.fillStyle = b.grass;
+                  bctx.fillRect(x0, y0, tilePx, 5);
+                }
+              } else if (cls === 2) {
+                bctx.fillStyle = "#f59e0b";
+                bctx.fillRect(x0 + 1, y0 + 1, tilePx - 2, tilePx - 2);
+              } else if (cls === 3 || cls === 4) {
+                bctx.fillStyle = cls === 4 ? "#f97316" : "#facc15";
+                bctx.fillRect(x0 + 1, y0 + 1, tilePx - 2, tilePx - 2);
+                bctx.fillStyle = "#0f172a";
+                bctx.font = "bold 10px ui-monospace, Menlo, monospace";
+                bctx.textAlign = "center";
+                bctx.fillText(cls === 4 ? "P" : "?", x0 + 8, y0 + 12);
+              } else if (cls === 5) {
+                bctx.fillStyle = "#cbd5e1";
+                bctx.fillRect(x0 + 1, y0 + 1, tilePx - 2, tilePx - 2);
+              } else if (cls === 6) {
+                bctx.fillStyle = "#fde047";
+                bctx.fillRect(x0 + 5, y0 + 3, 6, 10);
+              } else if (cls === 7 || cls === 8) {
+                bctx.fillStyle = "#16a34a";
+                bctx.fillRect(x0, y0, tilePx, tilePx);
+                if (r === 0 || grid[r - 1][col] !== cls) {
+                  bctx.fillStyle = "#4ade80";
+                  bctx.fillRect(x0, y0, tilePx, 6);
+                }
+              } else if (cls === 9) {
+                bctx.fillStyle = "#ef4444";
+                bctx.fillRect(x0 + 3, y0 + 4, 10, 12);
+              }
+            }
+            if (grid[9][col] === 1) {
+              bctx.fillStyle = b.dirt;
+              bctx.fillRect(x0, yBase + 10 * tilePx, tilePx, 28);
+            }
           }
-          // Draw distinct archetype silhouette
-          if (cls === 0) { // Stairs
-            bctx.fillStyle = "#cbd5e1";
-            bctx.fillRect(x0 + 16, 170, 16, 16);
-            bctx.fillRect(x0 + 32, 154, 16, 32);
-            bctx.fillRect(x0 + 48, 138, 16, 48);
-          } else if (cls === 2) { // 2-Deck
-            bctx.fillStyle = "#facc15";
-            bctx.fillRect(x0 + 4, 134, 44, 14);
-            bctx.fillRect(x0 + 14, 86, 44, 14);
-          } else if (cls === 3) { // Power?
-            bctx.fillStyle = "#cbd5e1";
-            bctx.fillRect(x0 + 16, 170, 32, 16);
-            bctx.fillStyle = "#f97316";
-            bctx.fillRect(x0 + 24, 118, 16, 16);
-          } else if (cls === 4 || cls === 5) { // Pipe 2 or Pipe 4
-            const ph = cls === 4 ? 32 : 64;
-            bctx.fillStyle = "#16a34a";
-            bctx.fillRect(x0 + 16, 186 - ph, 32, ph);
-            bctx.fillStyle = "#4ade80";
-            bctx.fillRect(x0 + 14, 186 - ph, 36, 10);
-          } else if (cls === 6) { // Cliff
-            bctx.fillStyle = b.dirt;
-            bctx.fillRect(x0, 160, 64, 32);
-            bctx.fillStyle = b.grass;
-            bctx.fillRect(x0, 154, 64, 6);
-            bctx.fillStyle = "#facc15";
-            bctx.fillRect(x0 + 16, 106, 32, 14);
-          }
-          // Coins
-          bctx.fillStyle = "#fde047";
-          bctx.fillRect(x0 + 22, 112, 6, 10);
-          bctx.fillRect(x0 + 36, 112, 6, 10);
+        } else {
+          bctx.fillStyle = "#f0f6fc";
+          bctx.font = "bold 10px ui-monospace, Menlo, monospace";
+          bctx.textAlign = "center";
+          bctx.fillText("Loading 658 B 65C816 neural weights...", 128, 120);
         }
         // Top HUD bar
         bctx.fillStyle = "rgba(10,16,28,0.82)";
@@ -488,17 +537,16 @@
           document.querySelectorAll(".pill[data-biome]").forEach((x) => x.classList.remove("active"));
           btn.classList.add("active");
           curBiome = Number(btn.dataset.biome);
-          curSeed = ((curSeed * 1664525 + 1013904223) >>> 16) & 0xffff;
+          curSeed = (((curSeed * 1664525 + 1013904223) >>> 16) & 0xffff) | 1;
           drawBiomePreview();
         });
       });
       document.getElementById("reroll-btn").addEventListener("click", () => {
-        curSeed = ((curSeed * 22695477 + 1) >>> 8) & 0xffff;
+        curSeed = (((curSeed * 22695477 + 1) >>> 8) & 0xffff) | 1;
         drawBiomePreview();
       });
-      drawBiomePreview();
 
-      // --- 3. Local Clean-Room SMW1 ROM Patcher ---
+      // --- 3. Local Clean-Room SMW2 Multi-Region Relocatable ROM Patcher ---
       const statusEl = document.getElementById("status");
       const dropzone = document.getElementById("dropzone");
       const fileInput = document.getElementById("rom-input");
@@ -517,6 +565,7 @@
       }
 
       function parseBundle(buf) {
+        if (buf.byteLength < 24) throw new Error("Truncated SMW2 patch bundle header.");
         const view = new DataView(buf);
         const bytes = new Uint8Array(buf);
         const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
@@ -524,16 +573,28 @@
         const romSize = view.getUint32(4, true);
         const baseOrigin24 = view.getUint32(8, true);
         const gm0bRelOff = view.getUint16(12, true);
-        const nReloc16 = view.getUint16(14, true);
-        const nReloc24 = view.getUint16(16, true);
-        const codeLen = view.getUint32(18, true);
-        let pos = 22;
+        const w1RelOff = view.getUint16(14, true);
+        const nReloc16 = view.getUint16(16, true);
+        const nReloc24 = view.getUint16(18, true);
+        const codeLen = view.getUint32(20, true);
+        const expectedLen = 24 + (nReloc16 + nReloc24) * 2 + codeLen;
+        if (buf.byteLength < expectedLen || w1RelOff + 658 > codeLen) {
+          throw new Error("Corrupt or truncated SMW2 patch bundle payload.");
+        }
+        let pos = 24;
         const relocs16 = [];
         for (let i = 0; i < nReloc16; i++, pos += 2) relocs16.push(view.getUint16(pos, true));
         const relocs24 = [];
         for (let i = 0; i < nReloc24; i++, pos += 2) relocs24.push(view.getUint16(pos, true));
         const code = bytes.slice(pos, pos + codeLen);
-        return { romSize, baseOrigin24, gm0bRelOff, relocs16, relocs24, code };
+        const i8 = new Int8Array(code.buffer, code.byteOffset + w1RelOff, 658);
+        const weights = {
+          w1: i8.subarray(0, 384),
+          b1: i8.subarray(384, 408),
+          w2: i8.subarray(408, 648),
+          b2: i8.subarray(648, 658),
+        };
+        return { romSize, baseOrigin24, gm0bRelOff, w1RelOff, relocs16, relocs24, code, weights };
       }
 
       function findFfCave(bytes, start, end, minLen) {
@@ -568,7 +629,7 @@
 
         // Scan Bank $00 for unique GameMode dispatcher: AD 00 01 22 ?? ?? 00
         const matches = [];
-        for (let i = 0; i < 0x7fb0 - 7; i++) {
+        for (let i = 0; i + 7 <= 0x7fb0; i++) {
           if (raw[i] === 0xad && raw[i + 1] === 0x00 && raw[i + 2] === 0x01 && raw[i + 3] === 0x22 && raw[i + 6] === 0x00) {
             matches.push(i);
           }
@@ -581,6 +642,9 @@
         const gm12PtrOff = gmTableOff + 0x12 * 2;
         const gm0bOrig = rv.getUint16(gm0bPtrOff, true);
         const gm12Orig = rv.getUint16(gm12PtrOff, true);
+        if (gm0bOrig < 0x8000 || gm12Orig < 0x8000) {
+          throw new Error(`Invalid GameMode pointers: GM$0B=$${gm0bOrig.toString(16)}, GM$12=$${gm12Orig.toString(16)}.`);
+        }
 
         let trampOff = 0xba4d - 0x8000;
         let prefOk = true;
@@ -626,8 +690,9 @@
           const res = await fetch("./smw_patch_payload.bin", { cache: "no-store" });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           bundle = parseBundle(await res.arrayBuffer());
+          drawBiomePreview();
           setStatus(
-            `Ready. Loaded SMW2 relocatable clean-room bundle (${bundle.code.length.toLocaleString()} B Per-Tile 65C816 Neural Engine, 0 column templates).\nDrop your Super Mario World (USA / Japan / PAL) .sfc or .smc ROM above.`
+            `Ready. Loaded SMW2 relocatable clean-room bundle (${bundle.code.length.toLocaleString()} B Phase-Free Per-Tile 65C816 Neural Engine, 0 column templates).\nDrop your Super Mario World (USA / Japan / PAL) .sfc or .smc ROM above.`
           );
         } catch (err) {
           setStatus(`Could not load smw_patch_payload.bin (${err.message}). Serve via ./scripts/play.sh --web`, "err");

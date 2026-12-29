@@ -7,9 +7,14 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PY="${PYTHON:-/Users/mars/code/mars-llm/super-giovanni-llm/venv/bin/python}"
-if [[ ! -x "$PY" ]]; then
-  PY="python3"
+if [[ -n "${PYTHON:-}" ]]; then
+  PY="$PYTHON"
+elif [[ -n "${VIRTUAL_ENV:-}" && -x "$VIRTUAL_ENV/bin/python" ]]; then
+  PY="$VIRTUAL_ENV/bin/python"
+elif [[ -x "$REPO_ROOT/venv/bin/python" ]]; then
+  PY="$REPO_ROOT/venv/bin/python"
+else
+  PY="$(command -v python3 || echo python)"
 fi
 
 MODE="patched"
@@ -36,8 +41,8 @@ if [[ -z "$ROM_PATH" ]]; then
 fi
 
 if [[ ! -f "$ROM_PATH" ]]; then
-  echo "Usage: ./scripts/play.sh [/path/to/Super Mario World (USA).sfc | --ace | --web]" >&2
-  echo "Accepts 524,288 B (.sfc) or 524,800 B (.smc) stock SMW (USA) ROMs." >&2
+  echo "Usage: ./scripts/play.sh [/path/to/Super Mario World.sfc | --ace | --web]" >&2
+  echo "Accepts 524,288 B (.sfc) or 524,800 B (.smc) stock SMW ROMs (USA/Japan/PAL for Mode 2; USA for --ace)." >&2
   exit 1
 fi
 

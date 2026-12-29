@@ -28,8 +28,10 @@ SMW_FRAME_COUNTER: int = 0x0013       # $7E:0013 (incremented every frame)
 SMW_NUM_SCREENS: int = 0x005D         # $7E:005D (number of screens in current level)
 SMW_SPRITE_PTR_LO: int = 0x00CE       # $7E:00CE..$00D0 (24-bit pointer to level sprite list)
 SMW_GAME_MODE: int = 0x0100           # $7E:0100 ($0B=LoadOW, $0E=OW, $11=LoadLvl, $12=PrepLvl, $14=InLvl)
+SMW_MUSIC_BACKUP: int = 0x0DDA        # $7E:0DDA (SMW current music track ID)
 SMW_BONUS_STARS: int = 0x0F48         # $7E:0F48 (Status bar Star counter -> live Neural Stage #)
 SMW_TRANSLEVEL: int = 0x13BF          # $7E:13BF (overworld translevel number; $2A = Yoshi's Island 2)
+SMW_MUSIC_PORT: int = 0x1DFB          # $7E:1DFB (APU music command: $02=Overworld, $01=Athletic, $08=Bonus/Sky, $05=Cave)
 SMW_SFX_1DFC: int = 0x1DFC            # $7E:1DFC (APU SFX channel 3: $05 = 1-UP / Ready chime)
 
 # SMW Horizontal Level Map16 WRAM Buffers (27 rows x 16 cols = 0x1B0 bytes per screen)
@@ -42,8 +44,8 @@ SMW_FLOOR_ROW: int = 24               # Row 24 = grass top, Rows 25..26 = dirt f
 
 # 10-screen neural stage layout (Screens 0..9):
 #   Screen 0    : Safe grass spawn pad (Mario enters & player takes control)
-#   Screens 1..7: 7 direct per-tile neural screens (112 cols x 10 playable rows = 1,120 neural tiles
-#                 + auto-filled dirt rows 25..26 = 1,344 written Map16 tiles, 0 column templates)
+#   Screens 1..7: 7 phase-free per-tile neural screens (112 cols x 10 playable rows = 1,120
+#                 direct neural tile+enemy inferences + auto-dirt rows 25..26 = 1,344 Map16 tiles)
 #   Screen 8    : Authentic SMW Giant Goal Gate ($039/$03A/$03C/$03D) + moving Goal Tape ($7B)
 #   Screen 9    : Flat victory walkout runway after Goal Tape
 SMW_FORGE_FIRST_SCREEN: int = 1
@@ -87,24 +89,25 @@ TILE_GOAL_LB: int = 0x003A            # Giant Goal Gate left post body (rows 16.
 TILE_GOAL_RT: int = 0x003C            # Giant Goal Gate right post top (row 15, col 15)
 TILE_GOAL_RB: int = 0x003D            # Giant Goal Gate right post body (rows 16..23, col 15)
 
-# Authentic SMW Sprite IDs for terrain-matched 65C816 enemy & goal spawning
+# Authentic SMW Sprite IDs for neural enemy & goal spawning
 SPR_GREEN_KOOPA: int = 0x04
 SPR_RED_KOOPA: int = 0x05
 SPR_GOOMBA: int = 0x0F
 SPR_GOAL_TAPE: int = 0x7B
 SPR_REX: int = 0xAB
 
-# 9 Direct Per-Tile Neural Output Classes (ZERO hand-crafted column templates!)
+# 10 Direct Per-Tile Neural Output Classes (ZERO column templates, ZERO col_phase!)
 TILE_CLASS_NAMES: tuple[str, ...] = (
     "sky",         # 0: $0025 Air / Pit
     "ground",      # 1: $0100 Grass Top (if above != ground) else $003F Dirt Fill
     "turn_block",  # 2: $011E Rotating Turn Block
     "q_coin",      # 3: $0124 Coin ?-Block
     "q_powerup",   # 4: $0126 Power-Up ?-Block (Mushroom / Fire Flower)
-    "cement",      # 5: $0130 Solid Cement Block (stairs / plinths)
+    "cement",      # 5: $0130 Solid Cement Block (variable stairs / plinths)
     "coin",        # 6: $002B Collectible Gold Coin
     "pipe_l",      # 7: $0133 Pipe Top-Left (if above != pipe_l) else $0135 Pipe Body-Left
     "pipe_r",      # 8: $0134 Pipe Top-Right (if above != pipe_r) else $0136 Pipe Body-Right
+    "enemy_spot",  # 9: $0025 Air + Neural Enemy Spawn at (row, col) (ground OR elevated platform!)
 )
 CLS_SKY: int = 0
 CLS_GROUND: int = 1
@@ -115,22 +118,25 @@ CLS_CEMENT: int = 5
 CLS_COIN: int = 6
 CLS_PIPE_L: int = 7
 CLS_PIPE_R: int = 8
-NUM_TILE_CLASSES: int = len(TILE_CLASS_NAMES)  # 9 direct Map16 classes
+CLS_ENEMY: int = 9
+NUM_TILE_CLASSES: int = len(TILE_CLASS_NAMES)  # 10 direct Map16 + neural enemy classes
 
-# Per-Tile Autoregressive Spatial Neural Network (16 -> 16 ReLU -> 9, 425 B quantized weights)
-#   Input x[16] in {0, 1}:
+# Phase-Free Continuous 2D Autoregressive Spatial Neural Network (16 -> 24 ReLU -> 10, 658 B weights)
+#   Input x[16] in {0, 1} (ZERO col & 3 phase counter!):
 #     x[0..3]  : 4-bit row index r in 0..9 (SMW rows 15..24)
 #     x[4]     : is_floor_row (1 iff r == 9)
-#     x[5..6]  : 2-bit horizontal phase (col & 1, (col >> 1) & 1)
-#     x[7]     : above_is_pipe_l (tile(r-1, col) == CLS_PIPE_L)
-#     x[8]     : above_is_pipe_r (tile(r-1, col) == CLS_PIPE_R)
-#     x[9]     : left_is_pipe_l  (tile(r, col-1) == CLS_PIPE_L)
-#     x[10]    : left_is_solid   (tile(r, col-1) in {GROUND, TURN, Q_COIN, Q_PWR, CEMENT})
-#     x[11]    : above_is_solid  (tile(r-1, col) in {GROUND, CEMENT})
-#     x[12..15]: 4-bit latent style vector z0..z3 (refreshed every 4 cols from 16-bit Galois LFSR)
+#     x[5]     : above_is_pipe_l   (grid[r-1, col] == CLS_PIPE_L)
+#     x[6]     : above_is_pipe_r   (grid[r-1, col] == CLS_PIPE_R)
+#     x[7]     : left_is_pipe_l    (grid[r, col-1] == CLS_PIPE_L)
+#     x[8]     : left_is_solid     (grid[r, col-1] in {GROUND, TURN, Q_COIN, Q_PWR, CEMENT})
+#     x[9]     : left_below_solid  (grid[r+1, col-1] in {GROUND, CEMENT} -> diagonal stairs/hills!)
+#     x[10]    : above_is_solid    (grid[r-1, col] in {GROUND, CEMENT} -> solid interior fill!)
+#     x[11]    : left_floor_pit    (grid[9, col-1] == CLS_SKY -> causal pit-width awareness!)
+#     x[12..13]: 2-bit micro-latent (refreshed every column from LFSR -> arbitrary column triggers!)
+#     x[14..15]: 2-bit macro-mood   (stochastic geometric duration ~8 cols -> variable-width zones!)
 NN_IN_DIM: int = 16
-NN_HID_DIM: int = 24      # 24 ReLU hidden units (uint4 [0..15]) -> 633 B quantized weights
-NN_OUT_DIM: int = NUM_TILE_CLASSES  # 9
+NN_HID_DIM: int = 24
+NN_OUT_DIM: int = NUM_TILE_CLASSES  # 10
 NN_W1_SCALE: int = 63    # Layer 1 weights in [-63..+63] (binary x[i] -> pure add/sub, no multiply!)
 NN_B1_SCALE: int = 120   # Layer 1 bias in [-120..+120]
 NN_SHIFT1: int = 3       # Hidden right-shift (>> 3), clamped to [0..15]

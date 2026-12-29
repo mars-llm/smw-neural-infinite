@@ -274,12 +274,14 @@ def build_clean_room_patch_bundle(weights_path: Path | None = None) -> bytes:
     """
     payload = build_smw_65816_payload(origin_24=BASE_BUNDLE_ORIGIN_24, weights_path=weights_path)
     gm0b_rel_off = payload.labels["endless_gm0b_hook"] - (BASE_BUNDLE_ORIGIN_24 & 0xFFFF)
+    w1_rel_off = payload.labels["tbl_w1"] - (BASE_BUNDLE_ORIGIN_24 & 0xFFFF)
     header = struct.pack(
-        "<4sIIHHHI",
+        "<4sIIHHHHI",
         b"SMW2",
         spec.SMW_ROM_SIZE,
         BASE_BUNDLE_ORIGIN_24,
         gm0b_rel_off,
+        w1_rel_off,
         len(payload.relocs_16),
         len(payload.relocs_24),
         len(payload.code_and_data),
@@ -299,9 +301,9 @@ def self_test_multi_region_relocation(usa_rom: bytes) -> None:
     jp_rom = bytearray(usa_rom)
     jp_rom[0x7FD9] = 0x00  # Japan
     jp_rom[0x7EF90:0x80000] = b"\x00" * (0x80000 - 0x7EF90)  # Block Bank $0F cave -> must relocate to Bank $0E!
+    jp_rom[0x76F80:0x78000] = b"\xFF" * (0x78000 - 0x76F80)  # Synthetic 4,224 B Bank $0E cave for relocation test
     jp_rom[0x3A4D : 0x3A4D + 19] = b"\x00" * 19              # Block $00:BA4D -> must find another Bank $00 cave!
-    # Create a clean 20-byte $FF cave at $00:F900 (file 0x7900)
-    jp_rom[0x7900:0x7914] = b"\xFF" * 20
+    jp_rom[0x7900:0x7914] = b"\xFF" * 20                     # Synthetic Bank $00 cave at $00:F900
     update_snes_lorom_checksum(jp_rom)
     patched_jp = patch_smw_rom(bytes(jp_rom))
     layout_jp = discover_smw_layout(bytes(jp_rom), len(build_smw_65816_payload().code_and_data))

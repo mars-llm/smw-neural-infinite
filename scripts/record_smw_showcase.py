@@ -51,7 +51,7 @@ BTN_A = 1 << 3
 BTN_Y = 1 << 4
 BTN_START = 1 << 5
 
-SHORT_NAMES = ("Sky", "Ground", "Turn", "?Coin", "?Power", "Cement", "Coin", "Pipe L", "Pipe R")
+SHORT_NAMES = ("Sky", "Ground", "Turn", "?Coin", "?Power", "Cement", "Coin", "Pipe L", "Pipe R", "Enemy")
 BIOME_NAMES = ("EMERALD FOREST", "MISTY HIGHLANDS", "AZURE SKY-ISLAND", "STARLIGHT TWILIGHT")
 CLASS_COLORS = {
     0: (96, 165, 250),   # Sky
@@ -63,6 +63,7 @@ CLASS_COLORS = {
     6: (253, 224, 71),   # Gold Coin
     7: (34, 197, 94),    # Pipe L
     8: (16, 185, 129),   # Pipe R
+    9: (239, 68, 68),    # Neural Enemy Spot!
 }
 
 # Pre-rendered vibrant 16-bit SNES Dinosaur Land Sky backdrop for the 512x720 sidebar
@@ -160,26 +161,35 @@ def simulate_stage_with_activations(seed_u16: int, weights_npz: Path) -> list[di
         lfsr = 0x1990
     raw = np.zeros((spec.SMW_FORGE_PLAY_ROWS, spec.SMW_FORGE_COLS), dtype=np.int32)
     sample_traces: list[dict] = []
-    z_nib = 0
+    z_micro = 0
+    z_macro = (lfsr >> 8) & 0x03
 
     for col in range(spec.SMW_FORGE_COLS):
-        if (col & 3) == 0:
-            lsb = lfsr & 1
-            lfsr >>= 1
-            if lsb:
-                lfsr ^= 0xB400
-            z_nib = (lfsr ^ (lfsr >> 4)) & 0x0F
+        lsb = lfsr & 1
+        lfsr >>= 1
+        if lsb:
+            lfsr ^= 0xB400
+        if col == 0 or (lfsr & 0x04) == 0:
+            z_micro = lfsr & 0x03
+        if (lfsr & 0x18) == 0:
+            z_macro = (z_macro + 1 + ((lfsr >> 5) & 1)) & 0x03
+        left_floor = int(raw[9, col - 1]) if col > 0 else spec.CLS_GROUND
         best_non_sky = None
         for r in range(spec.SMW_FORGE_PLAY_ROWS):
             above = int(raw[r - 1, col]) if r > 0 else spec.CLS_SKY
             left = int(raw[r, col - 1]) if col > 0 else (spec.CLS_GROUND if r == 9 else spec.CLS_SKY)
-            x = build_tile_features(r, col & 3, above, left, z_nib)
+            left_below = (
+                int(raw[r + 1, col - 1])
+                if (col > 0 and r < spec.SMW_FORGE_PLAY_ROWS - 1)
+                else spec.CLS_GROUND
+            )
+            x = build_tile_features(r, above, left, left_below, left_floor, z_micro, z_macro)
             cls_id, h, logits = smw_tile_nn_forward_exact(x, w1, b1, w2, b2)
             raw[r, col] = cls_id
             if (col & 3) == 1 and (cls_id != spec.CLS_SKY or r == 9):
                 if best_non_sky is None or (cls_id not in (spec.CLS_SKY, spec.CLS_GROUND)):
                     best_non_sky = {
-                        "z": z_nib,
+                        "z": (z_macro << 2) | z_micro,
                         "r": r,
                         "col": col,
                         "x": x.tolist(),
@@ -189,8 +199,8 @@ def simulate_stage_with_activations(seed_u16: int, weights_npz: Path) -> list[di
                     }
         if (col & 3) == 1:
             sample_traces.append(best_non_sky or {
-                "z": z_nib, "r": 9, "col": col,
-                "x": [0] * 16, "h": [0] * 24, "logits": [0] * 9, "cls": 1,
+                "z": (z_macro << 2) | z_micro, "r": 9, "col": col,
+                "x": [0] * 16, "h": [0] * 24, "logits": [0] * 10, "cls": 1,
             })
 
     rep, _ = apply_minimal_guardrail(raw)
@@ -263,13 +273,13 @@ def draw_live_nn_panel(
             d.text((x0 + 28, sy + 12), title, fill=col if active else (148, 163, 184), font=fh)
             d.text((x0 + 28, sy + 38), desc, fill=(255, 255, 255) if active else (148, 163, 184), font=fs)
             sy += 86
-        d.text((x0 + 18, y0 + h_box - 28), "Per-tile 16->24->9 MLP · 633 B weights · 0 templates", fill=(253, 224, 71), font=fxs)
+        d.text((x0 + 18, y0 + h_box - 28), "Phase-free 16->24->10 · 658 B weights · 0 templates", fill=(253, 224, 71), font=fxs)
         return
 
     biome = BIOME_NAMES[(max(1, stage_cnt) - 1) & 3]
     s_num = 1 + chunk_idx // 4
     d.text((x0 + 16, y0 + 12), f"PER-TILE 65C816 NN · STAGE #{stage_cnt} ({biome})", fill=(250, 204, 21), font=fs)
-    d.text((x0 + 16, y0 + 30), f"Tile ({chunk_info['r']},{chunk_info['col']}) · 633 B weights · 0 templates · ${seed_u16:04X}", fill=(125, 211, 252), font=fxs)
+    d.text((x0 + 16, y0 + 30), f"Tile ({chunk_info['r']},{chunk_info['col']}) · 658 B · 0 templates · ${seed_u16:04X}", fill=(125, 211, 252), font=fxs)
 
     x_vec = chunk_info["x"]
     h_vec = chunk_info["h"]
@@ -279,15 +289,15 @@ def draw_live_nn_panel(
     in_x = x0 + 36
     hid_x = x0 + 146
     out_x = x0 + 244
-    top_y = y0 + 64
-    d.text((x0 + 14, y0 + 48), "INPUT 16", fill=(56, 189, 248), font=fxs)
-    d.text((x0 + 110, y0 + 48), "NEURONS 24", fill=(74, 222, 128), font=fxs)
-    d.text((x0 + 244, y0 + 48), "9 DIRECT MAP16 TILES", fill=(250, 204, 21), font=fxs)
+    top_y = y0 + 62
+    d.text((x0 + 14, y0 + 46), "INPUT 16", fill=(56, 189, 248), font=fxs)
+    d.text((x0 + 110, y0 + 46), "NEURONS 24", fill=(74, 222, 128), font=fxs)
+    d.text((x0 + 244, y0 + 46), "10 TILES + ENEMIES", fill=(250, 204, 21), font=fxs)
 
     for j in range(24):
         if h_vec[j] > 0:
             hy = top_y + j * 9 + 4
-            wy = top_y + winner * 24 + 10
+            wy = top_y + winner * 22 + 9
             d.line([(hid_x + 6, hy), (out_x - 4, wy)], fill=(74, 222, 128) if h_vec[j] >= 8 else (34, 130, 90), width=1)
             for i in range(16):
                 if x_vec[i] > 0 and (i + j) % 3 == 0:
@@ -314,18 +324,18 @@ def draw_live_nn_panel(
     l_min, l_max = min(logits), max(logits)
     span = max(1, l_max - l_min)
     bar_max_w = 128
-    for c in range(9):
-        oy = top_y + c * 24 + 2
+    for c in range(10):
+        oy = top_y + c * 22 + 1
         is_win = (c == winner)
         bw = max(6, int(((logits[c] - l_min) / span) * bar_max_w))
         label_col = (250, 204, 21) if is_win else (203, 213, 225)
         bar_col = CLASS_COLORS[c] if is_win else (51, 65, 85)
-        d.text((out_x, oy + 3), f"{SHORT_NAMES[c]:<6}", fill=label_col, font=fxs)
+        d.text((out_x, oy + 2), f"{SHORT_NAMES[c]:<6}", fill=label_col, font=fxs)
         bx = out_x + 56
-        d.rounded_rectangle([bx, oy + 3, bx + bar_max_w, oy + 16], radius=4, fill=(15, 23, 42), outline=(71, 85, 105))
-        d.rounded_rectangle([bx, oy + 3, bx + bw, oy + 16], radius=4, fill=bar_col)
+        d.rounded_rectangle([bx, oy + 2, bx + bar_max_w, oy + 14], radius=4, fill=(15, 23, 42), outline=(71, 85, 105))
+        d.rounded_rectangle([bx, oy + 2, bx + bw, oy + 14], radius=4, fill=bar_col)
         if is_win:
-            d.text((bx + bar_max_w + 5, oy + 2), "WIN!", fill=(74, 222, 128), font=fxs)
+            d.text((bx + bar_max_w + 5, oy + 1), "WIN!", fill=(74, 222, 128), font=fxs)
 
 
 def draw_level_minimap(d: ImageDraw.ImageDraw, x0: int, y0: int, w: int, h_box: int, chunks: list[dict], mario_x: int, stage_cnt: int, fs, fxs) -> None:
@@ -438,7 +448,7 @@ def main() -> None:
     parser.add_argument("--mesen", type=Path, default=Path("/Applications/Mesen.app/Contents/MacOS/Mesen"))
     args = parser.parse_args()
 
-    weights_npz = REPO_ROOT / "weights" / "smw_neural_633b.npz"
+    weights_npz = REPO_ROOT / "weights" / "smw_neural_658b.npz"
     prefix = (REPO_ROOT / "data" / "smw_ace_prefix.r16m").read_bytes()
     n_prefix = len(prefix) // 16
     p1_vals = [str(struct.unpack_from(">H", prefix, i * 16)[0]) for i in range(n_prefix)]
@@ -652,7 +662,7 @@ emu.addEventCallback(function()
   end
 
   if stg_start_f[3] > 0 and (f - stg_start_f[3]) >= 450 then emu.stop(0) end
-  if f >= 7600 then emu.stop(0) end
+  if f >= 5400 then emu.stop(0) end
 end, emu.eventType.endFrame)
 """
         lua_path = tdir / "capture_snes.lua"

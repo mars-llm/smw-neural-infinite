@@ -187,8 +187,8 @@ def build_splash_data() -> dict[str, bytes]:
     add_text(8, 11, "NEURAL SMW", 0)
     add_text(10, 4, "65C816 AI ENGINE INJECTED!", 1)
     add_bar(12, 2)
-    add_text(14, 4, "UNMODIFIED 1990 SNES ROM", 2)
-    add_text(16, 4, "16-16-8 NET ON 5A22 CPU", 0)
+    add_text(14, 4, "1990 SNES 65C816 ENGINE", 2)
+    add_text(16, 4, "16-24-10 NET ON 5A22 CPU", 0)
     add_text(18, 5, "4 BIOMES  ENDLESS STAGES", 0)
     add_bar(20, 0)
     add_text(22, 5, "> PRESS START TO PLAY <", 1)
@@ -206,13 +206,13 @@ def build_splash_data() -> dict[str, bytes]:
 def emit_splash_65816(a, splash_data: dict[str, bytes]) -> None:
     """Emit the 65C816 subroutine `show_neural_splash` (called with DBR=$7F, 8-bit A/X/Y)."""
     # Entered in 8-bit A/X/Y with NMI disabled ($4200=$00), DBR=$7F, PBR=$7F or $0F.
-    # Uses $7F:B050..$7F:B057 as scratch.
-    S_PTR_LO = 0xB050
-    S_PTR_HI = 0xB051
-    S_ATTR = 0xB052
-    S_LEN = 0xB053
-    S_FRM = 0xB054
-    S_WAIT = 0xB055
+    # Uses $7F:B058..$7F:B05D as scratch (disjoint from ST_* at $B000..$B057).
+    S_PTR_LO = 0xB058
+    S_PTR_HI = 0xB059
+    S_ATTR = 0xB05A
+    S_LEN = 0xB05B
+    S_FRM = 0xB05C
+    S_WAIT = 0xB05D
 
     a.label("show_neural_splash")
     # 1. Force blank & configure Mode 0 (BG1 2bpp, tilemap $0000, chr $1000)
@@ -338,6 +338,11 @@ def emit_splash_65816(a, splash_data: dict[str, bytes]) -> None:
     a.abs16(0xAD, S_FRM)
     a.imm8(0xC9, 0x2D)        # Min 45 frames (~0.75s) before accepting START
     a.rel8(0x90, "sp_wait_vbl_off")
+    # Wait for SNES Auto-Joypad Read ($4212 bit 0 == 0) before reading $4219!
+    a.label("sp_wait_joy")
+    a.long24(0xAF, 0x004212)
+    a.imm8(0x29, 0x01)
+    a.rel8(0xD0, "sp_wait_joy")
     # Check if START ($4219 bit 4 = $10) pressed by player -> exit immediately!
     a.long24(0xAF, 0x004219)
     a.imm8(0x29, 0x10)

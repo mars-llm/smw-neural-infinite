@@ -26,7 +26,7 @@ echo "=== [1/6] Clean-Room Repository & License Audit ==="
 "$PYTHON" scripts/check_clean_room.py
 PASSED=$((PASSED + 1))
 
-echo "=== [2/6] From-Scratch 633-Byte Per-Tile 65C816 Neural Retrain (0 Column Templates) ==="
+echo "=== [2/6] From-Scratch 658-Byte Phase-Free Per-Tile 65C816 Neural Retrain ==="
 "$PYTHON" src/train_smw_neural.py --out "$WORK/retrained.npz" --epochs 200
 PASSED=$((PASSED + 1))
 
@@ -138,6 +138,43 @@ PY
   "$PYTHON" src/patch_smw.py --emit-patch-bundle "$WORK/smw_patch_payload.bin"
   cmp -s "$WORK/smw_patch_payload.bin" "web/smw_patch_payload.bin"
   echo "PASS: Clean-room web/smw_patch_payload.bin matches builder bit-for-bit!"
+  if command -v node >/dev/null 2>&1; then
+    node - "$ROM_PATH" "$WORK/smw_patched.sfc" "web/smw_patch_payload.bin" "web/index.html" <<'JS'
+const fs = require("fs");
+const [romPath, pyOutPath, bundlePath, htmlPath] = process.argv.slice(2);
+const html = fs.readFileSync(htmlPath, "utf8");
+const m = html.match(/function parseBundle[\s\S]*?function relocateCode[\s\S]*?\n      \}/);
+if (!m) throw new Error("SMW2 JS patcher functions not found in web/index.html");
+const run = new Function("buf", "raw", m[0] + `
+  const bundle = parseBundle(buf);
+  const layout = discoverSmwLayout(raw, bundle.code.length);
+  const relocCode = relocateCode(bundle, layout.codeAddr24);
+  const gm0bHook24 = (layout.codeBank << 16) | ((layout.codeAddr16 + bundle.gm0bRelOff) & 0xffff);
+  const tramp = new Uint8Array([
+    0x22, layout.codeAddr24 & 0xff, (layout.codeAddr24 >> 8) & 0xff, (layout.codeAddr24 >> 16) & 0xff,
+    0x4c, layout.gm12Orig & 0xff, (layout.gm12Orig >> 8) & 0xff,
+    0x22, gm0bHook24 & 0xff, (gm0bHook24 >> 8) & 0xff, (gm0bHook24 >> 16) & 0xff,
+    0xd0, 0x03, 0x4c, layout.gm0bOrig & 0xff, (layout.gm0bOrig >> 8) & 0xff, 0x60,
+  ]);
+  const out = new Uint8Array(raw);
+  const view = new DataView(out.buffer);
+  out.set(relocCode, layout.codeFileOff);
+  out.set(tramp, layout.trampOff);
+  view.setUint16(layout.gm12PtrOff, layout.trampAddr, true);
+  view.setUint16(layout.gm0bPtrOff, layout.trampAddr + 7, true);
+  out[0x7fdc] = 0xff; out[0x7fdd] = 0xff; out[0x7fde] = 0x00; out[0x7fdf] = 0x00;
+  let sum = 0; for (let i = 0; i < out.length; i++) sum = (sum + out[i]) & 0xffff;
+  view.setUint16(0x7fdc, sum ^ 0xffff, true); view.setUint16(0x7fde, sum, true);
+  return out;
+`);
+const b = fs.readFileSync(bundlePath);
+const jsOut = run(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), new Uint8Array(fs.readFileSync(romPath)));
+const pyOut = new Uint8Array(fs.readFileSync(pyOutPath));
+if (jsOut.length !== pyOut.length) throw new Error("Length mismatch");
+for (let i = 0; i < pyOut.length; i++) if (jsOut[i] !== pyOut[i]) throw new Error("Byte diff at " + i);
+console.log("PASS: Browser JS (web/index.html) <-> Python SMW2 patcher byte-for-byte parity (0 diffs)!");
+JS
+  fi
   PASSED=$((PASSED + 1))
 else
   echo "SKIP: Local gitignored $ROM_PATH or Mesen 2 not found."

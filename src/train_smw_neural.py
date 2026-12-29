@@ -1,24 +1,25 @@
 # Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com>
 # SPDX-License-Identifier: MIT
-"""Train a Per-Tile Autoregressive Spatial 65C816 Neural Network for Super Mario World.
+"""Train a Phase-Free Continuous 2D Per-Tile 65C816 Neural Network for Super Mario World.
 
-Zero hand-crafted column templates! The 65C816 neural network predicts every single
-(row, col) Map16 tile directly across all 7 neural screens (112 cols x 10 playable
-rows = 1,120 direct neural tile inferences per stage).
+Zero column templates AND zero fixed 4-column phase counters!
+The 65C816 neural network predicts every individual (row, col) Map16 tile AND
+neural enemy placement directly across all 7 screens (112 cols x 10 rows =
+1,120 direct neural inferences per stage) from a true 2D causal neighborhood
+plus a geometrically evolving latent mood/trigger stream.
 
-Architecture (bit-exact with our 65C816 engine & SNES Ricoh 5A22 $4202/$4203):
+Architecture (658 B quantized weights, bit-exact with our 65C816 kernel):
   - Input  x[16] in {0, 1}:
       x[0..3]  : 4-bit row index r in 0..9 (SMW rows 15..24)
       x[4]     : is_floor_row (r == 9)
-      x[5..6]  : 2-bit horizontal phase (col & 1, (col >> 1) & 1)
-      x[7..11] : 2D causal spatial context (above_pipe_l, above_pipe_r,
-                 left_pipe_l, left_solid, above_solid)
-      x[12..15]: 4-bit latent style vector z0..z3 from 16-bit Galois LFSR
-  - Layer 1 (FC1): 16 -> 16, INT7 weights [-63..+63], bias [-120..+120]
-                   binary input -> pure 16-bit add/sub (no multiply) -> ReLU -> >> 3 -> [0..15]
-  - Layer 2 (FC2): 16 -> 9, INT5 weights [-15..+15], bias [-120..+120]
-                   real SNES Ricoh 5A22 $4202/$4203 8x8 hardware multiply -> argmax over 9 tiles
-  - Total parameters: 425 bytes (256 + 16 + 144 + 9), 0 bytes of column templates.
+      x[5..11] : 2D causal spatial context (above_pipe_l, above_pipe_r,
+                 left_pipe_l, left_solid, left_below_solid, above_solid, left_floor_pit)
+      x[12..13]: 2-bit per-column micro-latent (arbitrary column triggers)
+      x[14..15]: 2-bit macro-mood (geometric duration ~8 cols, zero fixed period)
+  - Layer 1 (FC1): 16 -> 24, INT7 weights [-63..+63], bias [-120..+120]
+                   binary zero-skip add/sub -> ReLU -> >> 3 -> [0..15]
+  - Layer 2 (FC2): 24 -> 10, INT5 weights [-15..+15], bias [-120..+120]
+                   real SNES Ricoh 5A22 $4202/$4203 8x8 HW multiply -> argmax
 """
 
 from __future__ import annotations
@@ -45,29 +46,31 @@ SOLID_CLASSES = frozenset({
 
 def build_tile_features(
     r: int,
-    col_phase: int,
     above_cls: int,
     left_cls: int,
-    z_nibble: int,
+    left_below_cls: int,
+    left_floor_cls: int,
+    z_micro: int,
+    z_macro: int,
 ) -> np.ndarray:
-    """Construct the exact 16-bit binary input vector x[16] for tile (r, col)."""
+    """Construct the exact phase-free 16-bit binary input vector x[16] for tile (r, col)."""
     x = np.zeros(spec.NN_IN_DIM, dtype=np.int32)
     x[0] = r & 1
     x[1] = (r >> 1) & 1
     x[2] = (r >> 2) & 1
     x[3] = (r >> 3) & 1
     x[4] = 1 if r == 9 else 0
-    x[5] = col_phase & 1
-    x[6] = (col_phase >> 1) & 1
-    x[7] = 1 if above_cls == spec.CLS_PIPE_L else 0
-    x[8] = 1 if above_cls == spec.CLS_PIPE_R else 0
-    x[9] = 1 if left_cls == spec.CLS_PIPE_L else 0
-    x[10] = 1 if left_cls in SOLID_CLASSES else 0
-    x[11] = 1 if above_cls in (spec.CLS_GROUND, spec.CLS_CEMENT) else 0
-    x[12] = z_nibble & 1
-    x[13] = (z_nibble >> 1) & 1
-    x[14] = (z_nibble >> 2) & 1
-    x[15] = (z_nibble >> 3) & 1
+    x[5] = 1 if above_cls == spec.CLS_PIPE_L else 0
+    x[6] = 1 if above_cls == spec.CLS_PIPE_R else 0
+    x[7] = 1 if left_cls == spec.CLS_PIPE_L else 0
+    x[8] = 1 if left_cls in SOLID_CLASSES else 0
+    x[9] = 1 if left_below_cls in (spec.CLS_GROUND, spec.CLS_CEMENT) else 0
+    x[10] = 1 if above_cls in (spec.CLS_GROUND, spec.CLS_CEMENT) else 0
+    x[11] = 1 if left_floor_cls == spec.CLS_SKY else 0
+    x[12] = z_micro & 1
+    x[13] = (z_micro >> 1) & 1
+    x[14] = z_macro & 1
+    x[15] = (z_macro >> 1) & 1
     return x
 
 
@@ -78,10 +81,7 @@ def smw_tile_nn_forward_exact(
     w2: np.ndarray,
     b2: np.ndarray,
 ) -> tuple[int, np.ndarray, np.ndarray]:
-    """Bit-exact integer forward pass matching our 65C816 kernel down to every bit.
-
-    Returns (best_class, hidden_h[16], logits[9]).
-    """
+    """Bit-exact integer forward pass matching our 65C816 kernel down to every bit."""
     h = np.zeros(spec.NN_HID_DIM, dtype=np.int32)
     for j in range(spec.NN_HID_DIM):
         acc = int(b1[j])
@@ -114,167 +114,210 @@ def smw_tile_nn_forward_exact(
     return best_c, h, logits
 
 
-def generate_training_stage(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
-    """Generate one clean-room 10x112 SMW-style procedural training tilemap + per-4-col z_nibbles.
+def generate_continuous_training_stage(
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Generate one free-flowing, variable-width 10x112 clean-room SMW training stage.
 
-    100% original procedural generator (zero Nintendo level data). Each 4-column
-    zone has a 4-bit latent style z in 0..15 covering 16 rich platformer motifs.
-    Rows r=0..9 correspond to SMW rows 15..24 (r=9 is main floor/pit row).
+    Zero fixed 4-column blocks! Structures start at arbitrary columns with
+    variable widths/heights driven by a 2-bit macro-mood (geometric duration
+    ~6..14 cols) and 2-bit per-column micro-triggers, including neural ENEMY_SPOT
+    placements on both ground and elevated platforms.
     """
-    grid = np.full((spec.SMW_FORGE_PLAY_ROWS, spec.SMW_FORGE_COLS), spec.CLS_SKY, dtype=np.int32)
-    z_seq = np.zeros(spec.SMW_FORGE_COLS // 4, dtype=np.int32)
-    prev_was_pit = False
+    cols = spec.SMW_FORGE_COLS
+    grid = np.full((spec.SMW_FORGE_PLAY_ROWS, cols), spec.CLS_SKY, dtype=np.int32)
+    grid[9, :] = spec.CLS_GROUND
+    z_micro = np.zeros(cols, dtype=np.int32)
+    z_macro = np.zeros(cols, dtype=np.int32)
 
-    for zone in range(spec.SMW_FORGE_COLS // 4):
-        c0 = zone * 4
-        z = int(rng.integers(0, 16))
-        # Avoid impossible consecutive pits or pits on first/last zone in training corpus
-        if z in (14, 15) and (prev_was_pit or zone == 0 or zone == (spec.SMW_FORGE_COLS // 4) - 1):
-            z = int(rng.integers(0, 14))
-        z_seq[zone] = z
-        prev_was_pit = z in (14, 15)
+    mood = int(rng.integers(0, 4))
+    mood_rem = int(rng.integers(5, 13))
+    c = 0
+    pit_cooldown = 3
+    pipe_cooldown = 2
+    enemy_cooldown = 5
 
-        # Default ground floor on r=9
-        grid[9, c0 : c0 + 4] = spec.CLS_GROUND
+    while c < cols:
+        if mood_rem <= 0:
+            mood = int(rng.integers(0, 4))
+            mood_rem = int(rng.integers(5, 13))
 
-        if z == 0:
-            # Open grass run with low coin line
-            grid[7, c0 + 1] = spec.CLS_COIN
-            grid[7, c0 + 2] = spec.CLS_COIN
-        elif z == 1:
-            # High 4-coin jump arc
-            grid[6, c0 + 0] = spec.CLS_COIN
-            grid[4, c0 + 1] = spec.CLS_COIN
-            grid[4, c0 + 2] = spec.CLS_COIN
-            grid[6, c0 + 3] = spec.CLS_COIN
-        elif z == 2:
-            # 3-step ascending cement staircase + summit coins
-            grid[8, c0 + 1] = spec.CLS_CEMENT
-            grid[7, c0 + 2] = spec.CLS_CEMENT
-            grid[8, c0 + 2] = spec.CLS_CEMENT
-            grid[6, c0 + 3] = spec.CLS_CEMENT
-            grid[7, c0 + 3] = spec.CLS_CEMENT
-            grid[8, c0 + 3] = spec.CLS_CEMENT
-            grid[4, c0 + 2] = spec.CLS_COIN
-            grid[3, c0 + 3] = spec.CLS_COIN
-        elif z == 3:
-            # Descending cement steps + floating ?(Coin)
-            grid[6, c0 + 0] = spec.CLS_CEMENT
-            grid[7, c0 + 0] = spec.CLS_CEMENT
-            grid[8, c0 + 0] = spec.CLS_CEMENT
-            grid[7, c0 + 1] = spec.CLS_CEMENT
-            grid[8, c0 + 1] = spec.CLS_CEMENT
-            grid[8, c0 + 2] = spec.CLS_CEMENT
-            grid[4, c0 + 2] = spec.CLS_Q_COIN
-        elif z == 4:
-            # Classic ?-block + Turn-Block bridge (r=5)
-            grid[5, c0 + 0] = spec.CLS_TURN
-            grid[5, c0 + 1] = spec.CLS_Q_COIN
-            grid[5, c0 + 2] = spec.CLS_TURN
-            grid[5, c0 + 3] = spec.CLS_Q_COIN
-            grid[3, c0 + 1] = spec.CLS_COIN
-            grid[3, c0 + 2] = spec.CLS_COIN
-        elif z == 5:
-            # Double-deck floating sky bridge (r=5 lower, r=1 upper)
-            grid[5, c0 + 0] = spec.CLS_TURN
-            grid[5, c0 + 1] = spec.CLS_Q_COIN
-            grid[5, c0 + 2] = spec.CLS_TURN
-            grid[1, c0 + 1] = spec.CLS_TURN
-            grid[1, c0 + 2] = spec.CLS_Q_COIN
-            grid[1, c0 + 3] = spec.CLS_TURN
-            grid[3, c0 + 1] = spec.CLS_COIN
-            grid[3, c0 + 2] = spec.CLS_COIN
-        elif z == 6:
-            # Power-Up shrine: raised cement plinth + ?(PowerUp)
-            grid[8, c0 + 1] = spec.CLS_CEMENT
-            grid[8, c0 + 2] = spec.CLS_CEMENT
-            grid[4, c0 + 1] = spec.CLS_TURN
-            grid[4, c0 + 2] = spec.CLS_Q_PWR
-            grid[2, c0 + 1] = spec.CLS_COIN
-            grid[2, c0 + 2] = spec.CLS_COIN
-        elif z == 7:
-            # High Power-Up canopy with coin runway
-            grid[5, c0 + 1] = spec.CLS_Q_PWR
-            grid[5, c0 + 2] = spec.CLS_TURN
-            grid[2, c0 + 0] = spec.CLS_COIN
-            grid[2, c0 + 1] = spec.CLS_COIN
-            grid[2, c0 + 2] = spec.CLS_COIN
-            grid[2, c0 + 3] = spec.CLS_COIN
-        elif z == 8:
-            # Short green pipe (height 2: r=7..8) at cols 1..2
-            grid[7:9, c0 + 1] = spec.CLS_PIPE_L
-            grid[7:9, c0 + 2] = spec.CLS_PIPE_R
-            grid[5, c0 + 1] = spec.CLS_COIN
-            grid[5, c0 + 2] = spec.CLS_COIN
-        elif z == 9:
-            # Medium green pipe (height 3: r=6..8) at cols 1..2
-            grid[6:9, c0 + 1] = spec.CLS_PIPE_L
-            grid[6:9, c0 + 2] = spec.CLS_PIPE_R
-            grid[4, c0 + 1] = spec.CLS_COIN
-            grid[4, c0 + 2] = spec.CLS_COIN
-        elif z == 10:
-            # Tall green pipe (height 4: r=5..8) at cols 1..2
-            grid[5:9, c0 + 1] = spec.CLS_PIPE_L
-            grid[5:9, c0 + 2] = spec.CLS_PIPE_R
-            grid[3, c0 + 1] = spec.CLS_COIN
-            grid[3, c0 + 2] = spec.CLS_COIN
-        elif z == 11:
-            # Short green pipe at cols 0..1 + ?(Coin) at col 3
-            grid[7:9, c0 + 0] = spec.CLS_PIPE_L
-            grid[7:9, c0 + 1] = spec.CLS_PIPE_R
-            grid[5, c0 + 3] = spec.CLS_Q_COIN
-        elif z == 12:
-            # Elevated grass plateau (r=6..9) + floating coins above
-            grid[6:10, c0 : c0 + 4] = spec.CLS_GROUND
-            grid[4, c0 + 1] = spec.CLS_COIN
-            grid[4, c0 + 2] = spec.CLS_COIN
-        elif z == 13:
-            # High grass mesa (r=7..9) + Turn/Q blocks above (r=3)
-            grid[7:10, c0 : c0 + 4] = spec.CLS_GROUND
-            grid[3, c0 + 1] = spec.CLS_TURN
-            grid[3, c0 + 2] = spec.CLS_Q_COIN
-        elif z == 14:
-            # 2-tile canyon pit (cols 1..2 open) with high coin arc
-            grid[9, c0 + 1] = spec.CLS_SKY
-            grid[9, c0 + 2] = spec.CLS_SKY
-            grid[6, c0 + 1] = spec.CLS_COIN
-            grid[6, c0 + 2] = spec.CLS_COIN
-        else:  # z == 15
-            # 2-tile canyon pit with floating Turn-Block bridge overhead (r=5)
-            grid[9, c0 + 1] = spec.CLS_SKY
-            grid[9, c0 + 2] = spec.CLS_SKY
-            grid[5, c0 + 1] = spec.CLS_TURN
-            grid[5, c0 + 2] = spec.CLS_TURN
-            grid[3, c0 + 1] = spec.CLS_COIN
-            grid[3, c0 + 2] = spec.CLS_COIN
+        # Safe spawn (cols 0..2) and goal approach (cols 109..111)
+        if c < 3 or c >= cols - 3:
+            z_macro[c] = 0
+            z_micro[c] = 0
+            c += 1
+            mood_rem -= 1
+            continue
 
-    return grid, z_seq
+        trig = int(rng.integers(0, 4))
+        z_macro[c] = mood
+        z_micro[c] = trig
+
+        if mood == 0:
+            # Mood 0: Open coin arcs, floating ?-block bridges (variable width 2..5) & ground enemies
+            if trig == 1 and c + 4 < cols - 3:
+                w = int(rng.integers(2, 6))
+                row_b = int(rng.choice([4, 5]))
+                for k in range(w):
+                    z_macro[c + k] = mood
+                    z_micro[c + k] = 1 if k % 2 == 0 else 2
+                    if k == w // 2:
+                        grid[row_b, c + k] = spec.CLS_Q_PWR if rng.random() < 0.35 else spec.CLS_Q_COIN
+                    else:
+                        grid[row_b, c + k] = spec.CLS_TURN
+                    if row_b >= 4 and rng.random() < 0.65:
+                        grid[row_b - 2, c + k] = spec.CLS_COIN
+                if enemy_cooldown <= 0 and w >= 3:
+                    grid[row_b - 1, c + 1] = spec.CLS_ENEMY
+                    enemy_cooldown = int(rng.integers(7, 13))
+                c += w
+                mood_rem -= w
+                pit_cooldown = max(0, pit_cooldown - w)
+                pipe_cooldown = max(0, pipe_cooldown - w)
+                enemy_cooldown = max(0, enemy_cooldown - w)
+                continue
+            elif trig == 2:
+                grid[6, c] = spec.CLS_COIN
+                if c + 1 < cols - 3:
+                    grid[5, c + 1] = spec.CLS_COIN
+            elif trig == 3 and enemy_cooldown <= 0:
+                grid[8, c] = spec.CLS_ENEMY
+                enemy_cooldown = int(rng.integers(8, 14))
+
+        elif mood == 1:
+            # Mood 1: Well-spaced pipes of varied height (2..4) at arbitrary columns + coin guides
+            if pipe_cooldown <= 0 and trig == 1 and c + 2 < cols - 3:
+                p_top = int(rng.choice([6, 7]))  # height 3 or 2
+                grid[p_top:9, c] = spec.CLS_PIPE_L
+                grid[p_top:9, c + 1] = spec.CLS_PIPE_R
+                z_macro[c : c + 2] = mood
+                z_micro[c] = 1
+                z_micro[c + 1] = 2
+                grid[p_top - 2, c] = spec.CLS_COIN
+                grid[p_top - 2, c + 1] = spec.CLS_COIN
+                pipe_cooldown = int(rng.integers(4, 7))
+                c += 2
+                mood_rem -= 2
+                pit_cooldown = max(0, pit_cooldown - 2)
+                enemy_cooldown = max(0, enemy_cooldown - 2)
+                continue
+            elif trig == 3 and enemy_cooldown <= 0:
+                grid[8, c] = spec.CLS_ENEMY
+                enemy_cooldown = int(rng.integers(8, 14))
+
+        elif mood == 2:
+            # Mood 2: Variable-width elevated grass mesas (3..7 cols) & cement staircases (2..4 steps)
+            if trig in (0, 1) and c + 5 < cols - 3:
+                w = int(rng.integers(3, 7))
+                top_r = int(rng.choice([6, 7]))
+                grid[top_r:10, c : c + w] = spec.CLS_GROUND
+                for k in range(w):
+                    z_macro[c + k] = mood
+                    z_micro[c + k] = 1
+                    if top_r >= 6 and k in (1, w - 2):
+                        grid[top_r - 2, c + k] = spec.CLS_COIN
+                if enemy_cooldown <= 0 and w >= 4:
+                    grid[top_r - 1, c + w // 2] = spec.CLS_ENEMY
+                    enemy_cooldown = int(rng.integers(8, 14))
+                if rng.random() < 0.45 and top_r == 7:
+                    grid[3, c + 1] = spec.CLS_TURN
+                    grid[3, c + 2] = spec.CLS_Q_PWR if rng.random() < 0.5 else spec.CLS_Q_COIN
+                c += w
+                mood_rem -= w
+                pit_cooldown = max(0, pit_cooldown - w)
+                pipe_cooldown = max(0, pipe_cooldown - w)
+                enemy_cooldown = max(0, enemy_cooldown - w)
+                continue
+            elif trig in (2, 3) and c + 4 < cols - 3:
+                steps = int(rng.integers(2, 5))
+                for k in range(steps):
+                    z_macro[c + k] = mood
+                    z_micro[c + k] = 2
+                    h_top = max(5, 8 - k)
+                    grid[h_top:9, c + k] = spec.CLS_CEMENT
+                    if k == steps - 1:
+                        grid[h_top - 2, c + k] = spec.CLS_COIN
+                c += steps
+                mood_rem -= steps
+                pit_cooldown = max(0, pit_cooldown - steps)
+                pipe_cooldown = max(0, pipe_cooldown - steps)
+                enemy_cooldown = max(0, enemy_cooldown - steps)
+                continue
+
+        else:  # mood == 3
+            # Mood 3: Canyon jumps (2-tile pits) + overhead sky bridges + power-up shrines
+            if pit_cooldown <= 0 and trig == 3 and c + 3 < cols - 3:
+                grid[9, c : c + 2] = spec.CLS_SKY
+                z_macro[c : c + 2] = mood
+                z_micro[c : c + 2] = 3
+                if rng.random() < 0.5:
+                    grid[5, c : c + 2] = spec.CLS_TURN
+                    grid[3, c : c + 2] = spec.CLS_COIN
+                else:
+                    grid[6, c : c + 2] = spec.CLS_COIN
+                pit_cooldown = int(rng.integers(4, 8))
+                c += 2
+                mood_rem -= 2
+                pipe_cooldown = max(0, pipe_cooldown - 2)
+                enemy_cooldown = max(0, enemy_cooldown - 2)
+                continue
+            elif trig == 1 and c + 3 < cols - 3:
+                grid[5, c] = spec.CLS_TURN
+                grid[5, c + 1] = spec.CLS_Q_PWR
+                grid[5, c + 2] = spec.CLS_TURN
+                grid[3, c + 1] = spec.CLS_COIN
+                z_macro[c : c + 3] = mood
+                z_micro[c : c + 3] = 1
+                c += 3
+                mood_rem -= 3
+                continue
+
+        c += 1
+        mood_rem -= 1
+        pit_cooldown = max(0, pit_cooldown - 1)
+        pipe_cooldown = max(0, pipe_cooldown - 1)
+        enemy_cooldown = max(0, enemy_cooldown - 1)
+
+    return grid, z_micro, z_macro
 
 
-def build_corpus(num_stages: int = 80, seed: int = 1990) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Build exact per-tile training dataset from clean-room procedural SMW stages."""
+def build_corpus(
+    num_stages: int = 120, seed: int = 1990
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, set[bytes]]:
+    """Build phase-free per-tile training dataset + set of all 16-col training screen windows."""
     rng = np.random.default_rng(seed)
     total = num_stages * spec.SMW_FORGE_COLS * spec.SMW_FORGE_PLAY_ROWS
     xs = np.zeros((total, spec.NN_IN_DIM), dtype=np.float32)
     ys = np.zeros(total, dtype=np.int64)
     rows = np.zeros(total, dtype=np.int32)
+    train_windows: set[bytes] = set()
     idx = 0
     for _ in range(num_stages):
-        grid, z_seq = generate_training_stage(rng)
+        grid, z_mi, z_ma = generate_continuous_training_stage(rng)
+        for scr in range(spec.SMW_FORGE_NUM_SCREENS):
+            train_windows.add(grid[:, scr * 16 : (scr + 1) * 16].astype(np.uint8).tobytes())
         for col in range(spec.SMW_FORGE_COLS):
-            z_nib = int(z_seq[col >> 2])
+            left_floor = int(grid[9, col - 1]) if col > 0 else spec.CLS_GROUND
             for r in range(spec.SMW_FORGE_PLAY_ROWS):
                 above = int(grid[r - 1, col]) if r > 0 else spec.CLS_SKY
                 left = int(grid[r, col - 1]) if col > 0 else (spec.CLS_GROUND if r == 9 else spec.CLS_SKY)
-                xs[idx] = build_tile_features(r, col & 3, above, left, z_nib)
+                left_below = (
+                    int(grid[r + 1, col - 1])
+                    if (col > 0 and r < spec.SMW_FORGE_PLAY_ROWS - 1)
+                    else spec.CLS_GROUND
+                )
+                xs[idx] = build_tile_features(
+                    r, above, left, left_below, left_floor, int(z_mi[col]), int(z_ma[col])
+                )
                 ys[idx] = int(grid[r, col])
                 rows[idx] = r
                 idx += 1
-    return xs, ys, rows
+    return xs, ys, rows, train_windows
 
 
 class SMWPerTileQATNet(nn.Module):
-    """QAT PyTorch model matching the 65C816 per-tile integer kernel."""
+    """QAT PyTorch model matching the phase-free 65C816 per-tile integer kernel."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -311,40 +354,74 @@ class SMWPerTileQATNet(nn.Module):
 def apply_minimal_guardrail(raw_grid: np.ndarray) -> tuple[np.ndarray, int]:
     """Minimal 65C816-exact safety guardrail (bit-exact with assembly).
 
-    Only enforces:
-      1. Solid floor on first 2 and last 2 columns (safe spawn & goal approach).
-      2. Max 2 consecutive pit columns (always jumpable in SMW).
-      3. Every PIPE_L is paired with PIPE_R on the right and grounded to row 9.
-    Returns (repaired_grid, num_tiles_edited).
+    Enforces:
+      1. Clear entry/exit corridors (cols 0..1 and 110..111, rows 0..8 -> SKY).
+      2. Pair every PIPE_L with PIPE_R on the right, ground to row 9, and clear
+         pipe-top headroom (p_top-1 at col & col-1) so no block pins a pipe.
+      3. Cap solid columns at rows 0..5 to prevent unjumpable >=4-tile sheer walls
+         when rows 6..8 are already solid (guarantees 2-tile Big-Mario clearance).
+      4. Solid floor on cols 0..1, 110..111, under pipes, and max 2-tile pits.
     """
     grid = raw_grid.copy()
     edits = 0
     rows, cols = grid.shape
 
-    # 1. Pipe pairing & grounding pass (matches 65C816 guardrail)
+    # 1. Clear entry (cols 0..1) and exit (cols 110..111) rows 0..8
+    for col in (0, 1, cols - 2, cols - 1):
+        for r in range(rows - 1):
+            if int(grid[r, col]) != spec.CLS_SKY:
+                grid[r, col] = spec.CLS_SKY
+                edits += 1
+
+    # 2. Pipe pairing, grounding & pipe-top headroom pass
     for col in range(cols):
         for r in range(rows - 1):
             t = int(grid[r, col])
             if t == spec.CLS_PIPE_L:
-                if col >= cols - 1:
+                if col >= cols - 2:
                     grid[r, col] = spec.CLS_SKY
                     edits += 1
                 else:
                     if int(grid[r, col + 1]) != spec.CLS_PIPE_R:
                         grid[r, col + 1] = spec.CLS_PIPE_R
                         edits += 1
-                    if int(grid[r + 1, col]) != spec.CLS_PIPE_L and r + 1 < rows - 1:
-                        grid[r + 1, col] = spec.CLS_PIPE_L
-                        edits += 1
-                    if int(grid[r + 1, col + 1]) != spec.CLS_PIPE_R and r + 1 < rows - 1:
-                        grid[r + 1, col + 1] = spec.CLS_PIPE_R
-                        edits += 1
+                    # Clear pipe-top headroom if this is the top of the pipe
+                    if r > 0 and int(grid[r - 1, col]) != spec.CLS_PIPE_L:
+                        if int(grid[r - 1, col]) != spec.CLS_SKY:
+                            grid[r - 1, col] = spec.CLS_SKY
+                            edits += 1
+                        if col > 0 and int(grid[r - 1, col - 1]) not in (spec.CLS_SKY, spec.CLS_COIN):
+                            grid[r - 1, col - 1] = spec.CLS_SKY
+                            edits += 1
+                    if r + 1 < rows - 1:
+                        if int(grid[r + 1, col]) != spec.CLS_PIPE_L:
+                            grid[r + 1, col] = spec.CLS_PIPE_L
+                            edits += 1
+                        if int(grid[r + 1, col + 1]) != spec.CLS_PIPE_R:
+                            grid[r + 1, col + 1] = spec.CLS_PIPE_R
+                            edits += 1
             elif t == spec.CLS_PIPE_R:
                 if col == 0 or int(grid[r, col - 1]) != spec.CLS_PIPE_L:
                     grid[r, col] = spec.CLS_SKY
                     edits += 1
 
-    # 2. Floor & max-2-pit guardrail on row 9
+    # 3. Anti-sheer-wall & 2-tile Big-Mario corridor headroom pass:
+    #    If r=6,7,8 are solid (3-tile wall/mesa), clear r=4..5 so Big Mario has >=2-tile headroom!
+    for col in range(2, cols - 2):
+        r8_sol = int(grid[8, col]) in SOLID_CLASSES or int(grid[8, col]) in (spec.CLS_PIPE_L, spec.CLS_PIPE_R)
+        r7_sol = int(grid[7, col]) in SOLID_CLASSES or int(grid[7, col]) in (spec.CLS_PIPE_L, spec.CLS_PIPE_R)
+        r6_sol = int(grid[6, col]) in SOLID_CLASSES or int(grid[6, col]) in (spec.CLS_PIPE_L, spec.CLS_PIPE_R)
+        if r8_sol and r7_sol and r6_sol:
+            for hr in (4, 5):
+                if int(grid[hr, col]) in SOLID_CLASSES:
+                    grid[hr, col] = spec.CLS_SKY
+                    edits += 1
+        # Prevent stacked solid blocks at BOTH r=4 and r=5 pinning low jump arcs
+        if int(grid[4, col]) in SOLID_CLASSES and int(grid[5, col]) in SOLID_CLASSES:
+            grid[4, col] = spec.CLS_SKY
+            edits += 1
+
+    # 4. Floor & max-2-pit guardrail on row 9
     pit_run = 0
     for col in range(cols):
         must_be_solid = (
@@ -369,36 +446,105 @@ def apply_minimal_guardrail(raw_grid: np.ndarray) -> tuple[np.ndarray, int]:
     return grid, edits
 
 
-def check_stage_playable(grid: np.ndarray) -> bool:
-    """Strict 2D Mario kinematic reachability check across all 112 columns."""
+def check_stage_playable(grid: np.ndarray, big_mario: bool = True) -> bool:
+    """Strict collision-checked 2D BFS from Screen-0 entry (col=0, feet r=8) to col=111.
+
+    Checks real step-by-step cell occupancy (no wall teleportation) and enforces
+    2-tile vertical body clearance when big_mario=True.
+    """
+    from collections import deque
+
     rows, cols = grid.shape
-    solid = (grid != spec.CLS_SKY) & (grid != spec.CLS_COIN)
-    # Mario starts standing on row 9 (feet at row 8) at col 0
-    if not solid[9, 0]:
+    solid = (grid != spec.CLS_SKY) & (grid != spec.CLS_COIN) & (grid != spec.CLS_ENEMY)
+
+    def can_stand(r: int, c: int) -> bool:
+        if r < 1 or r >= rows - 1 or c < 0 or c >= cols:
+            return False
+        if solid[r, c] or not solid[r + 1, c]:
+            return False
+        if big_mario and solid[r - 1, c]:
+            return False
+        return True
+
+    def can_occupy(r: int, c: int) -> bool:
+        if r < 0 or r >= rows or c < 0 or c >= cols:
+            return False
+        if solid[r, c]:
+            return False
+        if big_mario and r > 0 and solid[r - 1, c]:
+            return False
+        return True
+
+    # Must enter cleanly from Screen 0 floor (r=8, col=0)
+    if not can_stand(8, 0):
         return False
-    reachable = np.zeros((rows, cols), dtype=bool)
-    # Mark starting standing positions in col 0 (empty tile with solid tile below)
-    for r in range(rows - 1):
-        if not solid[r, 0] and solid[r + 1, 0]:
-            reachable[r, 0] = True
-    # Forward reachability DP (SMW Mario can jump up 4 tiles and cross 4-tile gaps)
-    for col in range(cols):
-        # Allow vertical drops within same column
-        for r in range(1, rows - 1):
-            if reachable[r - 1, col] and not solid[r, col]:
-                reachable[r, col] = True
-        for r in range(rows - 1):
-            if not reachable[r, col]:
+
+    vis = np.zeros((rows, cols), dtype=bool)
+    q: deque[tuple[int, int]] = deque([(8, 0)])
+    vis[8, 0] = True
+
+    while q:
+        r, c = q.popleft()
+        if c == cols - 1:
+            return True
+        # Try jumps/walks with dx in {-1, +1, +2, +3, +4} and peak rise up to 4 tiles
+        for dx in (1, 2, 3, 4, -1):
+            nc = c + dx
+            if nc < 0 or nc >= cols:
                 continue
-            for dx in range(1, 5):
-                nc = col + dx
-                if nc >= cols:
-                    break
-                # Can land anywhere from r-4 (jump up 4) down to rows-2
-                for nr in range(max(0, r - 4), rows - 1):
-                    if not solid[nr, nc] and solid[nr + 1, nc]:
-                        reachable[nr, nc] = True
-    return bool(np.any(reachable[:, cols - 1]))
+            step = 1 if dx > 0 else -1
+            # Check all reachable jump apexes apex_r in [max(0, r-4) .. r]
+            for apex_r in range(r, max(-1, r - 5), -1):
+                # 1. Rise vertically at col c from r to apex_r
+                if not can_occupy(apex_r, c):
+                    break  # Ceiling blocks higher jump from (r, c)
+                # 2. Traverse horizontally at apex_r from c to nc
+                horiz_ok = True
+                cc = c
+                while cc != nc:
+                    cc += step
+                    if not can_occupy(apex_r, cc):
+                        horiz_ok = False
+                        break
+                if not horiz_ok:
+                    continue
+                # 3. Drop vertically at nc from apex_r until hitting solid floor
+                dr = apex_r
+                while dr < rows - 1 and not solid[dr + 1, nc]:
+                    dr += 1
+                    if not can_occupy(dr, nc):
+                        dr = -1
+                        break
+                if dr >= 1 and can_stand(dr, nc) and not vis[dr, nc]:
+                    vis[dr, nc] = True
+                    q.append((dr, nc))
+    return False
+
+
+def count_spawned_enemies_pass3(grid: np.ndarray, max_per_scr: int = 2) -> tuple[int, int]:
+    """Exact mirror of Pass 3 65C816 neural enemy spawner -> (total_spawned, elevated_spawned)."""
+    total = 0
+    elevated = 0
+    cd = 4
+    for scr in range(spec.SMW_FORGE_NUM_SCREENS):
+        scr_en = 0
+        for sc in range(spec.SMW_SCREEN_COLS):
+            col = scr * 16 + sc
+            for r in range(spec.SMW_FORGE_PLAY_ROWS - 1):
+                if (
+                    int(grid[r, col]) == spec.CLS_ENEMY
+                    and cd == 0
+                    and scr_en < max_per_scr
+                    and int(grid[r + 1, col]) in SOLID_CLASSES
+                ):
+                    total += 1
+                    if r < 8:
+                        elevated += 1
+                    scr_en += 1
+                    cd = 6
+            if cd > 0:
+                cd -= 1
+    return total, elevated
 
 
 def check_pipe_integrity(grid: np.ndarray) -> bool:
@@ -427,24 +573,36 @@ def rollout_stage_exact(
     w2: np.ndarray,
     b2: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, int, int]:
-    """Run exact closed-loop autoregressive 1,120-tile neural rollout matching 65C816."""
+    """Run exact phase-free closed-loop 1,120-tile autoregressive rollout matching 65C816."""
     lfsr = seed_u16 & 0xFFFF
     if lfsr == 0:
         lfsr = 0x1990
 
     raw = np.zeros((spec.SMW_FORGE_PLAY_ROWS, spec.SMW_FORGE_COLS), dtype=np.int32)
-    z_nib = 0
+    z_macro = (lfsr >> 8) & 0x03
+
     for col in range(spec.SMW_FORGE_COLS):
-        if (col & 3) == 0:
-            bit0 = lfsr & 1
-            lfsr >>= 1
-            if bit0:
-                lfsr ^= 0xB400
-            z_nib = (lfsr ^ (lfsr >> 4)) & 0x0F
+        # Step 16-bit Galois LFSR every column (zero fixed 4-col period!)
+        bit0 = lfsr & 1
+        lfsr >>= 1
+        if bit0:
+            lfsr ^= 0xB400
+        # Geometric micro-trigger hold (~2-3 cols avg) + guaranteed non-repeating macro-mood (~4-6 cols avg)
+        if col == 0 or (lfsr & 0x04) == 0:
+            z_micro = lfsr & 0x03
+        if (lfsr & 0x18) == 0:
+            z_macro = (z_macro + 1 + ((lfsr >> 5) & 1)) & 0x03
+
+        left_floor = int(raw[9, col - 1]) if col > 0 else spec.CLS_GROUND
         for r in range(spec.SMW_FORGE_PLAY_ROWS):
             above = int(raw[r - 1, col]) if r > 0 else spec.CLS_SKY
             left = int(raw[r, col - 1]) if col > 0 else (spec.CLS_GROUND if r == 9 else spec.CLS_SKY)
-            x = build_tile_features(r, col & 3, above, left, z_nib)
+            left_below = (
+                int(raw[r + 1, col - 1])
+                if (col > 0 and r < spec.SMW_FORGE_PLAY_ROWS - 1)
+                else spec.CLS_GROUND
+            )
+            x = build_tile_features(r, above, left, left_below, left_floor, z_micro, z_macro)
             cls_id, _, _ = smw_tile_nn_forward_exact(x, w1, b1, w2, b2)
             raw[r, col] = cls_id
 
@@ -452,15 +610,14 @@ def rollout_stage_exact(
     return raw, repaired, edits, lfsr
 
 
-def train_and_save(out_path: Path, epochs: int = 220, seed: int = 1990) -> dict[str, float]:
+def train_and_save(out_path: Path, epochs: int = 180, seed: int = 1990) -> dict[str, float]:
     torch.manual_seed(seed)
     np.random.seed(seed)
 
-    xs_np, ys_np, rows_np = build_corpus(num_stages=80, seed=seed)
+    xs_np, ys_np, rows_np, train_windows = build_corpus(num_stages=120, seed=seed)
     xs = torch.from_numpy(xs_np)
     ys = torch.from_numpy(ys_np)
 
-    # Row-wise majority baseline for honest comparison
     row_maj_correct = 0
     for r in range(spec.SMW_FORGE_PLAY_ROWS):
         mask = rows_np == r
@@ -468,15 +625,15 @@ def train_and_save(out_path: Path, epochs: int = 220, seed: int = 1990) -> dict[
         row_maj_correct += int(counts.max())
     row_maj_acc = row_maj_correct / len(ys_np)
 
-    # Upweight rarer structural tiles (pipes, powerups, ?-blocks, stairs) so the net nails them!
     cls_counts = np.bincount(ys_np, minlength=spec.NUM_TILE_CLASSES).astype(np.float32)
-    cls_weights = np.clip((len(ys_np) / (spec.NUM_TILE_CLASSES * np.maximum(cls_counts, 1.0))) ** 0.60, 0.5, 6.0)
-    cls_weights[spec.CLS_PIPE_L] *= 1.5
-    cls_weights[spec.CLS_PIPE_R] *= 1.5
+    cls_weights = np.clip((len(ys_np) / (spec.NUM_TILE_CLASSES * np.maximum(cls_counts, 1.0))) ** 0.42, 0.75, 4.2)
+    cls_weights[spec.CLS_CEMENT] *= 1.35
+    cls_weights[spec.CLS_Q_COIN] *= 1.15
+    cls_weights[spec.CLS_Q_PWR] *= 1.25
     criterion = nn.CrossEntropyLoss(weight=torch.from_numpy(cls_weights))
 
     model = SMWPerTileQATNet()
-    opt = torch.optim.Adam(model.parameters(), lr=0.08)
+    opt = torch.optim.Adam(model.parameters(), lr=0.07)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=0.004)
 
     batch_size = 4096
@@ -494,35 +651,45 @@ def train_and_save(out_path: Path, epochs: int = 220, seed: int = 1990) -> dict[
 
     w1, b1, w2, b2 = model.export_quantized()
 
-    # Exact integer teacher-forced accuracy on held-out corpus
-    val_x, val_y, _ = build_corpus(num_stages=8, seed=seed + 77)
-    # Fast vectorized check matching exact integer arithmetic
+    val_x, val_y, _, _ = build_corpus(num_stages=10, seed=seed + 77)
     h_all = np.maximum(0, (val_x @ w1.T + b1).astype(np.int32)) >> spec.NN_SHIFT1
     h_all = np.minimum(15, h_all)
-    logits_all = (h_all @ w2.T + b2).astype(np.int32)
-    preds_all = np.argmax(logits_all, axis=1)
+    preds_all = np.argmax((h_all @ w2.T + b2).astype(np.int32), axis=1)
     exact_acc = float(np.mean(preds_all == val_y))
 
-    # Closed-loop autoregressive rollout audit across 32 full 1,120-tile stages!
     n_eval = 32
     raw_play = 0
     rep_play = 0
     raw_pipe_ok = 0
     total_edits = 0
+    total_enemies = 0
+    elev_enemies = 0
     classes_seen = set()
+    gen_screens: list[bytes] = []
+    train_overlap = 0
+
     for s_idx in range(n_eval):
         seed_u16 = (0x1990 + s_idx * 0x0137) & 0xFFFF
         raw, rep, edits, _ = rollout_stage_exact(seed_u16, w1, b1, w2, b2)
-        if check_stage_playable(raw):
+        if check_stage_playable(raw, big_mario=True):
             raw_play += 1
-        if check_stage_playable(rep):
+        if check_stage_playable(rep, big_mario=True):
             rep_play += 1
         if check_pipe_integrity(raw):
             raw_pipe_ok += 1
         total_edits += edits
         classes_seen.update(int(v) for v in np.unique(raw))
+        sp_tot, sp_elev = count_spawned_enemies_pass3(rep, max_per_scr=2)
+        total_enemies += sp_tot
+        elev_enemies += sp_elev
+        for scr in range(spec.SMW_FORGE_NUM_SCREENS):
+            w_bytes = rep[:, scr * 16 : (scr + 1) * 16].astype(np.uint8).tobytes()
+            gen_screens.append(w_bytes)
+            if w_bytes in train_windows:
+                train_overlap += 1
 
     edit_rate = total_edits / (n_eval * spec.SMW_TOTAL_NEURAL_TILES)
+    unique_screens = len(set(gen_screens))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(out_path, w1=w1, b1=b1, w2=w2, b2=b2)
 
@@ -534,27 +701,36 @@ def train_and_save(out_path: Path, epochs: int = 220, seed: int = 1990) -> dict[
         "raw_pipe_ok": raw_pipe_ok / n_eval,
         "guardrail_edit_rate": edit_rate,
         "classes_used": float(len(classes_seen)),
+        "unique_screen_rate": unique_screens / len(gen_screens),
+        "train_overlap_rate": train_overlap / len(gen_screens),
+        "avg_neural_enemies": total_enemies / n_eval,
+        "elevated_enemies": float(elev_enemies),
         "weight_bytes": float(w1.size + b1.size + w2.size + b2.size),
     }
-    print(f"Saved {int(metrics['weight_bytes'])}-byte Per-Tile 65C816 neural weights to {out_path}")
+    print(f"Saved {int(metrics['weight_bytes'])}-byte Phase-Free Per-Tile 65C816 neural weights to {out_path}")
     print(
-        f"  Metrics : per_tile_acc={exact_acc*100:.1f}% (vs row_majority={row_maj_acc*100:.1f}%, uniform=11.1%), "
+        f"  Metrics : per_tile_acc={exact_acc*100:.1f}% (vs row_majority={row_maj_acc*100:.1f}%, uniform=10.0%), "
         f"classes={len(classes_seen)}/{spec.NUM_TILE_CLASSES}, "
         f"raw_playable={raw_play}/{n_eval} ({raw_play/n_eval*100:.1f}%), "
         f"raw_pipe_ok={raw_pipe_ok}/{n_eval} ({raw_pipe_ok/n_eval*100:.1f}%), "
         f"guardrail_edits={edit_rate*100:.2f}%, repaired_playable={rep_play}/{n_eval}"
     )
+    print(
+        f"  Novelty : unique_screens={unique_screens}/{len(gen_screens)} ({unique_screens/len(gen_screens)*100:.1f}%), "
+        f"train_window_overlap={train_overlap}/{len(gen_screens)} ({train_overlap/len(gen_screens)*100:.2f}%), "
+        f"spawned_enemies={total_enemies/n_eval:.1f}/stage (elevated={elev_enemies})"
+    )
     return metrics
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train Per-Tile 65C816 SMW Neural Level Generator.")
+    parser = argparse.ArgumentParser(description="Train Phase-Free Per-Tile 65C816 SMW Neural Generator.")
     parser.add_argument(
         "--out",
         type=Path,
-        default=Path(__file__).resolve().parent.parent / "weights" / "smw_neural_633b.npz",
+        default=Path(__file__).resolve().parent.parent / "weights" / "smw_neural_658b.npz",
     )
-    parser.add_argument("--epochs", type=int, default=220)
+    parser.add_argument("--epochs", type=int, default=180)
     parser.add_argument("--seed", type=int, default=1990)
     args = parser.parse_args()
     train_and_save(args.out, epochs=args.epochs, seed=args.seed)

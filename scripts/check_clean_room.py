@@ -62,9 +62,14 @@ def main() -> int:
             errors.append(f"{rel}: matches forbidden CRC32 ({FORBIDDEN_CRC32_EXACT_SIZE[(len(data), crc)]})")
         if ext in HEADER_CHECK_EXTS:
             src_checked += 1
-            head = "\n".join(path.read_text(encoding="utf-8").splitlines()[:12])
+            text = path.read_text(encoding="utf-8")
+            head = "\n".join(text.splitlines()[:12])
             if "SPDX-License-Identifier: MIT" not in head or "Marsmensch" not in head or "2026" not in head:
                 errors.append(f"{rel}: missing MIT SPDX/copyright header")
+            if rel != "scripts/check_clean_room.py":
+                for forbidden_pfx in ("/Users/", "/home/"):
+                    if forbidden_pfx in text:
+                        errors.append(f"{rel}: contains hardcoded local home path ({forbidden_pfx})")
 
     if errors:
         print(f"FAIL: clean-room audit failed ({len(errors)} issue(s))")

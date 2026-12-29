@@ -38,12 +38,15 @@ def build_snes_stage1_loader(target_24: int, payload_len: int) -> bytes:
     """Assemble a 65C816 Stage-1 serial loader at $00:1E00 that streams payload_len bytes into target_24."""
     padded_len = (payload_len + 1) & ~1
     a = Asm65816(STAGE1_ADDR)
-    # Entered via JML $001E00 with 16-bit A/X/Y (REP #$30)
-    a.imm16(0xA2, 0x1FFF)        # LDX #$1FFF
+    # Entered via JML $001E00: establish clean 65C816 state (DBR=$00, SP=$01FF, 8-bit A for MMIO!)
+    a.imm8(0xE2, 0x20)           # SEP #$20 (8-bit A)
+    a.imm8(0xC2, 0x10)           # REP #$10 (16-bit X, Y)
+    a.imm8(0xA9, 0x00)
+    a.op(0x48); a.op(0xAB)       # PHA; PLB -> DBR = $00 (required for $1EF0 & SMW main loop!)
+    a.long24(0x8F, 0x004200)     # Disable NMI/IRQ/AutoJoy (8-bit write -> no $4201 clobber!)
+    a.long24(0x8F, 0x00420C)     # Disable HDMA (8-bit write -> no $420D clobber!)
+    a.imm16(0xA2, 0x01FF)        # LDX #$01FF (standard SMW stack top)
     a.op(0x9A)                   # TXS
-    a.imm16(0xA9, 0x0000)
-    a.long24(0x8F, 0x004200)     # Disable NMI/IRQ/AutoJoy
-    a.long24(0x8F, 0x00420C)     # Disable HDMA
 
     # Stream padded_len/2 16-bit words from Port 1 ($4016) into target_24..target_24+padded_len
     a.imm16(0xA2, 0x0000)        # LDX #0 (byte offset)
@@ -61,7 +64,7 @@ def build_snes_stage1_loader(target_24: int, payload_len: int) -> bytes:
     a.long24(0xAF, 0x004016)     # LDA.l $004016
     a.op(0x4A)                   # LSR A -> bit 0 into Carry
     a.imm8(0xC2, 0x20)           # REP #$20
-    a.abs16(0x2E, 0x1EF0)        # ROL $1EF0 (16-bit)
+    a.abs16(0x2E, 0x1EF0)        # ROL $1EF0 (16-bit, DBR=$00)
     a.imm8(0xE2, 0x20)           # SEP #$20
     a.op(0x88)                   # DEY
     a.rel8(0xD0, "bit_lp")
@@ -74,12 +77,16 @@ def build_snes_stage1_loader(target_24: int, payload_len: int) -> bytes:
     a.imm16(0xE0, padded_len)    # CPX #padded_len
     a.rel8(0xD0, "word_lp")
 
-    # Invoke newly streamed 65C816 neural engine at target_24 and trigger SMW level prepare!
-    a.long24(0x22, target_24)    # JSL target_24
+    # Set GameMode = $12 (PrepareLevel), invoke streamed 65C816 neural engine,
+    # re-enable NMI/AutoJoy, and re-enter SMW's main game loop cleanly via $00:806D!
     a.imm8(0xE2, 0x30)           # SEP #$30
+    a.imm8(0xA9, 0x12)
+    a.long24(0x8F, 0x7E0100)     # $7E:0100 = $12 (PrepareLevel)
+    a.long24(0x22, target_24)    # JSL target_24 (forges stage + shows splash!)
+    a.imm8(0xE2, 0x30)
     a.imm8(0xA9, 0x81)
     a.long24(0x8F, 0x004200)     # Re-enable NMI + AutoJoy
-    a.long24(0x5C, 0x00A59C)     # JML $00:A59C (SMW GameMode $12 Prepare Level!)
+    a.long24(0x5C, 0x00806D)     # JML $00:806D (SMW Main Loop -> dispatches GM $12 with valid stack!)
 
     code, _, _, _ = a.assemble()
     if len(code) % 2 == 1:
