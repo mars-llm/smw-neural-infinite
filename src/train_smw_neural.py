@@ -117,12 +117,15 @@ def smw_tile_nn_forward_exact(
 def generate_continuous_training_stage(
     rng: np.random.Generator,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Generate one free-flowing, variable-width 10x112 clean-room SMW training stage.
+    """Generate one dense, architecturally varied 10x112 clean-room SMW training stage.
 
-    Zero fixed 4-column blocks! Structures start at arbitrary columns with
-    variable widths/heights driven by a 2-bit macro-mood (geometric duration
-    ~6..14 cols) and 2-bit per-column micro-triggers, including neural ENEMY_SPOT
-    placements on both ground and elevated platforms.
+    Zero fixed 4-column blocks! Each of the 4 macro-moods has a distinct,
+    unmistakable platforming signature (never flat empty stretches, never 1-tile
+    skinny grass pillars):
+      - Mood 0 (Emerald Forest)   : Wide grass hills (3..5), ?-block canopies, coins
+      - Mood 1 (Misty Highlands)  : Cement staircases (2..4 steps), pipes, canyon pits
+      - Mood 2 (Azure Sky-Island) : Floating double-deck sky bridges, 2-tile canyon gaps, power-ups
+      - Mood 3 (Twilight Gauntlet): Varied pipes (h=2..3), high cement plinths, elevated mesas
     """
     cols = spec.SMW_FORGE_COLS
     grid = np.full((spec.SMW_FORGE_PLAY_ROWS, cols), spec.CLS_SKY, dtype=np.int32)
@@ -131,7 +134,7 @@ def generate_continuous_training_stage(
     z_macro = np.zeros(cols, dtype=np.int32)
 
     mood = int(rng.integers(0, 4))
-    mood_rem = int(rng.integers(5, 13))
+    mood_rem = int(rng.integers(8, 18))
     c = 0
     pit_cooldown = 3
     pipe_cooldown = 2
@@ -139,12 +142,11 @@ def generate_continuous_training_stage(
 
     while c < cols:
         if mood_rem <= 0:
-            mood = int(rng.integers(0, 4))
-            mood_rem = int(rng.integers(5, 13))
+            mood = (mood + int(rng.integers(1, 4))) & 3
+            mood_rem = int(rng.integers(8, 18))
 
-        # Safe spawn (cols 0..2) and goal approach (cols 109..111)
         if c < 3 or c >= cols - 3:
-            z_macro[c] = 0
+            z_macro[c] = mood
             z_micro[c] = 0
             c += 1
             mood_rem -= 1
@@ -155,122 +157,150 @@ def generate_continuous_training_stage(
         z_micro[c] = trig
 
         if mood == 0:
-            # Mood 0: Open coin arcs, floating ?-block bridges (variable width 2..5) & ground enemies
-            if trig == 1 and c + 4 < cols - 3:
-                w = int(rng.integers(2, 6))
-                row_b = int(rng.choice([4, 5]))
-                for k in range(w):
-                    z_macro[c + k] = mood
-                    z_micro[c + k] = 1 if k % 2 == 0 else 2
-                    if k == w // 2:
-                        grid[row_b, c + k] = spec.CLS_Q_PWR if rng.random() < 0.35 else spec.CLS_Q_COIN
-                    else:
-                        grid[row_b, c + k] = spec.CLS_TURN
-                    if row_b >= 4 and rng.random() < 0.65:
-                        grid[row_b - 2, c + k] = spec.CLS_COIN
-                if enemy_cooldown <= 0 and w >= 3:
-                    grid[row_b - 1, c + 1] = spec.CLS_ENEMY
-                    enemy_cooldown = int(rng.integers(7, 13))
-                c += w
-                mood_rem -= w
-                pit_cooldown = max(0, pit_cooldown - w)
-                pipe_cooldown = max(0, pipe_cooldown - w)
-                enemy_cooldown = max(0, enemy_cooldown - w)
-                continue
-            elif trig == 2:
-                grid[6, c] = spec.CLS_COIN
-                if c + 1 < cols - 3:
-                    grid[5, c + 1] = spec.CLS_COIN
-            elif trig == 3 and enemy_cooldown <= 0:
-                grid[8, c] = spec.CLS_ENEMY
-                enemy_cooldown = int(rng.integers(8, 14))
-
-        elif mood == 1:
-            # Mood 1: Well-spaced pipes of varied height (2..4) at arbitrary columns + coin guides
-            if pipe_cooldown <= 0 and trig == 1 and c + 2 < cols - 3:
-                p_top = int(rng.choice([6, 7]))  # height 3 or 2
-                grid[p_top:9, c] = spec.CLS_PIPE_L
-                grid[p_top:9, c + 1] = spec.CLS_PIPE_R
-                z_macro[c : c + 2] = mood
-                z_micro[c] = 1
-                z_micro[c + 1] = 2
-                grid[p_top - 2, c] = spec.CLS_COIN
-                grid[p_top - 2, c + 1] = spec.CLS_COIN
-                pipe_cooldown = int(rng.integers(4, 7))
-                c += 2
-                mood_rem -= 2
-                pit_cooldown = max(0, pit_cooldown - 2)
-                enemy_cooldown = max(0, enemy_cooldown - 2)
-                continue
-            elif trig == 3 and enemy_cooldown <= 0:
-                grid[8, c] = spec.CLS_ENEMY
-                enemy_cooldown = int(rng.integers(8, 14))
-
-        elif mood == 2:
-            # Mood 2: Variable-width elevated grass mesas (3..7 cols) & cement staircases (2..4 steps)
-            if trig in (0, 1) and c + 5 < cols - 3:
-                w = int(rng.integers(3, 7))
-                top_r = int(rng.choice([6, 7]))
-                grid[top_r:10, c : c + w] = spec.CLS_GROUND
+            # Mood 0: Wide rolling grass hills (3..5 cols) + ?-block/Turn canopies + coin arcs
+            if trig in (0, 1) and c + 4 < cols - 3:
+                w = int(rng.integers(3, 6))
+                grid[7:10, c : c + w] = spec.CLS_GROUND
                 for k in range(w):
                     z_macro[c + k] = mood
                     z_micro[c + k] = 1
-                    if top_r >= 6 and k in (1, w - 2):
-                        grid[top_r - 2, c + k] = spec.CLS_COIN
-                if enemy_cooldown <= 0 and w >= 4:
-                    grid[top_r - 1, c + w // 2] = spec.CLS_ENEMY
-                    enemy_cooldown = int(rng.integers(8, 14))
-                if rng.random() < 0.45 and top_r == 7:
-                    grid[3, c + 1] = spec.CLS_TURN
-                    grid[3, c + 2] = spec.CLS_Q_PWR if rng.random() < 0.5 else spec.CLS_Q_COIN
+                    grid[5, c + k] = spec.CLS_COIN if k in (0, w - 1) else spec.CLS_SKY
+                if enemy_cooldown <= 0:
+                    grid[6, c + w // 2] = spec.CLS_ENEMY
+                    enemy_cooldown = int(rng.integers(7, 12))
                 c += w
                 mood_rem -= w
                 pit_cooldown = max(0, pit_cooldown - w)
                 pipe_cooldown = max(0, pipe_cooldown - w)
                 enemy_cooldown = max(0, enemy_cooldown - w)
                 continue
-            elif trig in (2, 3) and c + 4 < cols - 3:
-                steps = int(rng.integers(2, 5))
-                for k in range(steps):
+            elif trig == 2 and c + 4 < cols - 3:
+                w = int(rng.integers(3, 6))
+                for k in range(w):
                     z_macro[c + k] = mood
                     z_micro[c + k] = 2
-                    h_top = max(5, 8 - k)
+                    grid[5, c + k] = spec.CLS_Q_PWR if k == w // 2 else (spec.CLS_Q_COIN if k % 2 == 1 else spec.CLS_TURN)
+                    grid[3, c + k] = spec.CLS_COIN
+                if enemy_cooldown <= 0:
+                    grid[4, c + 1] = spec.CLS_ENEMY
+                    enemy_cooldown = int(rng.integers(7, 12))
+                c += w
+                mood_rem -= w
+                pit_cooldown = max(0, pit_cooldown - w)
+                pipe_cooldown = max(0, pipe_cooldown - w)
+                enemy_cooldown = max(0, enemy_cooldown - w)
+                continue
+            elif trig == 3 and pipe_cooldown <= 0 and c + 2 < cols - 3:
+                grid[7:9, c] = spec.CLS_PIPE_L
+                grid[7:9, c + 1] = spec.CLS_PIPE_R
+                grid[5, c : c + 2] = spec.CLS_COIN
+                z_macro[c : c + 2] = mood
+                z_micro[c : c + 2] = 3
+                pipe_cooldown = 4
+                c += 2
+                mood_rem -= 2
+                continue
+
+        elif mood == 1:
+            # Mood 1: Ascending cement staircases (3..4 steps) + 2-tile canyon jumps + pipes
+            if trig in (0, 1) and c + 4 < cols - 3:
+                steps = int(rng.integers(3, 5))
+                for k in range(steps):
+                    z_macro[c + k] = mood
+                    z_micro[c + k] = 1
+                    h_top = max(6, 8 - k)
                     grid[h_top:9, c + k] = spec.CLS_CEMENT
-                    if k == steps - 1:
-                        grid[h_top - 2, c + k] = spec.CLS_COIN
+                    grid[h_top - 2, c + k] = spec.CLS_COIN
                 c += steps
                 mood_rem -= steps
                 pit_cooldown = max(0, pit_cooldown - steps)
                 pipe_cooldown = max(0, pipe_cooldown - steps)
                 enemy_cooldown = max(0, enemy_cooldown - steps)
                 continue
-
-        else:  # mood == 3
-            # Mood 3: Canyon jumps (2-tile pits) + overhead sky bridges + power-up shrines
-            if pit_cooldown <= 0 and trig == 3 and c + 3 < cols - 3:
+            elif trig == 2 and pit_cooldown <= 0 and c + 3 < cols - 3:
                 grid[9, c : c + 2] = spec.CLS_SKY
+                grid[6, c : c + 2] = spec.CLS_COIN
                 z_macro[c : c + 2] = mood
-                z_micro[c : c + 2] = 3
-                if rng.random() < 0.5:
-                    grid[5, c : c + 2] = spec.CLS_TURN
-                    grid[3, c : c + 2] = spec.CLS_COIN
-                else:
-                    grid[6, c : c + 2] = spec.CLS_COIN
-                pit_cooldown = int(rng.integers(4, 8))
+                z_micro[c : c + 2] = 2
+                pit_cooldown = 3
                 c += 2
                 mood_rem -= 2
-                pipe_cooldown = max(0, pipe_cooldown - 2)
-                enemy_cooldown = max(0, enemy_cooldown - 2)
                 continue
-            elif trig == 1 and c + 3 < cols - 3:
-                grid[5, c] = spec.CLS_TURN
-                grid[5, c + 1] = spec.CLS_Q_PWR
-                grid[5, c + 2] = spec.CLS_TURN
-                grid[3, c + 1] = spec.CLS_COIN
+            elif trig == 3 and pipe_cooldown <= 0 and c + 2 < cols - 3:
+                grid[6:9, c] = spec.CLS_PIPE_L
+                grid[6:9, c + 1] = spec.CLS_PIPE_R
+                grid[4, c : c + 2] = spec.CLS_COIN
+                z_macro[c : c + 2] = mood
+                z_micro[c : c + 2] = 3
+                pipe_cooldown = 4
+                c += 2
+                mood_rem -= 2
+                continue
+
+        elif mood == 2:
+            # Mood 2 (Sky-Island): Floating double-deck bridges + frequent 2-tile canyon gaps + power-ups!
+            if trig in (0, 1) and pit_cooldown <= 0 and c + 3 < cols - 3:
+                grid[9, c : c + 2] = spec.CLS_SKY
+                grid[5, c : c + 2] = spec.CLS_TURN
+                grid[3, c : c + 2] = spec.CLS_COIN
+                z_macro[c : c + 2] = mood
+                z_micro[c : c + 2] = 1
+                pit_cooldown = 2
+                c += 2
+                mood_rem -= 2
+                continue
+            elif trig == 2 and c + 4 < cols - 3:
+                w = int(rng.integers(3, 6))
+                for k in range(w):
+                    z_macro[c + k] = mood
+                    z_micro[c + k] = 2
+                    grid[5, c + k] = spec.CLS_TURN if k % 2 == 0 else spec.CLS_Q_COIN
+                    grid[2, c + k] = spec.CLS_Q_PWR if k == w // 2 else spec.CLS_TURN
+                    grid[0, c + k] = spec.CLS_COIN
+                c += w
+                mood_rem -= w
+                pit_cooldown = max(0, pit_cooldown - w)
+                continue
+            elif trig == 3 and enemy_cooldown <= 0:
+                grid[8, c] = spec.CLS_ENEMY
+                grid[5, c] = spec.CLS_Q_PWR
+                enemy_cooldown = 7
+
+        else:  # mood == 3
+            # Mood 3 (Twilight Gauntlet): Tall pipes + cement plinths + ?-block shrines + canyon pits
+            if trig in (0, 1) and pipe_cooldown <= 0 and c + 2 < cols - 3:
+                p_top = int(rng.choice([6, 7]))
+                grid[p_top:9, c] = spec.CLS_PIPE_L
+                grid[p_top:9, c + 1] = spec.CLS_PIPE_R
+                grid[p_top - 2, c : c + 2] = spec.CLS_COIN
+                z_macro[c : c + 2] = mood
+                z_micro[c : c + 2] = 1
+                pipe_cooldown = 3
+                c += 2
+                mood_rem -= 2
+                continue
+            elif trig == 2 and c + 3 < cols - 3:
+                grid[7:9, c : c + 3] = spec.CLS_CEMENT
+                grid[4, c] = spec.CLS_TURN
+                grid[4, c + 1] = spec.CLS_Q_PWR
+                grid[4, c + 2] = spec.CLS_TURN
+                grid[2, c + 1] = spec.CLS_COIN
+                if enemy_cooldown <= 0:
+                    grid[6, c + 1] = spec.CLS_ENEMY
+                    enemy_cooldown = 7
                 z_macro[c : c + 3] = mood
-                z_micro[c : c + 3] = 1
+                z_micro[c : c + 3] = 2
                 c += 3
                 mood_rem -= 3
+                continue
+            elif trig == 3 and pit_cooldown <= 0 and c + 3 < cols - 3:
+                grid[9, c : c + 2] = spec.CLS_SKY
+                grid[5, c : c + 2] = spec.CLS_COIN
+                z_macro[c : c + 2] = mood
+                z_micro[c : c + 2] = 3
+                pit_cooldown = 3
+                c += 2
+                mood_rem -= 2
                 continue
 
         c += 1

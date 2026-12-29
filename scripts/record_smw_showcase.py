@@ -627,9 +627,11 @@ emu.addEventCallback(function()
   local end_t = emu.read(0x1493, W)
   if cnt >= 1 and cnt <= 3 and gm == 0x14 and stg_start_f[cnt] == 0 then stg_start_f[cnt] = f end
 
-  -- In the showcase, after 520 frames (~8.5s) of Stage #2, chain cleanly into Stage #3 (Azure Sky-Island!)
-  -- so the viewer sees ALL 3 DISTINCT VISUAL BIOMES in one ~70s showcase!
-  if cnt == 2 and stg_start_f[2] > 0 and (f - stg_start_f[2]) == 520 then
+  -- Showcase pacing: ~10s (600 SNES frames @ 1x) per distinct biome so Glitch + Logo + ALL 3 BIOMES fit in <=56s!
+  if cnt == 1 and stg_start_f[1] > 0 and (f - stg_start_f[1]) == 600 then
+    emu.write(0x0100, 0x10, W)
+    emu.write(0x141A, 0x00, W)
+  elseif cnt == 2 and stg_start_f[2] > 0 and (f - stg_start_f[2]) == 600 then
     emu.write(0x0100, 0x10, W)
     emu.write(0x141A, 0x00, W)
   end
@@ -637,32 +639,42 @@ emu.addEventCallback(function()
   local step = 2
   local spd = ""
   if f < 220 then step = 0
-  elseif not in_yi2_ace then step = 4; spd = " (2x)"
+  elseif not in_yi2_ace then step = 8; spd = " (4x)"
   elseif not ace_done then
-    if f < 3100 then step = 6; spd = " (3x)"
+    if f < 3180 then step = 10; spd = " (5x)"
     else step = 2; spd = " (1x)" end
-  elseif cnt == 0 then step = 4; spd = " (2x)"
+  elseif cnt == 0 then step = 6; spd = " (3x)"
+  elseif gm == 0x11 or gm == 0x10 then step = 0
   else step = 2; spd = "" end
 
   local is_ace_freeze = (f == 3336)
   if (step > 0 and (f % step == 0)) or is_ace_freeze then
     local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
     local buf = emu.getScreenBuffer()
-    local t = {{}}
-    for i = 1, #buf do t[i] = string.format("%06X", buf[i] & 0xFFFFFF) end
-    print(string.format(
-      "VFRAME %d %d %d %d %d %d %d %d %d %d %d %d %d %s %s",
-      f, gm, cnt, seed_u16, mx, end_t, last_mask,
-      in_yi2_ace and 1 or 0, ace_done and 1 or 0,
-      stg_start_f[1], stg_start_f[2], stg_start_f[3],
-      is_ace_freeze and 1 or 0,
-      spd == "" and "-" or spd:gsub(" ", "_"),
-      table.concat(t)
-    ))
+    -- Skip pure-black force-blank frames during GM $12 forge (keep live Pixel-Art Splash Logo!)
+    local skip_blk = false
+    if gm == 0x12 and not is_ace_freeze then
+      local non_blk = 0
+      for i = 1, #buf, 128 do if (buf[i] & 0xFFFFFF) ~= 0 then non_blk = non_blk + 1; break end end
+      if non_blk == 0 then skip_blk = true end
+    end
+    if not skip_blk then
+      local t = {{}}
+      for i = 1, #buf do t[i] = string.format("%06X", buf[i] & 0xFFFFFF) end
+      print(string.format(
+        "VFRAME %d %d %d %d %d %d %d %d %d %d %d %d %d %s %s",
+        f, gm, cnt, seed_u16, mx, end_t, last_mask,
+        in_yi2_ace and 1 or 0, ace_done and 1 or 0,
+        stg_start_f[1], stg_start_f[2], stg_start_f[3],
+        is_ace_freeze and 1 or 0,
+        spd == "" and "-" or spd:gsub(" ", "_"),
+        table.concat(t)
+      ))
+    end
   end
 
-  if stg_start_f[3] > 0 and (f - stg_start_f[3]) >= 450 then emu.stop(0) end
-  if f >= 5400 then emu.stop(0) end
+  if stg_start_f[3] > 0 and (f - stg_start_f[3]) >= 480 then emu.stop(0) end
+  if f >= 8200 then emu.stop(0) end
 end, emu.eventType.endFrame)
 """
         lua_path = tdir / "capture_snes.lua"
