@@ -14,6 +14,8 @@ elif [[ -n "${VIRTUAL_ENV:-}" && -x "$VIRTUAL_ENV/bin/python" ]]; then
   PY="$VIRTUAL_ENV/bin/python"
 elif [[ -x "$REPO_ROOT/venv/bin/python" ]]; then
   PY="$REPO_ROOT/venv/bin/python"
+elif [[ -x "$REPO_ROOT/.venv/bin/python" ]]; then
+  PY="$REPO_ROOT/.venv/bin/python"
 else
   PY="$(command -v python3 || echo python)"
 fi
@@ -85,7 +87,16 @@ if [[ ! -f "$ROM_PATH" ]]; then
 fi
 
 if [[ "$MODE" == "ace" ]]; then
+  if ! "$PY" -c "import numpy" >/dev/null 2>&1; then
+    echo "Error: Python ($PY) is missing 'numpy'. Run: python3 -m venv venv && ./venv/bin/pip install -r requirements.txt" >&2
+    exit 1
+  fi
   exec "$PY" "$REPO_ROOT/src/smw_auto_ace_play.py" --rom "$ROM_PATH" --mesen "$MESEN"
+fi
+
+if ! "$PY" -c "import numpy" >/dev/null 2>&1; then
+  echo "Error: Python ($PY) is missing 'numpy'. Run: python3 -m venv venv && ./venv/bin/pip install -r requirements.txt" >&2
+  exit 1
 fi
 
 OUT_ROM="$REPO_ROOT/roms/smw_neural_infinite.sfc"

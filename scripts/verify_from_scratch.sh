@@ -9,6 +9,10 @@ cd "$REPO_ROOT"
 if [[ -z "${PYTHON:-}" ]]; then
   if [[ -n "${VIRTUAL_ENV:-}" && -x "$VIRTUAL_ENV/bin/python" ]]; then
     PYTHON="$VIRTUAL_ENV/bin/python"
+  elif [[ -x "$REPO_ROOT/venv/bin/python" ]]; then
+    PYTHON="$REPO_ROOT/venv/bin/python"
+  elif [[ -x "$REPO_ROOT/.venv/bin/python" ]]; then
+    PYTHON="$REPO_ROOT/.venv/bin/python"
   elif command -v python3 >/dev/null 2>&1; then
     PYTHON="python3"
   else
