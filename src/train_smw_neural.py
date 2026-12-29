@@ -378,19 +378,19 @@ def apply_minimal_guardrail(raw_grid: np.ndarray) -> tuple[np.ndarray, int]:
         for r in range(rows - 1):
             t = int(grid[r, col])
             if t == spec.CLS_PIPE_L:
-                if col >= cols - 2:
+                if col >= cols - 3:
                     grid[r, col] = spec.CLS_SKY
                     edits += 1
                 else:
                     if int(grid[r, col + 1]) != spec.CLS_PIPE_R:
                         grid[r, col + 1] = spec.CLS_PIPE_R
                         edits += 1
-                    # Clear pipe-top headroom if this is the top of the pipe
+                    # Clear pipe-top headroom if this is the top of the pipe (never erase adjacent PIPE_R)
                     if r > 0 and int(grid[r - 1, col]) != spec.CLS_PIPE_L:
                         if int(grid[r - 1, col]) != spec.CLS_SKY:
                             grid[r - 1, col] = spec.CLS_SKY
                             edits += 1
-                        if col > 0 and int(grid[r - 1, col - 1]) not in (spec.CLS_SKY, spec.CLS_COIN):
+                        if col > 0 and int(grid[r - 1, col - 1]) not in (spec.CLS_SKY, spec.CLS_COIN, spec.CLS_PIPE_R):
                             grid[r - 1, col - 1] = spec.CLS_SKY
                             edits += 1
                     if r + 1 < rows - 1:

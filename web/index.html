@@ -271,7 +271,7 @@
     <div class="badge">100% LOCAL · ZERO UPLOADS · ZERO NINTENDO BYTES · REAL 65C816 PIXEL-ART SPLASH</div>
     <h1>NEURAL SMW (1990 SNES)</h1>
     <p class="lead">
-      Injects a 4,032-byte <strong>phase-free per-tile 65C816 neural level &amp; enemy generator</strong> (0 column templates, 1,120 neural tiles/stage)
+      Injects a 4,036-byte <strong>phase-free per-tile 65C816 neural level &amp; enemy generator</strong> (0 column templates, 1,120 neural tiles/stage)
       + custom 16-bit Pixel-Art Splash Logo + 4 visual/musical biomes into your legally dumped
       <code>Super Mario World</code> cartridge (USA, Japan 1990, or Europe/PAL).
     </p>
@@ -312,12 +312,23 @@
       </div>
 
       <div class="actions">
-        <a id="download-rom-btn" class="btn btn-primary" download="smw_neural_infinite.sfc" hidden>
+        <button type="button" id="play-browser-btn" class="btn btn-primary" hidden>
+          ▶ Play Patched SMW Right Here in Browser (Snes9x WASM)
+        </button>
+        <a id="download-rom-btn" class="btn btn-cyan" download="smw_neural_infinite.sfc" hidden>
           Download smw_neural_infinite.sfc (524,288 B)
         </a>
         <a id="download-ace-btn" class="btn btn-cyan" href="./smw_auto_ace_mesen.lua" download="smw_auto_ace_mesen.lua">
           Download Autonomous Glitch-to-Player Mesen 2 Script (.lua)
         </a>
+      </div>
+
+      <div id="browser-snes-wrap" hidden style="margin-top:16px;border:2px solid var(--green);border-radius:10px;padding:12px;background:#050811;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-family:var(--mono);font-size:12px;color:var(--green);">
+          <span>LIVE IN-BROWSER SNES9X WASM · 100% LOCAL RAM (ROM NEVER UPLOADED)</span>
+          <span style="color:var(--muted);">Arrows=Move · Z=Jump · X=Run · A=Spin · Enter=Start</span>
+        </div>
+        <canvas id="browser-snes-canvas" width="512" height="448" style="width:100%;max-width:640px;display:block;margin:0 auto;image-rendering:pixelated;border-radius:6px;background:#000;"></canvas>
       </div>
 
       <div class="handover-box">
@@ -452,6 +463,28 @@
             grid[r][col] = bestC;
           }
         }
+        // Apply the same minimal pipe-pairing & floor guardrail as 65C816 Pass 2
+        for (let col = 0; col < cols; col++) {
+          for (let r = 0; r < 9; r++) {
+            if (grid[r][col] === 7) {
+              if (col >= cols - 1) grid[r][col] = 0;
+              else {
+                grid[r][col + 1] = 8;
+                if (r + 1 < 9) { grid[r + 1][col] = 7; grid[r + 1][col + 1] = 8; }
+              }
+            } else if (grid[r][col] === 8 && (col === 0 || grid[r][col - 1] !== 7)) {
+              grid[r][col] = 0;
+            }
+          }
+        }
+        let pitRun = 0;
+        for (let col = 0; col < cols; col++) {
+          const mustSolid = col < 2 || col >= cols - 2 || grid[8][col] === 7 || grid[8][col] === 8 || pitRun >= 2;
+          if (grid[9][col] !== 1) {
+            if (mustSolid) { grid[9][col] = 1; pitRun = 0; }
+            else { grid[9][col] = 0; pitRun++; }
+          } else pitRun = 0;
+        }
         return grid;
       }
 
@@ -578,14 +611,27 @@
         const nReloc24 = view.getUint16(18, true);
         const codeLen = view.getUint32(20, true);
         const expectedLen = 24 + (nReloc16 + nReloc24) * 2 + codeLen;
-        if (buf.byteLength < expectedLen || w1RelOff + 658 > codeLen) {
-          throw new Error("Corrupt or truncated SMW2 patch bundle payload.");
+        if (
+          buf.byteLength !== expectedLen ||
+          romSize !== 524288 ||
+          gm0bRelOff >= codeLen ||
+          w1RelOff + 658 > codeLen
+        ) {
+          throw new Error("Corrupt or invalid SMW2 patch bundle payload.");
         }
         let pos = 24;
         const relocs16 = [];
-        for (let i = 0; i < nReloc16; i++, pos += 2) relocs16.push(view.getUint16(pos, true));
+        for (let i = 0; i < nReloc16; i++, pos += 2) {
+          const off = view.getUint16(pos, true);
+          if (off + 2 > codeLen) throw new Error("Out-of-bounds 16-bit relocation offset.");
+          relocs16.push(off);
+        }
         const relocs24 = [];
-        for (let i = 0; i < nReloc24; i++, pos += 2) relocs24.push(view.getUint16(pos, true));
+        for (let i = 0; i < nReloc24; i++, pos += 2) {
+          const off = view.getUint16(pos, true);
+          if (off + 3 > codeLen) throw new Error("Out-of-bounds 24-bit relocation offset.");
+          relocs24.push(off);
+        }
         const code = bytes.slice(pos, pos + codeLen);
         const i8 = new Int8Array(code.buffer, code.byteOffset + w1RelOff, 658);
         const weights = {
@@ -738,10 +784,13 @@
           view.setUint16(0x7fdc, comp, true);
           view.setUint16(0x7fde, sum, true);
 
+          const playBrowserBtn = document.getElementById("play-browser-btn");
           if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
           lastBlobUrl = URL.createObjectURL(new Blob([out], { type: "application/octet-stream" }));
+          window.__smwPatchedBytes = out;
           downloadRomBtn.href = lastBlobUrl;
           downloadRomBtn.hidden = false;
+          playBrowserBtn.hidden = false;
 
           const dt = (performance.now() - t0).toFixed(1);
           const hdr = strippedHeader ? " (auto-stripped 512 B SMC copier header)" : "";
@@ -763,6 +812,28 @@
         e.preventDefault();
         dropzone.classList.remove("dragover");
         if (e.dataTransfer?.files?.[0]) handleFile(e.dataTransfer.files[0]);
+      });
+
+      document.getElementById("play-browser-btn").addEventListener("click", async () => {
+        const romBytes = window.__smwPatchedBytes;
+        if (!romBytes) return;
+        const wrap = document.getElementById("browser-snes-wrap");
+        const canvas = document.getElementById("browser-snes-canvas");
+        wrap.hidden = false;
+        setStatus("Loading Snes9x WASM core locally (ROM stays 100% in browser RAM)...", "ok");
+        try {
+          const { Nostalgist } = await import("https://esm.sh/nostalgist@0.17.1");
+          if (window.__smwNostalgist) await window.__smwNostalgist.exit({ removeCanvas: false });
+          const romFile = new File([romBytes], "smw_neural_infinite.sfc", { type: "application/octet-stream" });
+          window.__smwNostalgist = await Nostalgist.launch({
+            core: "snes9x",
+            rom: romFile,
+            element: canvas,
+          });
+          setStatus("LIVE IN-BROWSER SNES RUNNING! Enter Yoshi's Island 2 -> NEURAL SMW Splash Logo -> press Enter (START)!", "ok");
+        } catch (err) {
+          setStatus(`In-browser SNES launch failed (${err.message}). Use the Download .sfc button to play offline in Mesen 2.`, "err");
+        }
       });
 
       loadBundle();
