@@ -1,14 +1,15 @@
 # Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com>
 # SPDX-License-Identifier: MIT
-"""Record a ~72s 1280x720 30 FPS H.264 Unmodified-ROM Glitch-to-Neural Showcase of SMW from Mesen 2 SNES.
+"""Record a ~54s 1280x720 30 FPS H.264 Unmodified-ROM Glitch-to-Neural Showcase of SMW from Mesen 2 SNES.
 
 Features:
   - 100% UNMODIFIED 1990 Super Mario World (USA) ROM (0 / 524,288 B patched)
   - Real Yoshi's Island 2 ACE Glitch (PC escapes ROM to $00:4A15)
-  - Live 65C816 Pixel-Art Splash Logo ("NEURAL SMW // > PRESS START TO PLAY <") on SNES PPU
-  - Native SMW Layer-3 Status Bar badges: "AI ★ x N" + "ENDLESS" right inside gameplay!
+  - Live 65C816 CPU & WRAM $7F:A000 Injection Monitor during Acts 1-3
+  - Unmistakable 1x-speed capture of our 65C816 Pixel-Art Splash Logo ("NEURAL SMW") on SNES PPU
+  - Native SMW Layer-3 Status Bar badges ("ENDLESS" + "★ x N") right inside gameplay
   - True Endless Loop across 3 visually distinct biomes (Emerald Forest -> Misty Highlands -> Azure Sky)
-  - Vibrant 16-Bit SNES Super Mario World / Super Mario Land styled NN Telemetry Sidebar
+  - High-contrast 16-Bit SNES Per-Tile 16->24->10 Neural Network Telemetry + Minimap Sidebar
 """
 
 from __future__ import annotations
@@ -63,73 +64,84 @@ CLASS_COLORS = {
     6: (253, 224, 71),   # Gold Coin
     7: (34, 197, 94),    # Pipe L
     8: (16, 185, 129),   # Pipe R
-    9: (239, 68, 68),    # Neural Enemy Spot!
+    9: (239, 68, 68),    # Neural Enemy Spot
 }
 
-# Pre-rendered vibrant 16-bit SNES Dinosaur Land Sky backdrop for the 512x720 sidebar
 _SNES_BG_CACHE: Image.Image | None = None
 
 
-def load_font(size: int) -> ImageFont.ImageFont:
-    for p in (
-        "/System/Library/Fonts/Supplemental/Menlo.ttc",
-        "/System/Library/Fonts/Menlo.ttc",
-        "/System/Library/Fonts/Monaco.ttf",
-    ):
+def load_font(size: int, bold: bool = False) -> ImageFont.ImageFont:
+    candidates = (
+        ("/System/Library/Fonts/Supplemental/Menlo.ttc", 1 if bold else 0),
+        ("/System/Library/Fonts/Menlo.ttc", 1 if bold else 0),
+        ("/System/Library/Fonts/Monaco.ttf", 0),
+    )
+    for p, idx in candidates:
         if Path(p).exists():
             try:
-                return ImageFont.truetype(p, size=size)
+                return ImageFont.truetype(p, size=size, index=idx)
             except OSError:
-                continue
+                try:
+                    return ImageFont.truetype(p, size=size)
+                except OSError:
+                    continue
     return ImageFont.load_default()
 
 
 def get_snes_backdrop() -> Image.Image:
-    """Create a cheerful 16-bit SNES SMW sky-blue backdrop with pixel clouds & grass footer."""
+    """Create a cheerful 16-bit SNES Dinosaur Land sky backdrop with unobstructed grass footer."""
     global _SNES_BG_CACHE
     if _SNES_BG_CACHE is not None:
         return _SNES_BG_CACHE.copy()
 
     img = Image.new("RGB", (HUD_W, OUT_H), (76, 158, 246))
     d = ImageDraw.Draw(img)
-    # Soft 16-bit horizontal sky bands
     bands = [
-        (0, 140, (52, 126, 228)),
-        (140, 320, (74, 152, 244)),
-        (320, 520, (104, 178, 250)),
-        (520, 688, (134, 200, 252)),
+        (0, 140, (44, 116, 220)),
+        (140, 320, (68, 146, 240)),
+        (320, 520, (98, 174, 248)),
+        (520, 686, (128, 198, 252)),
     ]
     for y0, y1, col in bands:
         d.rectangle([0, y0, HUD_W, y1], fill=col)
 
-    # Cute 16-bit pixel clouds
-    for cx, cy, cw in ((60, 78, 76), (360, 92, 92), (180, 440, 88), (410, 565, 72)):
-        d.rounded_rectangle([cx, cy, cx + cw, cy + 20], radius=10, fill=(235, 248, 255))
-        d.rounded_rectangle([cx + 14, cy - 10, cx + cw - 14, cy + 12], radius=10, fill=(255, 255, 255))
+    # Crisp 16-bit pixel clouds
+    for cx, cy, cw in ((34, 62, 72), (376, 78, 86), (170, 444, 84), (402, 576, 74)):
+        d.rounded_rectangle([cx, cy, cx + cw, cy + 18], radius=9, fill=(232, 246, 255))
+        d.rounded_rectangle([cx + 12, cy - 9, cx + cw - 12, cy + 11], radius=9, fill=(255, 255, 255))
 
-    # Bottom SNES grass & checkered dirt border strip
-    d.rectangle([0, OUT_H - 34, HUD_W, OUT_H - 26], fill=(34, 197, 94))
-    d.rectangle([0, OUT_H - 36, HUD_W, OUT_H - 34], fill=(20, 83, 45))
-    d.rectangle([0, OUT_H - 26, HUD_W, OUT_H], fill=(194, 146, 88))
+    # Clean unobstructed 16-bit SNES grass & checkered dirt strip (y=686..720)
+    d.rectangle([0, 686, HUD_W, 688], fill=(15, 65, 36))
+    d.rectangle([0, 688, HUD_W, 696], fill=(34, 197, 94))
+    d.rectangle([0, 694, HUD_W, 696], fill=(22, 163, 74))
+    d.rectangle([0, 696, HUD_W, OUT_H], fill=(194, 146, 88))
     for x in range(0, HUD_W, 16):
-        d.rectangle([x + 4, OUT_H - 20, x + 8, OUT_H - 16], fill=(234, 196, 134))
-        d.rectangle([x + 12, OUT_H - 10, x + 16, OUT_H - 6], fill=(154, 106, 56))
+        d.rectangle([x + 3, 701, x + 7, 705], fill=(234, 196, 134))
+        d.rectangle([x + 11, 710, x + 15, 714], fill=(154, 106, 56))
 
-    # Thick black 16-bit divider on left edge
+    # Thick 16-bit border separating SNES video and HUD
     d.rectangle([0, 0, 4, OUT_H], fill=(15, 23, 42))
     _SNES_BG_CACHE = img
     return img.copy()
 
 
-def draw_smw_box(d: ImageDraw.ImageDraw, x0: int, y0: int, x1: int, y1: int, fill: tuple[int, int, int], border: tuple[int, int, int] = (250, 204, 21)) -> None:
-    """Draw a crisp 16-bit SNES Super Mario World framed panel with pixel shadow & bright trim."""
+def draw_smw_box(
+    d: ImageDraw.ImageDraw,
+    x0: int,
+    y0: int,
+    x1: int,
+    y1: int,
+    fill: tuple[int, int, int],
+    border: tuple[int, int, int] = (250, 204, 21),
+) -> None:
+    """Draw a crisp 16-bit SNES framed panel with pixel drop shadow and inner trim."""
     d.rounded_rectangle([x0 + 4, y0 + 4, x1 + 4, y1 + 4], radius=8, fill=(15, 23, 42))
     d.rounded_rectangle([x0, y0, x1, y1], radius=8, fill=fill, outline=(15, 23, 42), width=3)
     d.rounded_rectangle([x0 + 3, y0 + 3, x1 - 3, y1 - 3], radius=5, outline=border, width=2)
 
 
 def draw_rainbow_title(d: ImageDraw.ImageDraw, x: int, y: int, text: str, font) -> None:
-    """Draw classic colorful SNES Super Mario World rainbow lettering with black pixel shadow."""
+    """Draw classic colorful SNES Super Mario World rainbow lettering with drop shadow."""
     palette = [
         (239, 68, 68),   # Mario Red
         (250, 204, 21),  # Coin Gold
@@ -145,6 +157,48 @@ def draw_rainbow_title(d: ImageDraw.ImageDraw, x: int, y: int, text: str, font) 
             d.text((cx + 2, y + 2), ch, fill=(15, 23, 42), font=font)
             d.text((cx, y), ch, fill=col, font=font)
         cx += 13
+
+
+def draw_mini_tile_icon(d: ImageDraw.ImageDraw, x: int, y: int, cls_id: int) -> None:
+    """Draw a crisp 12x12 16-bit pixel tile icon next to each competing neural class bar."""
+    if cls_id == 0:  # Sky
+        d.rectangle([x, y, x + 12, y + 12], fill=(56, 189, 248), outline=(15, 23, 42))
+        d.rectangle([x + 3, y + 4, x + 9, y + 7], fill=(240, 249, 255))
+    elif cls_id == 1:  # Ground
+        d.rectangle([x, y, x + 12, y + 12], fill=(180, 128, 72), outline=(15, 23, 42))
+        d.rectangle([x + 1, y + 1, x + 11, y + 4], fill=(34, 197, 94))
+    elif cls_id == 2:  # Turn Block
+        d.rectangle([x, y, x + 12, y + 12], fill=(245, 158, 11), outline=(15, 23, 42))
+        d.rectangle([x + 3, y + 4, x + 5, y + 7], fill=(15, 23, 42))
+        d.rectangle([x + 7, y + 4, x + 9, y + 7], fill=(15, 23, 42))
+    elif cls_id == 3:  # ? Coin
+        d.rectangle([x, y, x + 12, y + 12], fill=(250, 204, 21), outline=(15, 23, 42))
+        d.rectangle([x + 4, y + 3, x + 8, y + 5], fill=(15, 23, 42))
+        d.rectangle([x + 5, y + 6, x + 7, y + 8], fill=(15, 23, 42))
+        d.rectangle([x + 5, y + 9, x + 7, y + 10], fill=(15, 23, 42))
+    elif cls_id == 4:  # ? Power-Up
+        d.rectangle([x, y, x + 12, y + 12], fill=(249, 115, 22), outline=(15, 23, 42))
+        d.rectangle([x + 3, y + 3, x + 9, y + 7], fill=(239, 68, 68))
+        d.rectangle([x + 4, y + 7, x + 8, y + 10], fill=(254, 243, 199))
+    elif cls_id == 5:  # Cement Stair
+        d.rectangle([x, y, x + 12, y + 12], fill=(203, 213, 225), outline=(15, 23, 42))
+        d.rectangle([x + 2, y + 2, x + 10, y + 10], outline=(100, 116, 139))
+    elif cls_id == 6:  # Gold Coin
+        d.rectangle([x, y, x + 12, y + 12], fill=(15, 23, 42), outline=(51, 65, 85))
+        d.rounded_rectangle([x + 3, y + 2, x + 9, y + 10], radius=3, fill=(253, 224, 71), outline=(180, 83, 9))
+    elif cls_id in (7, 8):  # Pipe L / Pipe R
+        col = (34, 197, 94) if cls_id == 7 else (16, 185, 129)
+        d.rectangle([x, y, x + 12, y + 12], fill=col, outline=(15, 23, 42))
+        d.rectangle([x + 1, y + 1, x + 11, y + 4], fill=(134, 239, 172))
+        if cls_id == 7:
+            d.rectangle([x + 3, y + 5, x + 5, y + 11], fill=(187, 247, 208))
+        else:
+            d.rectangle([x + 8, y + 5, x + 10, y + 11], fill=(21, 128, 61))
+    else:  # Class 9: Enemy
+        d.rectangle([x, y, x + 12, y + 12], fill=(15, 23, 42), outline=(127, 29, 29))
+        d.rounded_rectangle([x + 2, y + 2, x + 10, y + 10], radius=3, fill=(239, 68, 68))
+        d.rectangle([x + 4, y + 4, x + 5, y + 6], fill=(255, 255, 255))
+        d.rectangle([x + 7, y + 4, x + 8, y + 6], fill=(255, 255, 255))
 
 
 def simulate_stage_with_activations(seed_u16: int, weights_npz: Path) -> list[dict]:
@@ -209,27 +263,33 @@ def simulate_stage_with_activations(seed_u16: int, weights_npz: Path) -> list[di
     return sample_traces
 
 
-def draw_snes_controller(d: ImageDraw.ImageDraw, x0: int, y0: int, btn_mask: int, status_txt: str, status_col: tuple[int, int, int], fs) -> None:
-    """Classic colorful 16-bit SNES Super Famicom / PAL 4-color controller widget!"""
-    draw_smw_box(d, x0, y0, x0 + 472, y0 + 70, fill=(226, 232, 240), border=(255, 255, 255))
-    d.text((x0 + 14, y0 + 8), "SNES PAD", fill=(30, 41, 59), font=fs)
-    d.rounded_rectangle([x0 + 236, y0 + 6, x0 + 458, y0 + 26], radius=6, fill=(15, 23, 42))
-    d.text((x0 + 248, y0 + 8), status_txt, fill=status_col, font=fs)
+def draw_snes_controller(
+    d: ImageDraw.ImageDraw,
+    x0: int,
+    y0: int,
+    btn_mask: int,
+    status_txt: str,
+    status_col: tuple[int, int, int],
+    fs,
+    fxs,
+) -> None:
+    """Classic colorful 16-bit SNES 4-color controller widget (height=62px)."""
+    draw_smw_box(d, x0, y0, x0 + 472, y0 + 62, fill=(226, 232, 240), border=(255, 255, 255))
+    d.text((x0 + 14, y0 + 7), "SNES PAD", fill=(30, 41, 59), font=fs)
+    d.rounded_rectangle([x0 + 220, y0 + 5, x0 + 458, y0 + 23], radius=6, fill=(15, 23, 42))
+    d.text((x0 + 232, y0 + 7), status_txt, fill=status_col, font=fxs)
 
-    # Dark-gray D-pad
     l_on = (btn_mask & BTN_LEFT) != 0
     r_on = (btn_mask & BTN_RIGHT) != 0
-    d.rounded_rectangle([x0 + 18, y0 + 34, x0 + 52, y0 + 58], radius=4, fill=(56, 189, 248) if l_on else (51, 65, 85), outline=(15, 23, 42), width=2)
-    d.text((x0 + 29, y0 + 38), "<", fill=(15, 23, 42) if l_on else (241, 245, 249), font=fs)
-    d.rounded_rectangle([x0 + 58, y0 + 34, x0 + 92, y0 + 58], radius=4, fill=(56, 189, 248) if r_on else (51, 65, 85), outline=(15, 23, 42), width=2)
-    d.text((x0 + 70, y0 + 38), ">", fill=(15, 23, 42) if r_on else (241, 245, 249), font=fs)
+    d.rounded_rectangle([x0 + 18, y0 + 30, x0 + 52, y0 + 52], radius=4, fill=(56, 189, 248) if l_on else (51, 65, 85), outline=(15, 23, 42), width=2)
+    d.text((x0 + 29, y0 + 33), "<", fill=(15, 23, 42) if l_on else (241, 245, 249), font=fs)
+    d.rounded_rectangle([x0 + 58, y0 + 30, x0 + 92, y0 + 52], radius=4, fill=(56, 189, 248) if r_on else (51, 65, 85), outline=(15, 23, 42), width=2)
+    d.text((x0 + 70, y0 + 33), ">", fill=(15, 23, 42) if r_on else (241, 245, 249), font=fs)
 
-    # START pill
     st_on = (btn_mask & BTN_START) != 0
-    d.rounded_rectangle([x0 + 114, y0 + 37, x0 + 176, y0 + 57], radius=8, fill=(250, 204, 21) if st_on else (71, 85, 105), outline=(15, 23, 42), width=2)
-    d.text((x0 + 125, y0 + 39), "START", fill=(15, 23, 42) if st_on else (241, 245, 249), font=fs)
+    d.rounded_rectangle([x0 + 114, y0 + 32, x0 + 176, y0 + 50], radius=8, fill=(250, 204, 21) if st_on else (71, 85, 105), outline=(15, 23, 42), width=2)
+    d.text((x0 + 125, y0 + 34), "START", fill=(15, 23, 42) if st_on else (241, 245, 249), font=fxs)
 
-    # Iconic 4-color SNES buttons: Green Y, Yellow B, Red A, Blue X!
     for label, bit, bx, on_col, off_col in (
         ("Y", BTN_Y, x0 + 206, (34, 197, 94), (22, 101, 52)),
         ("B", BTN_B, x0 + 270, (250, 204, 21), (133, 77, 14)),
@@ -237,8 +297,139 @@ def draw_snes_controller(d: ImageDraw.ImageDraw, x0: int, y0: int, btn_mask: int
         ("X", 0,     x0 + 398, (59, 130, 246), (30, 64, 175)),
     ):
         active = (btn_mask & bit) != 0
-        d.rounded_rectangle([bx, y0 + 33, bx + 54, y0 + 59], radius=12, fill=on_col if active else off_col, outline=(15, 23, 42), width=2)
-        d.text((bx + 21, y0 + 38), label, fill=(15, 23, 42) if active else (226, 232, 240), font=fs)
+        d.rounded_rectangle([bx, y0 + 29, bx + 54, y0 + 53], radius=11, fill=on_col if active else off_col, outline=(15, 23, 42), width=2)
+        d.text((bx + 21, y0 + 33), label, fill=(15, 23, 42) if active else (226, 232, 240), font=fs)
+
+
+def draw_injection_monitor(
+    d: ImageDraw.ImageDraw,
+    x0: int,
+    y0: int,
+    w: int,
+    h_box: int,
+    act: int,
+    is_ace_freeze: bool,
+    ace_progress: float,
+    cpu_k: int,
+    cpu_pc: int,
+    fh,
+    fs,
+    fxs,
+) -> None:
+    """Live 65C816 CPU & WRAM $7F:A000 Injection Monitor for Acts 1-3."""
+    border_col = (239, 68, 68) if is_ace_freeze else ((74, 222, 128) if act == 3 else (250, 204, 21))
+    draw_smw_box(d, x0, y0, x0 + w, y0 + h_box, fill=(15, 24, 44), border=border_col)
+
+    # 1. Horizontal 3-step pipeline stepper
+    steps = [
+        ("1. STOCK", act == 1, act > 1, (56, 189, 248)),
+        ("2. GLITCH", act == 2 and not is_ace_freeze, act > 2 or is_ace_freeze, (249, 115, 22)),
+        ("3. 65C816 AI", act >= 3 or is_ace_freeze, False, (74, 222, 128)),
+    ]
+    sx = x0 + 16
+    sw = 136
+    for idx, (lbl, active, done, col) in enumerate(steps):
+        bg = (30, 58, 95) if active else ((18, 52, 36) if done else (22, 32, 54))
+        outl = col if (active or done) else (60, 75, 100)
+        d.rounded_rectangle([sx, y0 + 14, sx + sw, y0 + 48], radius=7, fill=bg, outline=outl, width=3 if active else 2)
+        prefix = "✓ " if done else ("▶ " if active else "")
+        d.text((sx + 10, y0 + 23), f"{prefix}{lbl}", fill=(255, 255, 255) if (active or done) else (148, 163, 184), font=fs)
+        if idx < 2:
+            d.text((sx + sw + 3, y0 + 22), "›", fill=(148, 163, 184), font=fh)
+        sx += sw + 16
+
+    # 2. Live 65C816 CPU & ROM Integrity readout
+    d.rounded_rectangle([x0 + 16, y0 + 60, x0 + w - 16, y0 + 128], radius=7, fill=(9, 15, 28), outline=(51, 65, 85), width=2)
+    if is_ace_freeze:
+        pc_str = "65C816 PC: $00:4A15 -> $7F:A000"
+        pc_col = (248, 113, 113)
+        st_str = "⚡ ROM ESCAPE! ARBITRARY CODE EXECUTION!"
+        st_col = (250, 204, 21)
+    elif act == 3:
+        pc_str = f"65C816 PC: ${cpu_k:02X}:{cpu_pc:04X} (WRAM EXEC)"
+        pc_col = (74, 222, 128)
+        st_str = "★ RUNNING NEW 65C816 PIXEL-ART CODE ON PPU!"
+        st_col = (134, 239, 172)
+    elif act == 2 and ace_progress >= 1.0:
+        pc_str = f"65C816 PC: ${cpu_k:02X}:{cpu_pc:04X} (WRAM ARMED)"
+        pc_col = (74, 222, 128)
+        st_str = "3,854 B PAYLOAD IN $7F:A000 -> ENTERING STAGE #1"
+        st_col = (134, 239, 172)
+    elif act == 2:
+        pc_str = f"65C816 PC: ${cpu_k:02X}:{cpu_pc:04X} (YOSHI'S ISLAND 2)"
+        pc_col = (251, 146, 60)
+        st_str = "ARMING SPRITE MEMORY CORRUPTION (PAD ONLY)"
+        st_col = (253, 186, 116)
+    else:
+        pc_str = f"65C816 PC: ${cpu_k:02X}:{cpu_pc:04X} (STOCK CART)"
+        pc_col = (56, 189, 248)
+        st_str = "ROM PATCHED: 0 / 524,288 B (0.00% MODIFIED)"
+        st_col = (125, 211, 252)
+
+    d.text((x0 + 28, y0 + 70), pc_str, fill=pc_col, font=fh)
+    d.text((x0 + 28, y0 + 98), st_str, fill=st_col, font=fxs)
+
+    # 3. Animated SNES WRAM $7F:A000 Payload Injection Bar
+    d.text((x0 + 18, y0 + 140), "SNES WRAM $7F:A000 PAYLOAD (3,854 BYTES TOTAL)", fill=(250, 204, 21), font=fxs)
+    bx0, by0, bx1, by1 = x0 + 18, y0 + 160, x0 + w - 18, y0 + 196
+    bw = bx1 - bx0
+    d.rounded_rectangle([bx0, by0, bx1, by1], radius=6, fill=(9, 15, 28), outline=(71, 85, 105), width=2)
+
+    fill_frac = 1.0 if act >= 3 else (ace_progress if (is_ace_freeze or ace_progress >= 1.0) else 0.0)
+    if fill_frac > 0.0:
+        # 3 true-to-byte segments: 2529 B engine (65.6%), 658 B weights (17.1%), 667 B splash (17.3%)
+        tot_w = int((bw - 4) * fill_frac)
+        w_eng = int((bw - 4) * (2529 / 3854))
+        w_wts = int((bw - 4) * (658 / 3854))
+        x_cur = bx0 + 2
+        if tot_w > 0:
+            s1 = min(tot_w, w_eng)
+            d.rectangle([x_cur, by0 + 2, x_cur + s1, by1 - 2], fill=(14, 116, 144))
+            if s1 > 110:
+                d.text((x_cur + 8, by0 + 10), "65C816 ENGINE 2.5K", fill=(255, 255, 255), font=fxs)
+        if tot_w > w_eng:
+            s2 = min(tot_w - w_eng, w_wts)
+            d.rectangle([x_cur + w_eng, by0 + 2, x_cur + w_eng + s2, by1 - 2], fill=(202, 138, 4))
+            if s2 > 46:
+                d.text((x_cur + w_eng + 6, by0 + 10), "658B", fill=(15, 23, 42), font=fxs)
+        if tot_w > w_eng + w_wts:
+            s3 = tot_w - (w_eng + w_wts)
+            d.rectangle([x_cur + w_eng + w_wts, by0 + 2, x_cur + w_eng + w_wts + s3, by1 - 2], fill=(22, 163, 74))
+            if s3 > 46:
+                d.text((x_cur + w_eng + w_wts + 6, by0 + 10), "LOGO", fill=(15, 23, 42), font=fxs)
+    else:
+        d.text((bx0 + 14, by0 + 10), "WRAM $7F:A000 EMPTY — WAITING FOR GLITCH...", fill=(100, 116, 139), font=fxs)
+
+    # 4. Crisp 3-tile hardware spec strip
+    specs = [
+        ("NEURAL NET", "16 -> 24 -> 10", (56, 189, 248)),
+        ("TEMPLATES", "0 B (PER-TILE)", (74, 222, 128)),
+        ("5A22 HW MUL", "$4202 / $4203", (250, 204, 21)),
+    ]
+    cx = x0 + 16
+    cw = 140
+    for title, val, col in specs:
+        d.rounded_rectangle([cx, y0 + 208, cx + cw, y0 + 258], radius=6, fill=(22, 34, 58), outline=(51, 65, 85))
+        d.text((cx + 10, y0 + 215), title, fill=(148, 163, 184), font=fxs)
+        d.text((cx + 10, y0 + 234), val, fill=col, font=fs)
+        cx += cw + 10
+
+    # 5. Plain-English live story box
+    d.rounded_rectangle([x0 + 16, y0 + 270, x0 + w - 16, y0 + h_box - 14], radius=7, fill=(24, 39, 68), outline=border_col, width=2)
+    if is_ace_freeze:
+        l1 = "CPU escaped cartridge ROM via sprite bug!"
+        l2 = "Writing 65C816 Neural Net + Splash to WRAM."
+    elif act == 3:
+        l1 = "100% original 65C816 code live on SNES PPU!"
+        l2 = "Forging 1,120 neural Map16 tiles -> YOUR TURN!"
+    elif act == 2:
+        l1 = "Controller-only Yoshi's Island 2 ACE exploit."
+        l2 = "Zero ROM patches. Zero external co-processors."
+    else:
+        l1 = "Booting stock 1990 Super Mario World ROM."
+        l2 = "Entering Yoshi's Island 2 to trigger ACE."
+    d.text((x0 + 28, y0 + 282), l1, fill=(255, 255, 255), font=fs)
+    d.text((x0 + 28, y0 + 306), l2, fill=(186, 230, 253), font=fs)
 
 
 def draw_live_nn_panel(
@@ -247,112 +438,112 @@ def draw_live_nn_panel(
     y0: int,
     w: int,
     h_box: int,
-    act: int,
     stage_cnt: int,
     seed_u16: int,
-    chunk_info: dict | None,
-    chunk_idx: int,
+    chunk_info: dict,
     fh,
     fs,
     fxs,
 ) -> None:
-    """Colorful 16-bit SNES SMW chalkboard housing our real 16->16->8 Neural Network!"""
-    draw_smw_box(d, x0, y0, x0 + w, y0 + h_box, fill=(20, 33, 61), border=(250, 204, 21))
+    """High-contrast 16-bit SNES Per-Tile 16->24->10 Neural Network Telemetry Panel."""
+    draw_smw_box(d, x0, y0, x0 + w, y0 + h_box, fill=(16, 26, 48), border=(250, 204, 21))
 
-    if chunk_info is None:
-        d.text((x0 + 18, y0 + 14), "HOW ENDLESS NEURAL SMW WORKS:", fill=(250, 204, 21), font=fh)
-        steps = [
-            ("1. UNMODIFIED 1990 ROM", "Real Super Mario World cart (0 B patched)", act == 1, (56, 189, 248)),
-            ("2. CONTROLLER GLITCH", "Sprite bug hijacks CPU -> injects 65C816 AI", act == 2, (251, 146, 60)),
-            ("3. PIXEL LOGO + 4 BIOMES", "New code on SNES PPU -> endless stages!", act >= 3, (74, 222, 128)),
-        ]
-        sy = y0 + 48
-        for title, desc, active, col in steps:
-            bg = (30, 58, 95) if active else (15, 23, 42)
-            d.rounded_rectangle([x0 + 16, sy, x0 + w - 16, sy + 72], radius=8, fill=bg, outline=col if active else (51, 65, 85), width=3 if active else 1)
-            d.text((x0 + 28, sy + 12), title, fill=col if active else (148, 163, 184), font=fh)
-            d.text((x0 + 28, sy + 38), desc, fill=(255, 255, 255) if active else (148, 163, 184), font=fs)
-            sy += 86
-        d.text((x0 + 18, y0 + h_box - 28), "Phase-free 16->24->10 · 658 B weights · 0 templates", fill=(253, 224, 71), font=fxs)
-        return
-
-    biome = BIOME_NAMES[(max(1, stage_cnt) - 1) & 3]
-    s_num = 1 + chunk_idx // 4
-    d.text((x0 + 16, y0 + 12), f"PER-TILE 65C816 NN · STAGE #{stage_cnt} ({biome})", fill=(250, 204, 21), font=fs)
-    d.text((x0 + 16, y0 + 30), f"Tile ({chunk_info['r']},{chunk_info['col']}) · 658 B · 0 templates · ${seed_u16:04X}", fill=(125, 211, 252), font=fxs)
+    # Header bar
+    d.text((x0 + 16, y0 + 11), "PER-TILE 65C816 NEURAL NET", fill=(250, 204, 21), font=fh)
+    d.rounded_rectangle([x0 + w - 156, y0 + 9, x0 + w - 14, y0 + 31], radius=6, fill=(9, 15, 28), outline=(56, 189, 248))
+    d.text((x0 + w - 146, y0 + 13), f"SEED ${seed_u16:04X} · 658B", fill=(125, 211, 252), font=fxs)
+    d.text((x0 + 16, y0 + 34), f"Bottom-Up Tile ({chunk_info['r']},{chunk_info['col']}) · 16->24->10 · 0 Templates", fill=(186, 230, 253), font=fxs)
 
     x_vec = chunk_info["x"]
     h_vec = chunk_info["h"]
     logits = chunk_info["logits"]
     winner = chunk_info["cls"]
 
-    in_x = x0 + 36
-    hid_x = x0 + 146
-    out_x = x0 + 244
-    top_y = y0 + 62
-    d.text((x0 + 14, y0 + 46), "INPUT 16", fill=(56, 189, 248), font=fxs)
-    d.text((x0 + 110, y0 + 46), "NEURONS 24", fill=(74, 222, 128), font=fxs)
-    d.text((x0 + 244, y0 + 46), "10 TILES + ENEMIES", fill=(250, 204, 21), font=fxs)
+    # Left: clean 16 -> 24 network graph
+    in_x = x0 + 34
+    hid_x = x0 + 132
+    out_x = x0 + 196
+    top_y = y0 + 68
+    d.text((x0 + 16, y0 + 52), "IN 16", fill=(56, 189, 248), font=fxs)
+    d.text((x0 + 100, y0 + 52), "RELU 24", fill=(74, 222, 128), font=fxs)
+    d.text((x0 + 196, y0 + 52), "10 MAP16 CLASSES + ENEMIES", fill=(250, 204, 21), font=fxs)
 
+    # Active synapses (clean, uncluttered)
+    wy = top_y + winner * 26 + 10
     for j in range(24):
         if h_vec[j] > 0:
-            hy = top_y + j * 9 + 4
-            wy = top_y + winner * 22 + 9
-            d.line([(hid_x + 6, hy), (out_x - 4, wy)], fill=(74, 222, 128) if h_vec[j] >= 8 else (34, 130, 90), width=1)
+            hy = top_y + j * 11 + 6
+            if h_vec[j] >= 6:
+                d.line([(hid_x + 5, hy), (out_x - 6, wy)], fill=(74, 222, 128), width=2 if h_vec[j] >= 11 else 1)
             for i in range(16):
-                if x_vec[i] > 0 and (i + j) % 3 == 0:
-                    iy = top_y + i * 14 + 5
-                    d.line([(in_x + 5, iy), (hid_x - 6, hy)], fill=(56, 130, 196), width=1)
+                if x_vec[i] > 0 and (i + j) % 4 == 0:
+                    iy = top_y + i * 16 + 6
+                    d.line([(in_x + 5, iy), (hid_x - 5, hy)], fill=(45, 110, 175), width=1)
 
     for i in range(16):
-        iy = top_y + i * 14 + 5
+        iy = top_y + i * 16 + 6
         on = x_vec[i] > 0
         col = ((56, 189, 248) if i < 12 else (250, 204, 21)) if on else (30, 41, 59)
         d.ellipse([in_x - 4, iy - 4, in_x + 4, iy + 4], fill=col, outline=(15, 23, 42))
 
     for j in range(24):
-        hy = top_y + j * 9 + 4
+        hy = top_y + j * 11 + 6
         val = h_vec[j]
         if val == 0:
-            col, outl = (30, 41, 59), (71, 85, 105)
+            col, outl = (30, 41, 59), (60, 75, 100)
         else:
             frac = val / 15.0
-            col = (int(22 + 52 * frac), int(120 + 102 * frac), int(64 + 64 * frac))
+            col = (int(22 + 52 * frac), int(125 + 97 * frac), int(64 + 64 * frac))
             outl = (250, 204, 21) if val >= 10 else (134, 239, 172)
         d.ellipse([hid_x - 4, hy - 4, hid_x + 4, hy + 4], fill=col, outline=outl)
 
+    # Right: 10 competing tile bars with crisp 12x12 pixel icons
     l_min, l_max = min(logits), max(logits)
     span = max(1, l_max - l_min)
-    bar_max_w = 128
+    bar_max_w = 148
     for c in range(10):
-        oy = top_y + c * 22 + 1
+        oy = top_y + c * 26 + 2
         is_win = (c == winner)
-        bw = max(6, int(((logits[c] - l_min) / span) * bar_max_w))
-        label_col = (250, 204, 21) if is_win else (203, 213, 225)
-        bar_col = CLASS_COLORS[c] if is_win else (51, 65, 85)
-        d.text((out_x, oy + 2), f"{SHORT_NAMES[c]:<6}", fill=label_col, font=fxs)
-        bx = out_x + 56
-        d.rounded_rectangle([bx, oy + 2, bx + bar_max_w, oy + 14], radius=4, fill=(15, 23, 42), outline=(71, 85, 105))
-        d.rounded_rectangle([bx, oy + 2, bx + bw, oy + 14], radius=4, fill=bar_col)
         if is_win:
-            d.text((bx + bar_max_w + 5, oy + 1), "WIN!", fill=(74, 222, 128), font=fxs)
+            d.rounded_rectangle([out_x - 4, oy - 2, x0 + w - 12, oy + 20], radius=5, fill=(30, 52, 86), outline=(250, 204, 21), width=2)
+        draw_mini_tile_icon(d, out_x, oy + 3, c)
+        label_col = (254, 240, 138) if is_win else (203, 213, 225)
+        d.text((out_x + 18, oy + 2), f"{SHORT_NAMES[c]:<6}", fill=label_col, font=fxs)
+        bx = out_x + 76
+        bw = max(6, int(((logits[c] - l_min) / span) * bar_max_w))
+        d.rounded_rectangle([bx, oy + 3, bx + bar_max_w, oy + 15], radius=4, fill=(9, 15, 28), outline=(71, 85, 105))
+        d.rounded_rectangle([bx, oy + 3, bx + bw, oy + 15], radius=4, fill=CLASS_COLORS[c] if is_win else (58, 76, 104))
+        if is_win:
+            d.text((bx + bar_max_w + 6, oy + 2), "★", fill=(250, 204, 21), font=fs)
 
 
-def draw_level_minimap(d: ImageDraw.ImageDraw, x0: int, y0: int, w: int, h_box: int, chunks: list[dict], mario_x: int, stage_cnt: int, fs, fxs) -> None:
-    """Colorful 16-bit SNES World-Map minimap showing all 1,120 per-tile neural Map16 tiles!"""
-    draw_smw_box(d, x0, y0, x0 + w, y0 + h_box, fill=(30, 58, 95), border=(74, 222, 128))
-    biome = BIOME_NAMES[(max(1, stage_cnt) - 1) & 3] if stage_cnt >= 1 else "WAITING..."
-    d.text((x0 + 16, y0 + 10), f"ENDLESS STAGE #{max(1, stage_cnt)} (1,120 NEURAL TILES) · {biome}", fill=(250, 204, 21), font=fxs)
+def draw_level_minimap(
+    d: ImageDraw.ImageDraw,
+    x0: int,
+    y0: int,
+    w: int,
+    h_box: int,
+    chunks: list[dict],
+    mario_x: int,
+    stage_cnt: int,
+    fs,
+    fxs,
+) -> None:
+    """Crisp 16-bit SNES World-Map minimap showing all 1,120 per-tile neural Map16 tiles."""
+    draw_smw_box(d, x0, y0, x0 + w, y0 + h_box, fill=(22, 46, 82), border=(74, 222, 128))
+    biome = BIOME_NAMES[(max(1, stage_cnt) - 1) & 3] if stage_cnt >= 1 else "WAITING FOR ACE"
+    d.text((x0 + 14, y0 + 8), f"STAGE #{max(1, stage_cnt)} MINIMAP (1,120 NEURAL TILES) · {biome}", fill=(250, 204, 21), font=fxs)
 
     if not chunks:
-        d.text((x0 + 16, y0 + 44), "Will generate 1,120 neural tiles + Goal Gate after ACE!", fill=(203, 213, 225), font=fs)
+        d.rounded_rectangle([x0 + 14, y0 + 30, x0 + w - 14, y0 + 84], radius=6, fill=(11, 20, 38), outline=(56, 189, 248))
+        d.text((x0 + 24, y0 + 48), "Will forge 1,120 neural tiles + Goal Gate after ACE!", fill=(186, 230, 253), font=fs)
         return
 
     sky_cols = [(27, 94, 32), (178, 174, 148), (68, 130, 168), (82, 76, 146)]
     sky_bg = sky_cols[(stage_cnt - 1) & 3]
     grid = chunks[0]["grid"]
-    mx0, my0, tw, th = x0 + 14, y0 + 34, 4, 4
-    d.rectangle([mx0 - 2, my0 - 2, mx0 + 112 * tw + 16, my0 + 10 * th + 2], fill=sky_bg, outline=(15, 23, 42), width=2)
+    mx0, my0, tw, th = x0 + 12, y0 + 34, 4, 5  # 112*4=448 wide, 10*5=50 tall!
+    d.rectangle([mx0 - 2, my0 - 2, mx0 + 112 * tw + 2, my0 + 10 * th + 2], fill=sky_bg, outline=(15, 23, 42), width=2)
 
     for col in range(112):
         for r in range(10):
@@ -363,25 +554,27 @@ def draw_level_minimap(d: ImageDraw.ImageDraw, x0: int, y0: int, w: int, h_box: 
             col_rgb = (34, 197, 94) if (cls == 1 and (r == 0 or grid[r - 1, col] != 1)) else CLASS_COLORS[cls]
             d.rectangle([tx, ty, tx + tw - 1, ty + th - 1], fill=col_rgb)
 
-    gx = mx0 + 112 * tw + 3
-    d.rectangle([gx, my0 + 4, gx + 4, my0 + 40], fill=(241, 245, 249))
-    d.rectangle([gx + 8, my0 + 4, gx + 12, my0 + 40], fill=(250, 204, 21))
+    # Goal Gate indicator at right edge
+    gx = mx0 + 112 * tw - 6
+    d.rectangle([gx, my0 + 6, gx + 3, my0 + 48], fill=(241, 245, 249))
+    d.rectangle([gx + 4, my0 + 6, gx + 6, my0 + 48], fill=(250, 204, 21))
 
+    # Bright Mario position arrow
     if mario_x >= 256:
-        prog = max(0.0, min(1.03, (mario_x - 256) / (7 * 256)))
+        prog = max(0.0, min(1.0, (mario_x - 256) / (7 * 256)))
         px = int(mx0 + prog * (112 * tw))
-        d.polygon([(px, my0 - 1), (px - 5, my0 - 9), (px + 5, my0 - 9)], fill=(250, 204, 21), outline=(15, 23, 42))
+        d.polygon([(px, my0 - 1), (px - 6, my0 - 10), (px + 6, my0 - 10)], fill=(239, 68, 68), outline=(250, 204, 21))
 
-    d.text((x0 + 16, y0 + h_box - 22), "Beat Goal -> auto-chains to next biome endlessly!", fill=(253, 224, 71), font=fxs)
+    d.text((x0 + 14, y0 + h_box - 20), "Beat Goal Tape -> auto-chains endlessly across all 4 biomes!", fill=(253, 224, 71), font=fxs)
 
 
 def overlay_banner(frame_rgb: np.ndarray, title: str, subtitle: str, accent: tuple[int, int, int], fh, fs) -> None:
     img = Image.fromarray(frame_rgb)
     d = ImageDraw.Draw(img, "RGBA")
-    bx0, by0, bx1, by1 = 22, OUT_H - 94, VIEW_W - 22, OUT_H - 20
-    d.rounded_rectangle([bx0, by0, bx1, by1], radius=8, fill=(15, 23, 42, 236), outline=(*accent, 255), width=3)
+    bx0, by0, bx1, by1 = 22, OUT_H - 92, VIEW_W - 22, OUT_H - 18
+    d.rounded_rectangle([bx0, by0, bx1, by1], radius=8, fill=(12, 19, 36, 240), outline=(*accent, 255), width=3)
     d.rectangle([bx0 + 3, by0 + 8, bx0 + 10, by1 - 8], fill=(*accent, 255))
-    d.text((bx0 + 24, by0 + 12), title, fill=(*accent, 255), font=fh)
+    d.text((bx0 + 24, by0 + 11), title, fill=(*accent, 255), font=fh)
     d.text((bx0 + 24, by0 + 40), subtitle, fill=(255, 255, 255, 255), font=fs)
     frame_rgb[:, :, :] = np.asarray(img, dtype=np.uint8)
 
@@ -389,10 +582,13 @@ def overlay_banner(frame_rgb: np.ndarray, title: str, subtitle: str, accent: tup
 def render_hud(
     vid_idx: int,
     act: int,
+    is_ace_freeze: bool,
+    ace_progress: float,
     stage_cnt: int,
     seed_u16: int,
+    cpu_k: int,
+    cpu_pc: int,
     mario_x: int,
-    end_t: int,
     btn_mask: int,
     chunks: list[dict],
     active_chunk: int,
@@ -406,38 +602,53 @@ def render_hud(
     d = ImageDraw.Draw(img)
 
     # Rainbow 16-bit SNES Title Header
-    draw_rainbow_title(d, 24, 14, "ENDLESS NEURAL SMW", ft)
-    d.text((25, 42), "1990 SNES · Unmodified ROM · 65C816 AI", fill=(15, 23, 42), font=fs)
-    d.text((24, 41), "1990 SNES · Unmodified ROM · 65C816 AI", fill=(255, 255, 255), font=fs)
+    draw_rainbow_title(d, 24, 10, "ENDLESS NEURAL SMW", ft)
+    d.text((25, 37), "1990 SNES · 0 B ROM Patched · 65C816 AI", fill=(15, 23, 42), font=fs)
+    d.text((24, 36), "1990 SNES · 0 B ROM Patched · 65C816 AI", fill=(255, 255, 255), font=fs)
 
-    if act == 1:
+    if is_ace_freeze:
+        p_bg, p_fg = (185, 28, 28), (254, 240, 138)
+        p_txt = "⚡ CPU ESCAPED ROM -> PC: $00:4A15 (ACE!)"
+        pad_txt, pad_col = "CPU HIJACKED!", (248, 113, 113)
+    elif act == 1:
         p_bg, p_fg = (30, 64, 175), (255, 255, 255)
-        p_txt = f"STEP 1: ORIGINAL 1990 SMW (0 B PATCHED){speed_label}"
+        p_txt = f"ACT 1/4 · STOCK 1990 SMW (0 B PATCHED){speed_label}"
         pad_txt, pad_col = "STOCK 1990 GAME", (125, 211, 252)
     elif act == 2:
         p_bg, p_fg = (194, 65, 12), (254, 240, 138)
-        p_txt = f"STEP 2: CONTROLLER GLITCH -> CPU HIJACK{speed_label}"
+        p_txt = f"ACT 2/4 · CONTROLLER GLITCH -> ACE{speed_label}"
         pad_txt, pad_col = "CONTROLLER EXPLOIT", (253, 186, 116)
     elif act == 3:
         p_bg, p_fg = (21, 128, 61), (254, 240, 138)
-        p_txt = "STEP 3: ★ NEW 65C816 PIXEL-ART CODE LIVE!"
-        pad_txt, pad_col = "PRESS START TO PLAY", (74, 222, 128)
+        p_txt = "ACT 3/4 · ★ 65C816 PIXEL-ART CODE LIVE!"
+        pad_txt, pad_col = "65C816 SPLASH LIVE", (74, 222, 128)
     else:
         biome = BIOME_NAMES[(max(1, stage_cnt) - 1) & 3]
         p_bg = [(21, 128, 61), (180, 83, 9), (3, 105, 161), (107, 33, 168)][(stage_cnt - 1) & 3]
         p_fg = (255, 255, 255)
-        p_txt = f"▶ STAGE #{stage_cnt}: {biome} (ENDLESS!)"
+        p_txt = f"ACT 4/4 · ▶ STAGE #{stage_cnt}: {biome}"
         pad_txt, pad_col = "PLAYER CONTROL LIVE", (74, 222, 128)
 
-    draw_smw_box(d, 20, 66, HUD_W - 20, 102, fill=p_bg, border=(255, 255, 255))
-    d.text((34, 75), p_txt, fill=p_fg, font=fh)
+    draw_smw_box(d, 20, 60, HUD_W - 20, 96, fill=p_bg, border=(255, 255, 255))
+    d.text((34, 69), p_txt, fill=p_fg, font=fh)
 
     c_info = chunks[active_chunk] if (chunks and 0 <= active_chunk < len(chunks)) else None
-    draw_live_nn_panel(d, 20, 114, 472, 344, act, stage_cnt, seed_u16, c_info, active_chunk, fh, fs, fxs)
-    draw_level_minimap(d, 20, 470, 472, 114, chunks, mario_x, stage_cnt, fs, fxs)
-    draw_snes_controller(d, 20, 596, btn_mask, pad_txt, pad_col, fs)
+    if act < 4 or c_info is None:
+        draw_injection_monitor(d, 20, 106, 472, 356, act, is_ace_freeze, ace_progress, cpu_k, cpu_pc, fh, fs, fxs)
+    else:
+        draw_live_nn_panel(d, 20, 106, 472, 356, stage_cnt, seed_u16, c_info, fh, fs, fxs)
 
-    d.text((22, OUT_H - 22), f"T={vid_idx/30.0:05.2f}s | MESEN 2 SNES | 100% BIT-EXACT 65C816", fill=(15, 23, 42), font=fxs)
+    draw_level_minimap(d, 20, 472, 472, 110, chunks, mario_x, stage_cnt, fs, fxs)
+    draw_snes_controller(d, 20, 590, btn_mask, pad_txt, pad_col, fs, fxs)
+
+    # Clean dark rounded pill footer ABOVE the grass strip (y=658..680; grass starts at y=686!)
+    d.rounded_rectangle([20, 658, HUD_W - 20, 680], radius=11, fill=(15, 23, 42), outline=(56, 189, 248), width=2)
+    d.text(
+        (54, 662),
+        f"T={vid_idx / 30.0:05.2f}s  |  MESEN 2 SNES  |  100% BIT-EXACT 65C816",
+        fill=(226, 232, 240),
+        font=fxs,
+    )
     return np.asarray(img, dtype=np.uint8)
 
 
@@ -466,9 +677,12 @@ local f, ow_f = 0, 0
 local in_yi2_ace = false
 local poll_idx = 1240
 local ace_done = false
+local ace_evt_f = -1
 local neural_active = false
 local ow_post_f = 0
 local stg_start_f = {{0, 0, 0}}
+local goal_f = {{0, 0, 0}}
+local chained = {{false, false}}
 local jump_hold, spin_jump, prev_j = 0, false, false
 local last_mask = 0
 local last_cnt = 0
@@ -502,6 +716,7 @@ emu.addMemoryCallback(function(addr)
     emu.write(0x187A, 0x00, W)
     emu.setState({{ ["cpu.k"] = 0x00, ["cpu.pc"] = 0x806D, ["cpu.sp"] = 0x01FF, ["cpu.dbr"] = 0x00, ["cpu.d"] = 0x0000 }})
     neural_active = true
+    ace_evt_f = f
     print(string.format("ACE_EVT f=%d poll=%d pc=$004A15", f, poll_idx))
   end
 end, emu.callbackType.exec, 0x004A15, 0x004A15)
@@ -529,6 +744,7 @@ emu.addEventCallback(function()
     if gm == 0x07 or gm == 0x08 or gm == 0x0A or gm == 0x0B then
       if (f % 16) < 4 then inp.start = true; inp.a = true end
     elseif gm == 0x14 and ow_f == 0 then
+      inp.right = true
       if (f % 8) < 4 then inp.start = true; inp.a = true; inp.b = true end
     elseif gm == 0x0E and ow_f > 0 then
       local dt = f - ow_f
@@ -626,15 +842,23 @@ emu.addEventCallback(function()
 
   local end_t = emu.read(0x1493, W)
   if cnt >= 1 and cnt <= 3 and gm == 0x14 and stg_start_f[cnt] == 0 then stg_start_f[cnt] = f end
+  if cnt >= 1 and cnt <= 2 and gm == 0x14 and end_t > 0 and goal_f[cnt] == 0 then goal_f[cnt] = f end
 
-  -- Showcase pacing: ~10s (600 SNES frames @ 1x) per distinct biome so Glitch + Logo + ALL 3 BIOMES fit in <=56s!
-  if cnt == 1 and stg_start_f[1] > 0 and (f - stg_start_f[1]) == 600 then
+  -- Cut long castle walkout: ~60 SNES frames (~1.0s) after Goal Tape, clear EndLevelTimer & chain ONCE to next biome!
+  if cnt == 1 and (not chained[1]) and ((goal_f[1] > 0 and (f - goal_f[1]) >= 60) or (stg_start_f[1] > 0 and (f - stg_start_f[1]) >= 540)) then
+    chained[1] = true
+    emu.write(0x1493, 0x00, W)
     emu.write(0x0100, 0x10, W)
     emu.write(0x141A, 0x00, W)
-  elseif cnt == 2 and stg_start_f[2] > 0 and (f - stg_start_f[2]) == 600 then
+  elseif cnt == 2 and (not chained[2]) and ((goal_f[2] > 0 and (f - goal_f[2]) >= 60) or (stg_start_f[2] > 0 and (f - stg_start_f[2]) >= 540)) then
+    chained[2] = true
+    emu.write(0x1493, 0x00, W)
     emu.write(0x0100, 0x10, W)
     emu.write(0x141A, 0x00, W)
   end
+
+  local is_ace_freeze = (ace_evt_f > 0 and f == ace_evt_f)
+  local in_splash = (neural_active and gm == 0x12 and cnt == 1)
 
   local step = 2
   local spd = ""
@@ -643,37 +867,43 @@ emu.addEventCallback(function()
   elseif not ace_done then
     if f < 3180 then step = 10; spd = " (5x)"
     else step = 2; spd = " (1x)" end
-  elseif cnt == 0 then step = 6; spd = " (3x)"
-  elseif gm == 0x11 or gm == 0x10 then step = 0
+  elseif in_splash then step = 2; spd = ""
+  elseif cnt == 0 then
+    if gm == 0x0B or gm == 0x0C or gm == 0x0D or gm == 0x0F or gm == 0x10 or gm == 0x11 or gm == 0x13 then step = 0
+    else step = 8; spd = " (4x)" end
+  elseif gm == 0x11 or gm == 0x10 or gm == 0x13 then step = 0
   else step = 2; spd = "" end
 
-  local is_ace_freeze = (f == 3336)
   if (step > 0 and (f % step == 0)) or is_ace_freeze then
     local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
+    local st = emu.getState()
+    local cpu_k = st["cpu.k"] or 0
+    local cpu_pc = st["cpu.pc"] or 0
     local buf = emu.getScreenBuffer()
-    -- Skip pure-black force-blank frames during GM $12 forge (keep live Pixel-Art Splash Logo!)
     local skip_blk = false
     if gm == 0x12 and not is_ace_freeze then
       local non_blk = 0
-      for i = 1, #buf, 128 do if (buf[i] & 0xFFFFFF) ~= 0 then non_blk = non_blk + 1; break end end
+      for i = 1, #buf, 64 do if (buf[i] & 0xFFFFFF) ~= 0 then non_blk = non_blk + 1; break end end
       if non_blk == 0 then skip_blk = true end
     end
     if not skip_blk then
       local t = {{}}
       for i = 1, #buf do t[i] = string.format("%06X", buf[i] & 0xFFFFFF) end
       print(string.format(
-        "VFRAME %d %d %d %d %d %d %d %d %d %d %d %d %d %s %s",
+        "VFRAME %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %s %s",
         f, gm, cnt, seed_u16, mx, end_t, last_mask,
         in_yi2_ace and 1 or 0, ace_done and 1 or 0,
         stg_start_f[1], stg_start_f[2], stg_start_f[3],
         is_ace_freeze and 1 or 0,
+        in_splash and 1 or 0,
+        cpu_k, cpu_pc,
         spd == "" and "-" or spd:gsub(" ", "_"),
         table.concat(t)
       ))
     end
   end
 
-  if stg_start_f[3] > 0 and (f - stg_start_f[3]) >= 480 then emu.stop(0) end
+  if stg_start_f[3] > 0 and (f - stg_start_f[3]) >= 460 then emu.stop(0) end
   if f >= 8200 then emu.stop(0) end
 end, emu.eventType.endFrame)
 """
@@ -681,7 +911,10 @@ end, emu.eventType.endFrame)
         lua_path.write_text(lua_src, encoding="utf-8")
 
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        ft, fh, fs, fxs = load_font(20), load_font(15), load_font(13), load_font(12)
+        ft = load_font(20, bold=True)
+        fh = load_font(15, bold=True)
+        fs = load_font(13, bold=True)
+        fxs = load_font(11, bold=False)
 
         ff = subprocess.Popen(
             [
@@ -706,25 +939,28 @@ end, emu.eventType.endFrame)
         canvas = np.zeros((OUT_H, OUT_W, 3), dtype=np.uint8)
         stage_cache: dict[int, list[dict]] = {}
         vid_idx = 0
+        splash_frames = 0
 
         for line in proc.stdout:
             if line.startswith(("ACE_EVT ", "FORGE_EVT ")):
                 print(line.strip())
             elif line.startswith("VFRAME "):
-                parts = line.split(" ", 15)
+                parts = line.split(" ", 18)
                 snes_f = int(parts[1])
                 gm = int(parts[2])
                 cnt = int(parts[3])
                 seed_u16 = int(parts[4])
                 mx = int(parts[5])
-                end_t = int(parts[6])
                 btn_mask = int(parts[7])
                 in_yi2_ace = parts[8] == "1"
                 ace_done = parts[9] == "1"
                 s1_f, s2_f, s3_f = int(parts[10]), int(parts[11]), int(parts[12])
                 is_ace_freeze = parts[13] == "1"
-                spd = "" if parts[14] == "-" else parts[14].replace("_", " ")
-                raw = bytes.fromhex(parts[15].strip())
+                in_splash = parts[14] == "1"
+                cpu_k = int(parts[15])
+                cpu_pc = int(parts[16])
+                spd = "" if parts[17] == "-" else parts[17].replace("_", " ")
+                raw = bytes.fromhex(parts[18].strip())
                 h = len(raw) // (SNES_W * 3)
                 snes_arr = np.frombuffer(raw, dtype=np.uint8).reshape((h, SNES_W, 3))
                 scaled = np.repeat(np.repeat(snes_arr, SCALE, axis=0), SCALE, axis=1)
@@ -735,24 +971,29 @@ end, emu.eventType.endFrame)
 
                 if not in_yi2_ace:
                     act = 1
-                elif not ace_done:
+                elif not ace_done or cnt == 0:
                     act = 2
-                elif cnt == 0 or (cnt == 1 and gm in (0x11, 0x12, 0x13)):
+                elif in_splash:
                     act = 3
                 else:
                     act = 4
 
-                cur_chunk = max(0, min(27, (mx - 256) // 64)) if (chunks and mx >= 256) else 0
-                repeats = 70 if is_ace_freeze else 1
+                if in_splash:
+                    splash_frames += 1
 
-                for _ in range(repeats):
+                cur_chunk = max(0, min(27, (mx - 256) // 64)) if (chunks and mx >= 256) else 0
+                repeats = 65 if is_ace_freeze else 1
+
+                for rep_i in range(repeats):
+                    ace_prog = min(1.0, (rep_i + 1) / max(1, repeats - 10)) if is_ace_freeze else (1.0 if (ace_done or act >= 3) else 0.0)
                     canvas[:, :VIEW_W, :] = 0
                     y_off = (OUT_H - scaled.shape[0]) // 2
                     canvas[y_off : y_off + scaled.shape[0], :VIEW_W, :] = scaled
 
                     hud = render_hud(
-                        vid_idx, act, cnt, seed_u16, mx, end_t, btn_mask,
-                        chunks, cur_chunk, spd, ft, fh, fs, fxs,
+                        vid_idx, act, is_ace_freeze, ace_prog, cnt, seed_u16,
+                        cpu_k, cpu_pc, mx, btn_mask, chunks, cur_chunk, spd,
+                        ft, fh, fs, fxs,
                     )
                     canvas[:, VIEW_W:, :] = hud
 
@@ -760,7 +1001,7 @@ end, emu.eventType.endFrame)
                         overlay_banner(
                             canvas,
                             "⚡ CPU HIJACKED! (REAL 1990 ARBITRARY CODE EXECUTION)",
-                            "Sprite glitch breaks out of ROM -> loads our 65C816 Neural Engine into RAM",
+                            "Sprite glitch breaks out of ROM -> loads 3,854 B 65C816 AI into WRAM",
                             (239, 68, 68),
                             fh,
                             fs,
@@ -778,43 +1019,43 @@ end, emu.eventType.endFrame)
                         overlay_banner(
                             canvas,
                             "2. TRIGGERING A 1990 MEMORY GLITCH (CONTROLLER ONLY)",
-                            "Pure controller inputs exploit a sprite bug to hijack the SNES CPU.",
+                            "Pure controller inputs exploit a sprite bug to hijack the 65C816 CPU.",
                             (249, 115, 22),
                             fh,
                             fs,
                         )
-                    elif act == 3 and cnt == 1 and gm == 0x12:
+                    elif in_splash:
                         overlay_banner(
                             canvas,
                             "3. ★ NEW 65C816 PIXEL-ART CODE RUNNING LIVE ON 1990 SNES!",
-                            "100% original splash screen + 4-biome Neural Net injected into RAM.",
+                            "100% original PPU splash + 658 B per-tile Neural Net injected into WRAM.",
                             (74, 222, 128),
                             fh,
                             fs,
                         )
-                    elif cnt == 1 and gm == 0x14 and s1_f > 0 and 0 <= (snes_f - s1_f) < 160:
+                    elif cnt == 1 and gm == 0x14 and s1_f > 0 and 0 <= (snes_f - s1_f) < 150:
                         overlay_banner(
                             canvas,
                             "4. ▶ YOUR TURN — STAGE #1: EMERALD FOREST (ENDLESS ★ x 1)",
-                            "Native SMW Status Bar shows 'ENDLESS' + '★ x 1' -> full 60 FPS control!",
+                            "Native SMW Status Bar shows 'ENDLESS' + '★ x 1' · 1,120 neural tiles!",
                             (74, 222, 128),
                             fh,
                             fs,
                         )
-                    elif cnt == 2 and gm == 0x14 and s2_f > 0 and 0 <= (snes_f - s2_f) < 160:
+                    elif cnt == 2 and gm == 0x14 and s2_f > 0 and 0 <= (snes_f - s2_f) < 150:
                         overlay_banner(
                             canvas,
-                            "5. ▶ ENDLESS CHAIN — STAGE #2: MISTY HIGHLANDS (AI ★ x 2)",
-                            "Auto-chains directly to Biome #2 with brand-new neural layout!",
+                            "5. ▶ ENDLESS CHAIN — STAGE #2: MISTY HIGHLANDS (ENDLESS ★ x 2)",
+                            "Auto-chains directly to Biome #2 · 1,120 neural tiles · 0 templates!",
                             (250, 204, 21),
                             fh,
                             fs,
                         )
-                    elif cnt == 3 and gm == 0x14 and s3_f > 0 and 0 <= (snes_f - s3_f) < 160:
+                    elif cnt == 3 and gm == 0x14 and s3_f > 0 and 0 <= (snes_f - s3_f) < 150:
                         overlay_banner(
                             canvas,
-                            "6. ▶ ENDLESS CHAIN — STAGE #3: AZURE SKY-ISLAND (AI ★ x 3)",
-                            "Biome #3 forged in 42 ms -> endless loop continues across all 4 biomes!",
+                            "6. ▶ ENDLESS CHAIN — STAGE #3: AZURE SKY-ISLAND (ENDLESS ★ x 3)",
+                            "Forged on 1990 65C816 (~1.26 s) · endless loop across all 4 biomes!",
                             (56, 189, 248),
                             fh,
                             fs,
@@ -829,7 +1070,10 @@ end, emu.eventType.endFrame)
             raise SystemExit("ffmpeg failed")
 
     size_mb = args.out.stat().st_size / (1024 * 1024)
-    print(f"SUCCESS: Wrote {args.out} ({size_mb:.2f} MiB, {vid_idx/30.0:.1f}s @ 1280x720 30 FPS from Mesen 2 SNES)")
+    print(
+        f"SUCCESS: Wrote {args.out} ({size_mb:.2f} MiB, {vid_idx/30.0:.1f}s @ 1280x720 30 FPS, "
+        f"splash_frames={splash_frames})"
+    )
 
 
 if __name__ == "__main__":

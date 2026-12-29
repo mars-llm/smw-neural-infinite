@@ -174,18 +174,18 @@ def generate_continuous_training_stage(
                 pipe_cooldown = max(0, pipe_cooldown - w)
                 enemy_cooldown = max(0, enemy_cooldown - w)
                 continue
-            elif trig == 2 and c + 4 < cols - 3:
-                w = int(rng.integers(3, 6))
+            elif trig == 2 and c + 3 < cols - 3:
+                w = int(rng.integers(2, 4))
                 for k in range(w):
                     z_macro[c + k] = mood
                     z_micro[c + k] = 2
-                    grid[5, c + k] = spec.CLS_Q_PWR if k == w // 2 else (spec.CLS_Q_COIN if k % 2 == 1 else spec.CLS_TURN)
+                    grid[5, c + k] = spec.CLS_Q_PWR if k == 1 else spec.CLS_TURN
                     grid[3, c + k] = spec.CLS_COIN
                 if enemy_cooldown <= 0:
-                    grid[4, c + 1] = spec.CLS_ENEMY
+                    grid[4, c] = spec.CLS_ENEMY
                     enemy_cooldown = 6
-                c += w
-                mood_rem -= w
+                c += w + 1  # Force at least 1-col open sky gap after bridge!
+                mood_rem -= w + 1
                 pit_cooldown = max(0, pit_cooldown - w)
                 pipe_cooldown = max(0, pipe_cooldown - w)
                 enemy_cooldown = max(0, enemy_cooldown - w)
@@ -250,19 +250,19 @@ def generate_continuous_training_stage(
                 c += 2
                 mood_rem -= 2
                 continue
-            elif trig == 2 and c + 4 < cols - 3:
-                w = int(rng.integers(3, 6))
+            elif trig == 2 and c + 3 < cols - 3:
+                w = int(rng.integers(2, 4))
                 for k in range(w):
                     z_macro[c + k] = mood
                     z_micro[c + k] = 2
-                    grid[5, c + k] = spec.CLS_TURN if k % 2 == 0 else spec.CLS_Q_COIN
-                    grid[2, c + k] = spec.CLS_Q_PWR if k == w // 2 else spec.CLS_TURN
+                    grid[5, c + k] = spec.CLS_TURN if k != 1 else spec.CLS_Q_COIN
+                    grid[2, c + k] = spec.CLS_Q_PWR if k == 1 else spec.CLS_TURN
                     grid[0, c + k] = spec.CLS_COIN
                 if enemy_cooldown <= 0:
-                    grid[4, c + 1] = spec.CLS_ENEMY
+                    grid[4, c] = spec.CLS_ENEMY
                     enemy_cooldown = 6
-                c += w
-                mood_rem -= w
+                c += w + 1  # Force open sky gap after double-deck island!
+                mood_rem -= w + 1
                 pit_cooldown = max(1, pit_cooldown - w)
                 continue
             elif trig == 3 and enemy_cooldown <= 0:

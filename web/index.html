@@ -8,21 +8,25 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark" />
-  <title>NEURAL SMW — Unmodified 1990 SNES ACE + 65C816 Neural Engine</title>
+  <title>NEURAL SMW — 1990 SNES 65C816 Neural Engine &amp; ROM Patcher</title>
   <style>
     :root {
-      --bg: #0d1117;
-      --surface: #161b22;
-      --surface-2: #1f2630;
-      --border: #30363d;
-      --text: #f0f6fc;
-      --muted: #8b949e;
+      --bg: #080d18;
+      --bg-grad-top: #10203d;
+      --surface: #0f172a;
+      --surface-2: #16223a;
+      --surface-inset: #09101f;
+      --border: #283a5c;
+      --border-hi: #38bdf8;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
       --green: #4ade80;
       --green-bg: rgba(74, 222, 128, 0.12);
       --cyan: #38bdf8;
-      --amber: #facc15;
-      --purple: #c084fc;
+      --gold: #facc15;
+      --orange: #fb923c;
       --red: #f87171;
+      --blue: #60a5fa;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
@@ -31,7 +35,10 @@
 
     body {
       margin: 0;
-      background: var(--bg);
+      background:
+        radial-gradient(960px 420px at 50% -80px, rgba(56, 189, 248, 0.16), transparent 70%),
+        linear-gradient(180deg, var(--bg-grad-top) 0%, var(--bg) 260px);
+      background-color: var(--bg);
       color: var(--text);
       font-family: var(--sans);
       line-height: 1.55;
@@ -39,106 +46,287 @@
     }
 
     main {
-      max-width: 880px;
+      max-width: 920px;
       margin: 0 auto;
-      padding: 36px 20px 64px;
+      padding: 32px 20px 56px;
+    }
+
+    .hero {
+      margin-bottom: 24px;
+    }
+
+    .hero-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
     }
 
     .badge {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
       font-family: var(--mono);
-      font-size: 12px;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
       color: var(--green);
       background: var(--green-bg);
-      border: 1px solid rgba(74, 222, 128, 0.35);
+      border: 1px solid rgba(74, 222, 128, 0.4);
       border-radius: 999px;
-      padding: 4px 12px;
-      margin-bottom: 14px;
+      padding: 5px 13px;
     }
+
+    .snes-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid var(--border);
+    }
+
+    .snes-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.35);
+    }
+
+    .snes-dot.y { background: #22c55e; }
+    .snes-dot.b { background: #facc15; }
+    .snes-dot.a { background: #ef4444; }
+    .snes-dot.x { background: #3b82f6; }
 
     h1 {
       margin: 0 0 10px;
-      font-size: clamp(28px, 4vw, 38px);
+      font-family: var(--mono);
+      font-size: clamp(28px, 4.4vw, 40px);
+      font-weight: 800;
       letter-spacing: -0.02em;
+      line-height: 1.12;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 10px;
+    }
+
+    .title-rainbow {
+      background: linear-gradient(90deg, #f87171 0%, #facc15 34%, #4ade80 68%, #38bdf8 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .title-sub {
+      font-size: clamp(14px, 2vw, 17px);
+      font-weight: 600;
+      color: var(--cyan);
+      letter-spacing: 0.03em;
     }
 
     .lead {
-      margin: 0 0 24px;
+      margin: 0 0 18px;
       color: var(--muted);
-      font-size: 16px;
-      max-width: 68ch;
+      font-size: 15.5px;
+      max-width: 74ch;
+    }
+
+    .lead strong { color: var(--text); }
+
+    .spec-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    @media (max-width: 680px) {
+      .spec-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    .spec-tile {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 13px;
+      box-shadow: 0 4px 0 rgba(4, 8, 18, 0.7);
+    }
+
+    .spec-tile span {
+      display: block;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 3px;
+    }
+
+    .spec-tile strong {
+      font-family: var(--mono);
+      font-size: 14px;
+      color: var(--gold);
     }
 
     .card {
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 24px;
+      border: 2px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
       margin-bottom: 20px;
+      box-shadow: 0 6px 0 rgba(4, 8, 18, 0.78);
+    }
+
+    .card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid rgba(40, 58, 92, 0.75);
     }
 
     h2 {
-      margin: 0 0 12px;
-      font-size: 18px;
+      margin: 0;
+      font-family: var(--mono);
+      font-size: 16px;
       letter-spacing: -0.01em;
+      color: var(--text);
+    }
+
+    .step-tag {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--gold);
+      background: rgba(250, 204, 21, 0.1);
+      border: 1px solid rgba(250, 204, 21, 0.35);
+      border-radius: 6px;
+      padding: 3px 9px;
     }
 
     .preview-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 16px;
+      gap: 18px;
       align-items: start;
     }
 
-    @media (max-width: 720px) {
+    @media (max-width: 740px) {
       .preview-grid { grid-template-columns: 1fr; }
+    }
+
+    .crt-frame {
+      background: #04070f;
+      border: 2px solid #2b3f66;
+      border-radius: 10px;
+      padding: 8px;
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.15);
     }
 
     canvas.pixel-crt {
       width: 100%;
       height: auto;
-      border-radius: 8px;
-      border: 1px solid var(--border);
+      border-radius: 6px;
       image-rendering: pixelated;
       background: #0a101c;
       display: block;
     }
 
+    .crt-caption {
+      font-size: 12px;
+      color: var(--muted);
+      margin: 10px 0 0;
+      font-family: var(--mono);
+      line-height: 1.45;
+    }
+
     .biome-bar {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 12px;
+      gap: 7px;
+      margin-top: 10px;
     }
 
     .pill {
       font-family: var(--mono);
-      font-size: 12px;
-      padding: 6px 11px;
-      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 7px;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--muted);
       cursor: pointer;
+      transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+    }
+
+    .pill:hover {
+      color: var(--text);
+      border-color: rgba(56, 189, 248, 0.55);
     }
 
     .pill.active {
       color: var(--text);
-      border-color: var(--cyan);
-      background: rgba(56, 189, 248, 0.14);
+      border-color: var(--gold);
+      background: rgba(250, 204, 21, 0.14);
+    }
+
+    .pill-forge {
+      color: var(--green);
+      border-color: rgba(74, 222, 128, 0.45);
+      background: rgba(74, 222, 128, 0.08);
+    }
+
+    .pill-forge:hover {
+      background: rgba(74, 222, 128, 0.16);
+      border-color: var(--green);
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--surface-inset);
+      border: 1px solid rgba(40, 58, 92, 0.7);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      display: inline-block;
     }
 
     .dropzone {
+      position: relative;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       text-align: center;
       gap: 8px;
-      padding: 32px 20px;
-      border: 2px dashed var(--border);
-      border-radius: 10px;
-      background: var(--surface-2);
+      padding: 30px 20px;
+      border: 2px dashed #3b5380;
+      border-radius: 12px;
+      background: var(--surface-inset);
       cursor: pointer;
       transition: border-color 140ms ease, background 140ms ease;
     }
@@ -146,8 +334,8 @@
     .dropzone:hover,
     .dropzone:focus-within,
     .dropzone.dragover {
-      border-color: var(--cyan);
-      background: rgba(56, 189, 248, 0.08);
+      border-color: var(--gold);
+      background: rgba(250, 204, 21, 0.06);
     }
 
     .dropzone input[type="file"] {
@@ -160,27 +348,27 @@
     }
 
     .dropzone strong { font-size: 15px; color: var(--text); }
-    .dropzone span { font-size: 12.5px; color: var(--muted); font-family: var(--mono); }
+    .dropzone span { font-size: 12px; color: var(--muted); font-family: var(--mono); }
 
     .status {
       margin-top: 14px;
       padding: 13px 15px;
-      border-radius: 8px;
+      border-radius: 9px;
       font-family: var(--mono);
       font-size: 12.5px;
       border: 1px solid var(--border);
-      background: var(--bg);
+      background: var(--surface-inset);
       white-space: pre-wrap;
     }
 
     .status.ok {
-      border-color: rgba(74, 222, 128, 0.5);
+      border-color: rgba(74, 222, 128, 0.55);
       color: var(--green);
       background: var(--green-bg);
     }
 
     .status.err {
-      border-color: rgba(248, 113, 113, 0.5);
+      border-color: rgba(248, 113, 113, 0.55);
       color: var(--red);
       background: rgba(248, 113, 113, 0.1);
     }
@@ -197,114 +385,234 @@
       align-items: center;
       justify-content: center;
       gap: 8px;
-      padding: 10px 16px;
-      border-radius: 8px;
+      padding: 11px 16px;
+      border-radius: 9px;
       font-family: var(--mono);
       font-size: 12.5px;
-      font-weight: 600;
+      font-weight: 700;
       text-decoration: none;
-      border: 1px solid var(--border);
+      border: 2px solid var(--border);
       background: var(--surface-2);
       color: var(--text);
       cursor: pointer;
+      transition: transform 90ms ease, border-color 120ms ease;
     }
+
+    .btn:active { transform: translateY(1px); }
 
     .btn-primary {
       background: var(--green);
       color: #052e16;
-      border-color: var(--green);
+      border-color: #86efac;
+      box-shadow: 0 3px 0 #15803d;
     }
 
     .btn-cyan {
-      background: rgba(56, 189, 248, 0.15);
+      background: rgba(56, 189, 248, 0.13);
       color: var(--cyan);
-      border-color: rgba(56, 189, 248, 0.5);
+      border-color: rgba(56, 189, 248, 0.45);
     }
 
     .btn:focus-visible, .pill:focus-visible {
-      outline: 2px solid var(--cyan);
+      outline: 2px solid var(--gold);
       outline-offset: 2px;
     }
 
     .btn[hidden] { display: none; }
 
-    .handover-box {
-      border-left: 3px solid var(--green);
-      background: rgba(74, 222, 128, 0.06);
-      padding: 13px 16px;
-      border-radius: 0 8px 8px 0;
-      margin-top: 12px;
-      font-size: 14px;
+    .snes-player-wrap {
+      margin-top: 16px;
+      border: 2px solid var(--green);
+      border-radius: 12px;
+      padding: 14px;
+      background: #04070f;
+      box-shadow: 0 6px 0 rgba(5, 46, 22, 0.55);
     }
 
-    .handover-box p { margin: 5px 0; }
+    .snes-player-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
 
-    ol {
-      margin: 8px 0 0;
-      padding-left: 20px;
+    .keymap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
       color: var(--muted);
-      font-size: 14px;
     }
 
-    ol li { margin-bottom: 6px; }
-    ol strong { color: var(--text); }
+    .keymap kbd {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 6px;
+    }
+
+    .modes-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-top: 16px;
+    }
+
+    @media (max-width: 720px) {
+      .modes-grid { grid-template-columns: 1fr; }
+    }
+
+    .mode-card {
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--cyan);
+      border-radius: 10px;
+      padding: 14px 16px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    .mode-card.ace { border-top-color: var(--orange); }
+    .mode-card.cart { border-top-color: var(--green); }
+    .mode-card h3 {
+      margin: 0 0 6px;
+      font-family: var(--mono);
+      font-size: 13px;
+      color: var(--text);
+    }
+    .mode-card p { margin: 0; }
 
     code {
       font-family: var(--mono);
       font-size: 12px;
-      color: var(--amber);
-      background: rgba(250, 204, 21, 0.08);
+      color: var(--gold);
+      background: rgba(250, 204, 21, 0.09);
       padding: 1px 5px;
       border-radius: 4px;
     }
 
     footer {
       margin-top: 24px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(40, 58, 92, 0.7);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
       font-size: 12px;
       color: var(--muted);
       font-family: var(--mono);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+      }
     }
   </style>
 </head>
 <body>
   <main>
-    <div class="badge">100% LOCAL · ZERO UPLOADS · ZERO NINTENDO BYTES · REAL 65C816 PIXEL-ART SPLASH</div>
-    <h1>NEURAL SMW (1990 SNES)</h1>
-    <p class="lead">
-      Injects a 3,854-byte <strong>phase-free bottom-to-top 65C816 neural level &amp; enemy generator</strong> (0 column templates, 1,120 neural tiles/stage)
-      + custom 16-bit Pixel-Art Splash Logo + 4 visual/musical biomes into your legally dumped
-      <code>Super Mario World</code> cartridge (USA, Japan 1990, or Europe/PAL).
-    </p>
+    <header class="hero">
+      <div class="hero-top">
+        <div class="badge">100% LOCAL · ZERO UPLOADS · ZERO NINTENDO BYTES · REAL 65C816 ENGINE</div>
+        <div class="snes-dots" aria-hidden="true" title="Super Famicom / SNES 4-Color Pad">
+          <span class="snes-dot y"></span>
+          <span class="snes-dot b"></span>
+          <span class="snes-dot a"></span>
+          <span class="snes-dot x"></span>
+        </div>
+      </div>
+
+      <h1>
+        <span class="title-rainbow">ENDLESS NEURAL SMW</span>
+        <span class="title-sub">1990 SNES · 65C816</span>
+      </h1>
+
+      <p class="lead">
+        Injects a <strong>3,854-byte phase-free bottom-to-top 65C816 neural level &amp; enemy generator</strong>
+        (658 B INT8 weights, 0 B column templates, 1,120 neural tiles/stage) + custom 16-bit Pixel-Art Splash Logo + 4 biomes into your legally dumped
+        <code>Super Mario World</code> cartridge (USA, Japan 1990, or Europe/PAL).
+      </p>
+
+      <div class="spec-strip" aria-label="Verified 65C816 hardware specifications">
+        <div class="spec-tile">
+          <span>65C816 Payload</span>
+          <strong>3,854 B (Auto-Bank)</strong>
+        </div>
+        <div class="spec-tile">
+          <span>Neural Weights</span>
+          <strong>658 B · 16→24→10</strong>
+        </div>
+        <div class="spec-tile">
+          <span>Templates Used</span>
+          <strong style="color:var(--green);">0 B (Per-Tile)</strong>
+        </div>
+        <div class="spec-tile">
+          <span>Stock ROMs</span>
+          <strong style="color:var(--cyan);">USA · JP · PAL</strong>
+        </div>
+      </div>
+    </header>
 
     <section class="card" aria-labelledby="preview-heading">
-      <h2 id="preview-heading">1. Live Preview: Injected 65C816 Pixel-Art Logo &amp; 4 Endless Biomes</h2>
+      <div class="card-head">
+        <h2 id="preview-heading">1. Live Preview: 65C816 Pixel-Art Logo &amp; 4 Endless Neural Biomes</h2>
+        <span class="step-tag">EXACT 658 B INT8 WEIGHTS</span>
+      </div>
+
       <div class="preview-grid">
         <div>
-          <canvas id="splash-canvas" class="pixel-crt" width="256" height="224" aria-label="65C816 Pixel-Art Splash Logo preview"></canvas>
-          <p style="font-size:12.5px;color:var(--muted);margin:8px 0 0;font-family:var(--mono);">
-            Rendered by our own 65C816 code directly on the 1990 SNES PPU right before Stage #1 hands control to you.
+          <div class="crt-frame">
+            <canvas id="splash-canvas" class="pixel-crt" width="256" height="224" aria-label="65C816 Pixel-Art Splash Logo preview"></canvas>
+          </div>
+          <p class="crt-caption">
+            Drawn by our own 65C816 code directly on the 1990 SNES PPU right after the Yoshi's Island 2 ACE glitch — before handing control straight to you.
           </p>
         </div>
         <div>
-          <canvas id="biome-canvas" class="pixel-crt" width="256" height="224" aria-label="4-Biome Neural Stage Preview"></canvas>
+          <div class="crt-frame">
+            <canvas id="biome-canvas" class="pixel-crt" width="256" height="224" aria-label="4-Biome Neural Stage Preview"></canvas>
+          </div>
           <div class="biome-bar" role="group" aria-label="Select neural biome">
-            <button type="button" class="pill active" data-biome="0">1. Emerald Forest</button>
-            <button type="button" class="pill" data-biome="1">2. Misty Highlands</button>
+            <button type="button" class="pill active" data-biome="0">1. Emerald</button>
+            <button type="button" class="pill" data-biome="1">2. Highlands</button>
             <button type="button" class="pill" data-biome="2">3. Azure Sky</button>
-            <button type="button" class="pill" data-biome="3">4. Starlight Twilight</button>
-            <button type="button" class="pill" id="reroll-btn" style="color:var(--green);border-color:rgba(74,222,128,0.4);">Forge New Seed</button>
+            <button type="button" class="pill" data-biome="3">4. Starlight</button>
+            <button type="button" class="pill pill-forge" id="reroll-btn">⚡ Forge New Seed</button>
+          </div>
+          <div class="legend" aria-label="Neural tile class legend">
+            <span class="legend-item"><span class="swatch" style="background:#22c55e;"></span>Ground</span>
+            <span class="legend-item"><span class="swatch" style="background:#f59e0b;"></span>Turn</span>
+            <span class="legend-item"><span class="swatch" style="background:#facc15;"></span>?Coin</span>
+            <span class="legend-item"><span class="swatch" style="background:#f97316;"></span>?Power</span>
+            <span class="legend-item"><span class="swatch" style="background:#cbd5e1;"></span>Cement</span>
+            <span class="legend-item"><span class="swatch" style="background:#16a34a;"></span>Pipe</span>
+            <span class="legend-item"><span class="swatch" style="background:#ef4444;"></span>Enemy</span>
           </div>
         </div>
       </div>
     </section>
 
     <section class="card" aria-labelledby="patch-heading">
-      <h2 id="patch-heading">2. Play With Your Stock Super Mario World ROM (USA / Japan / PAL)</h2>
+      <div class="card-head">
+        <h2 id="patch-heading">2. Play With Your Stock Super Mario World ROM</h2>
+        <span class="step-tag">CLIENT-SIDE · ZERO UPLOADS</span>
+      </div>
+
       <label class="dropzone" id="dropzone">
         <input type="file" id="rom-input" accept=".sfc,.smc,.bin" />
-        <strong>Drop <code>Super Mario World</code> <code>.sfc</code> or <code>.smc</code> here (or click)</strong>
+        <strong>Drop <code>Super Mario World</code> <code>.sfc</code> or <code>.smc</code> here (or click to choose)</strong>
         <span>Auto-discovers GameMode hooks &amp; relocates 65C816 engine for USA (NTSC-U), Japan (NTSC-J), and Europe (PAL Rev 0/1)</span>
-        <span>Supports both 524,288 B headerless (.sfc) and 524,800 B SMC-headered (.smc, auto-stripped)</span>
+        <span>Supports 524,288 B headerless (.sfc) and 524,800 B SMC-headered (.smc, auto-stripped)</span>
       </label>
 
       <div id="status" class="status" role="status" aria-live="polite">
@@ -319,32 +627,52 @@
           Download smw_neural_infinite.sfc (524,288 B)
         </a>
         <a id="download-ace-btn" class="btn btn-cyan" href="./smw_auto_ace_mesen.lua" download="smw_auto_ace_mesen.lua">
-          Download Autonomous Glitch-to-Player Mesen 2 Script (.lua)
+          Download 0-Byte Unmodified-ROM ACE Script (Mesen 2 .lua)
         </a>
       </div>
 
-      <div id="browser-snes-wrap" hidden style="margin-top:16px;border:2px solid var(--green);border-radius:10px;padding:12px;background:#050811;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-family:var(--mono);font-size:12px;color:var(--green);">
-          <span>LIVE IN-BROWSER SNES9X WASM · 100% LOCAL RAM (ROM NEVER UPLOADED)</span>
-          <span style="color:var(--muted);">Arrows=Move · Z=Jump · X=Run · A=Spin · Enter=Start</span>
+      <div id="browser-snes-wrap" class="snes-player-wrap" hidden>
+        <div class="snes-player-bar">
+          <span style="color:var(--green);font-weight:700;">● LIVE IN-BROWSER SNES9X WASM · 100% LOCAL RAM</span>
+          <div class="keymap" aria-label="SNES keyboard controls">
+            <kbd>Arrows</kbd> Move
+            <kbd>Z</kbd> Jump
+            <kbd>X</kbd> Run
+            <kbd>A</kbd> Spin
+            <kbd>Enter</kbd> Start
+          </div>
         </div>
         <canvas id="browser-snes-canvas" width="512" height="448" style="width:100%;max-width:640px;display:block;margin:0 auto;image-rendering:pixelated;border-radius:6px;background:#000;"></canvas>
       </div>
 
-      <div class="handover-box">
-        <p><strong>Two ways to play — both show the Pixel-Art Splash Logo and hand control straight to you:</strong></p>
-        <p><strong>A) Autonomous Glitch on 0-Byte Unmodified ROM (Mesen 2):</strong> Run <code>./scripts/play.sh --ace</code> (or load your unmodified stock ROM + <code>smw_auto_ace_mesen.lua</code> in Mesen 2). The game plays autonomously through the real 1990 Yoshi's Island 2 ACE glitch, displays our <code>NEURAL SMW</code> Pixel-Art Logo, and hands 100% live keyboard/gamepad control to you when you press <code>START</code>.</p>
-        <p><strong>B) Standalone 512 KiB Patched Cartridge:</strong> Drop your stock ROM above, download <code>smw_neural_infinite.sfc</code>, open in Mesen 2 / bsnes / Snes9x / real SNES flash cart, enter Yoshi's Island 2 → see the <code>NEURAL SMW</code> Pixel-Art Logo → press <code>START</code> → play endless 4-biome stages (<code>★ × 1</code>, <code>★ × 2</code>, <code>★ × 3</code>, <code>★ × 4</code>...).</p>
+      <div class="modes-grid">
+        <div class="mode-card ace">
+          <h3>A) 0-Byte Unmodified ROM ACE (Mesen 2)</h3>
+          <p>
+            Run <code>./scripts/play.sh --ace</code> or load your unmodified stock ROM + <code>smw_auto_ace_mesen.lua</code> in Mesen 2.
+            Replays the real 1990 Yoshi's Island 2 sprite exploit, displays the <code>NEURAL SMW</code> Pixel-Art Logo, and hands 100% live control to you on <code>START</code>.
+          </p>
+        </div>
+        <div class="mode-card cart">
+          <h3>B) Instant Browser / Standalone 512 KiB ROM</h3>
+          <p>
+            Drop your stock ROM above to play right here in Snes9x WASM or download <code>smw_neural_infinite.sfc</code> for Mesen 2, bsnes, or a real SNES flash cart.
+            Enter Yoshi's Island 2 → press <code>START</code> → endless 4-biome stages (<code>ENDLESS ★ × N</code>).
+          </p>
+        </div>
       </div>
     </section>
 
     <footer>
-      MIT License · Copyright (c) 2026 Marsmensch · 100% clean-room 65C816 payload; requires user-supplied ROM.
+      <span>MIT License · Copyright (c) 2026 Marsmensch</span>
+      <span>100% clean-room 65C816 payload · User-supplied ROM required</span>
     </footer>
   </main>
 
   <script>
     (() => {
+      const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
       // --- 1. Render our 100% original 65C816 NEURAL SMW Pixel-Art Splash Logo preview ---
       const spCanvas = document.getElementById("splash-canvas");
       const sctx = spCanvas.getContext("2d");
@@ -361,7 +689,7 @@
         sctx.fillStyle = "#10b981";
         sctx.fillRect(16, 98, 224, 2);
 
-        // 24x24 Pixel-Art Neural Chip Emblem (centered at x=116, y=32)
+        // 24x24 Pixel-Art Neural Chip Emblem (centered at x=116, y=30)
         const ex = 116, ey = 30;
         sctx.fillStyle = "#10b981";
         for (let i = 0; i < 6; i++) {
@@ -385,22 +713,24 @@
         sctx.fillStyle = "#f8fafc";
         sctx.fillText("NEURAL SMW", 128, 72);
         sctx.fillStyle = "#facc15";
-        sctx.fillText("65C816 AI ENGINE INJECTED!", 128, 88);
+        sctx.fillText("65C816 NEURAL LIVE!", 128, 88);
 
         sctx.font = "bold 10px ui-monospace, Menlo, monospace";
         sctx.fillStyle = "#4ade80";
-        sctx.fillText("1990 SNES 65C816 ENGINE", 128, 118);
+        sctx.fillText("1990 SNES PER-TILE NN", 128, 118);
         sctx.fillStyle = "#38bdf8";
-        sctx.fillText("16-24-10 NET ON 5A22 CPU", 128, 134);
+        sctx.fillText("16-24-10 ON 5A22 CPU", 128, 134);
         sctx.fillStyle = "#f8fafc";
-        sctx.fillText("4 BIOMES · ENDLESS STAGES", 128, 150);
+        sctx.fillText("4 BIOMES · ENDLESS", 128, 150);
 
-        sctx.fillStyle = (Math.floor(pulseTick / 15) % 2 === 0) ? "#fef08a" : "#d97706";
+        sctx.fillStyle = (reducedMotion || Math.floor(pulseTick / 18) % 2 === 0) ? "#fef08a" : "#d97706";
         sctx.fillText("> PRESS START TO PLAY <", 128, 184);
         sctx.fillStyle = "#4ade80";
-        sctx.fillText("NEW CODE RUNNING LIVE!", 128, 202);
-        pulseTick++;
-        requestAnimationFrame(drawSplashPreview);
+        sctx.fillText("NEW 65C816 CODE LIVE!", 128, 202);
+        if (!reducedMotion) {
+          pulseTick++;
+          requestAnimationFrame(drawSplashPreview);
+        }
       }
       drawSplashPreview();
 
@@ -414,7 +744,7 @@
         { name: "STAGE #4 · STARLIGHT TWILIGHT", sky: "#6670a6", hill: "#4c468f", grass: "#22c55e", dirt: "#c29258" },
       ];
       let curBiome = 0;
-      let curSeed = 0x19C7;
+      let curSeed = 0x1939;
 
       function runExactPerTileNeuralScreen(seedU16, weights) {
         const { w1, b1, w2, b2 } = weights;
@@ -463,7 +793,6 @@
             grid[r][col] = bestC;
           }
         }
-        // Apply the same minimal pipe-pairing & floor guardrail as 65C816 Pass 2
         for (let col = 0; col < cols; col++) {
           for (let r = 0; r < 9; r++) {
             if (grid[r][col] === 7) {
@@ -554,7 +883,7 @@
           bctx.fillText("Loading 658 B 65C816 neural weights...", 128, 120);
         }
         // Top HUD bar
-        bctx.fillStyle = "rgba(10,16,28,0.82)";
+        bctx.fillStyle = "rgba(10,16,28,0.86)";
         bctx.fillRect(0, 0, 256, 22);
         bctx.fillStyle = "#f0f6fc";
         bctx.font = "bold 9px ui-monospace, Menlo, monospace";
@@ -591,10 +920,6 @@
       function setStatus(msg, cls = "") {
         statusEl.textContent = msg;
         statusEl.className = cls ? `status ${cls}` : "status";
-      }
-
-      function toHex(u8) {
-        return Array.from(u8, (b) => b.toString(16).padStart(2, "0")).join("");
       }
 
       function parseBundle(buf) {
