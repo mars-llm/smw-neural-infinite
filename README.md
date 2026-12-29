@@ -40,7 +40,7 @@ See [docs/VERIFICATION.md](docs/VERIFICATION.md) for full reproducibility comman
 | 65C816 Engine Footprint | **`3,851 B`** (`CLD`-safe, Phase-Free Neural Forge + Neural Enemy Spawner + Overlap-Safe Guardrail + Pixel-Art Splash Logo + 4 Visual/Musical Biomes + `GM $0B` Retry Hook + `658 B` weights) |
 | Forge Latency (1,120 neural tiles) | **`1.31 s`** (`28.24M` master cycles @ 21.48 MHz on Stage 2+) |
 | Python ↔ 65C816 Parity | **`100.000%`** exact-seed bit parity across all `1,344` Map16 tiles (`2,688 B`) + final 16-bit Galois LFSR |
-| Clean-Room Web App & Bundle | `web/index.html` (same-origin bundle fetch only on load, 0 third-party requests until Play; full `3,360`-cell 3-seed 112-col JS neural rollout & `patchSmwBytes` verified `0`-diff vs. Python in Node.js Stage 5; SRI-pinned opt-in jsDelivr Snes9x WASM + CSP on Play) + `web/smw_patch_payload.bin` (`SMW2`, `3,951 B`) |
+| Clean-Room Web App & Bundle | `web/index.html` (same-origin bundle fetch only on load, 0 third-party requests until Play; full `3,360`-cell 3-seed 112-col JS neural rollout & `patchSmwBytes` verified `0`-diff vs. Python in Node.js Stage 5; CSP + SHA-384 SRI on the opt-in `nostalgist@0.17.1` JS wrapper, which fetches the Snes9x WASM core on Play) + `web/smw_patch_payload.bin` (`SMW2`, `3,951 B`) |
 
 ---
 

@@ -67,15 +67,29 @@ def check_blob(rel: str, data: bytes, source_label: str, errors: list[str]) -> b
     return False
 
 
+CANONICAL_MIT_BODY = (
+    "MIT License Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com> "
+    "Permission is hereby granted, free of charge, to any person obtaining a copy "
+    "of this software and associated documentation files (the \"Software\"), to deal "
+    "in the Software without restriction, including without limitation the rights "
+    "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell "
+    "copies of the Software, and to permit persons to whom the Software is "
+    "furnished to do so, subject to the following conditions: "
+    "The above copyright notice and this permission notice shall be included in all "
+    "copies or substantial portions of the Software. "
+    "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR "
+    "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, "
+    "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE "
+    "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER "
+    "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, "
+    "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE "
+    "SOFTWARE."
+)
+
+
 def check_policy_files(lic_text: str, gi_text: str, source_label: str, errors: list[str]) -> None:
-    for req_phrase in (
-        "MIT License",
-        "Copyright (c) 2026 Marsmensch",
-        "Permission is hereby granted, free of charge",
-        'THE SOFTWARE IS PROVIDED "AS IS"',
-    ):
-        if req_phrase not in lic_text:
-            errors.append(f"[{source_label}] LICENSE missing required MIT clause: {req_phrase}")
+    if " ".join(lic_text.split()) != CANONICAL_MIT_BODY:
+        errors.append(f"[{source_label}] LICENSE does not match canonical MIT License text for Marsmensch (2026)")
     gi_lines = [ln.strip() for ln in gi_text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
     gi_set = set(gi_lines)
     req_rules = ("*.sfc", "*.smc", "roms/", "*.ips", "*.bps", "*.zip")
@@ -84,9 +98,7 @@ def check_policy_files(lic_text: str, gi_text: str, source_label: str, errors: l
             errors.append(f"[{source_label}] .gitignore missing clean-room rule: {req}")
     for ln in gi_lines:
         if ln.startswith("!"):
-            neg_target = ln[1:].lstrip("/")
-            if any(neg_target == r or neg_target.endswith(r.lstrip("*")) or neg_target.startswith("roms") for r in req_rules):
-                errors.append(f"[{source_label}] .gitignore contains forbidden clean-room negation: {ln}")
+            errors.append(f"[{source_label}] .gitignore contains forbidden negation rule: {ln}")
 
 
 def main() -> int:

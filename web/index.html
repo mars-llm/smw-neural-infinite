@@ -1243,7 +1243,7 @@
         const wrap = document.getElementById("browser-snes-wrap");
         const canvas = document.getElementById("browser-snes-canvas");
         wrap.hidden = false;
-        setStatus("Loading SRI-verified Nostalgist 0.17.1 + Snes9x WASM from jsDelivr CDN (opt-in on Play)...", "ok");
+        setStatus("Loading SRI-pinned nostalgist@0.17.1 JS wrapper from jsDelivr CDN (which fetches Snes9x WASM core on Play)...", "ok");
         try {
           const Nostalgist = await loadScriptOnce(
             "https://cdn.jsdelivr.net/npm/nostalgist@0.17.1/dist/nostalgist.umd.min.js",

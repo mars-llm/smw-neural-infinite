@@ -495,7 +495,7 @@ def check_stage_playable(grid: np.ndarray, big_mario: bool = True) -> bool:
     solid = (grid != spec.CLS_SKY) & (grid != spec.CLS_COIN) & (grid != spec.CLS_ENEMY)
 
     def can_stand(r: int, c: int) -> bool:
-        if r < 1 or r >= rows - 1 or c < 0 or c >= cols:
+        if r < (1 if big_mario else 0) or r >= rows - 1 or c < 0 or c >= cols:
             return False
         if solid[r, c] or not solid[r + 1, c]:
             return False
