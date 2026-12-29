@@ -160,9 +160,8 @@ emu.addEventCallback(function()
     emu.displayMessage("NEURAL SMW", "Running autonomous Yoshi's Island 2 ACE glitch...")
   end
   if player_handed_over then
-    -- Keep native SMW pixel-art "AI" + "ENDLESS" visible in Layer-3 status bar on every frame!
+    -- Keep native SMW pixel-art "ENDLESS" visible in Layer-3 status bar on every frame!
     if gm == 0x14 then
-      emu.write(0x0F18, 0x0A, W); emu.write(0x0F19, 0x12, W) -- "AI"
       local e = {{0x0E, 0x17, 0x0D, 0x15, 0x0E, 0x1C, 0x1C}}  -- "ENDLESS"
       for i = 1, 7 do emu.write(0x0F28 + i, e[i], W) end
     end

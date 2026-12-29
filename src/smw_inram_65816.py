@@ -898,9 +898,10 @@ def build_smw_65816_payload(
     a.imm8(0xA9, 0x05)            # 1-UP / Ready Chime on $7E:1DFC
     a.long24(0x8F, 0x7E0000 | spec.SMW_SFX_1DFC)
 
-    # Stamp native SMW Layer-3 pixel-art "AI" ($0A,$12) beside Star Counter ($7E:0F18..$0F19)
-    a.imm8(0xA9, 0x0A); a.long24(0x8F, 0x7E0F18)
-    a.imm8(0xA9, 0x12); a.long24(0x8F, 0x7E0F19)
+    # Stamp native SMW Layer-3 pixel-art "ENDLESS" ($0E,$17,$0D,$15,$0E,$1C,$1C) into $7E:0F29..$0F2F
+    for idx, ch_tile in enumerate((0x0E, 0x17, 0x0D, 0x15, 0x0E, 0x1C, 0x1C)):
+        a.imm8(0xA9, ch_tile)
+        a.long24(0x8F, 0x7E0F29 + idx)
 
     # Rotate 4 distinct native SMW visual biomes ($7E:192E BG / $192F FG / $1930 Sky) per stage!
     #   Biome 0 (Stage 1, 5..): stock Emerald Forest (leave level header untouched!)
@@ -940,6 +941,31 @@ def build_smw_65816_payload(
     a.op(0xAB)                    # PLB
     a.op(0x28)                    # PLP
     a.op(0x6B)                    # RTL
+
+    # ------------------------------------------------------------------
+    # Native 65C816 True-Endless Hook for GameMode $0B (Load Overworld):
+    # If Neural Engine is active (magic 'SM' + STAGE_CNT >= 1), redirect
+    # straight to GameMode $10 (Load Next Biome Neural Stage) and return A=1 (Z=0)!
+    # ------------------------------------------------------------------
+    a.label("endless_gm0b_hook")
+    a.imm8(0xE2, 0x20)            # SEP #$20 (8-bit A)
+    a.long24(0xAF, 0x7F0000 | ST_MAGIC_0)
+    a.imm8(0xC9, 0x53)            # 'S'
+    a.rel8(0xD0, "gm0b_normal")
+    a.long24(0xAF, 0x7F0000 | ST_MAGIC_1)
+    a.imm8(0xC9, 0x4D)            # 'M'
+    a.rel8(0xD0, "gm0b_normal")
+    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT)
+    a.rel8(0xF0, "gm0b_normal")
+    # Active endless session -> chain straight to GameMode $10 (next biome stage!)
+    a.imm8(0xA9, 0x10); a.long24(0x8F, 0x7E0100)  # GM = $10 (Load Level)
+    a.imm8(0xA9, 0x00); a.long24(0x8F, 0x7E141A)  # Clear sublevel flag
+    a.imm8(0xA9, 0x04); a.long24(0x8F, 0x7E0DBE)  # Refill 5 lives for endless play
+    a.imm8(0xA9, 0x01)                            # Z=0 -> trampoline returns (skip Overworld!)
+    a.op(0x6B)                                    # RTL
+    a.label("gm0b_normal")
+    a.imm8(0xA9, 0x00)                            # Z=1 -> trampoline jumps to stock $00:9F6F
+    a.op(0x6B)                                    # RTL
 
     # ------------------------------------------------------------------
     # 100% Original 65C816 SNES PPU Pixel-Art Splash Logo Subroutine

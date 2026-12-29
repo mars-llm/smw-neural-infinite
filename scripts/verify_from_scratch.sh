@@ -46,7 +46,7 @@ else
   SKIPPED=$((SKIPPED + 1))
 fi
 
-echo "=== [5/6] Mode 2: 2-Byte Surgical LoROM Patcher & Standalone Mesen 2 Playtest ==="
+echo "=== [5/6] Mode 2: 4-Byte Surgical LoROM Patcher & Standalone Mesen 2 Playtest ==="
 if [[ -f "$ROM_PATH" && -x "$MESEN_BIN" ]]; then
   "$PYTHON" src/patch_smw.py --base-rom "$ROM_PATH" --out "$WORK/smw_patched.sfc"
   "$PYTHON" - "$WORK/smw_patched.sfc" "$MESEN_BIN" <<'PY'

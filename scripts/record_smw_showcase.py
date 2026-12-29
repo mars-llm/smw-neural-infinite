@@ -631,9 +631,8 @@ emu.addEventCallback(function()
       last_cnt = cnt
       print(string.format("FORGE_EVT cnt=%d f=%d seed=$%04X", cnt, f, seed_u16))
     end
-    -- Keep native SMW pixel-art "AI" + "ENDLESS" visible in Layer-3 status bar on every gameplay frame!
+    -- Keep native SMW pixel-art "ENDLESS" visible in Layer-3 status bar on every gameplay frame!
     if cnt >= 1 and gm == 0x14 then
-      emu.write(0x0F18, 0x0A, W); emu.write(0x0F19, 0x12, W) -- "AI"
       local e = {{0x0E, 0x17, 0x0D, 0x15, 0x0E, 0x1C, 0x1C}}  -- "ENDLESS"
       for i = 1, 7 do emu.write(0x0F28 + i, e[i], W) end
     end

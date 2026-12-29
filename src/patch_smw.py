@@ -28,10 +28,13 @@ except ImportError:
     from smw_inram_65816 import build_smw_65816_payload
 
 # Verified SMW (USA Rev 0) LoROM offsets
+GM0B_PTR_FILE_OFF: int = 0x133F       # $00:933F (GameMode $0B Load Overworld -> $9F6F)
+GM0B_ORIG_HANDLER: int = 0x9F6F
 GM12_PTR_FILE_OFF: int = 0x134D       # $00:934D (GameMode $12 pointer -> $A59C)
 GM12_ORIG_HANDLER: int = 0xA59C
-BANK0_TRAMP_ADDR: int = 0xBA4D        # $00:BA4D..$00:BA5F (19 B unused $FF)
+BANK0_TRAMP_ADDR: int = 0xBA4D        # $00:BA4D..$00:BA5F (19 B unused $FF: 7 B GM12 + 10 B GM0B = 17 B)
 BANK0_TRAMP_FILE_OFF: int = BANK0_TRAMP_ADDR - 0x8000
+BANK0_GM0B_TRAMP_ADDR: int = BANK0_TRAMP_ADDR + 7
 BANKF_CODE_ADDR24: int = 0x0FEF90     # $0F:EF90..$0F:FFFF (4,208 B unused $FF)
 BANKF_CODE_FILE_OFF: int = 0x0F * 0x8000 + (0xEF90 - 0x8000)
 
@@ -62,16 +65,10 @@ def patch_smw_rom(base_rom: bytes, weights_path: Path | None = None) -> bytes:
 
     payload = build_smw_65816_payload(origin_24=BANKF_CODE_ADDR24, weights_path=weights_path)
     code_len = len(payload.code_and_data)
-    if base_rom[BANK0_TRAMP_FILE_OFF : BANK0_TRAMP_FILE_OFF + 7] != b"\xFF" * 7:
-        raise ValueError("Expected unused $FF space at $00:BA4D")
-    if base_rom[BANKF_CODE_FILE_OFF : BANKF_CODE_FILE_OFF + code_len] != b"\xFF" * code_len:
-        raise ValueError(f"Expected {code_len} B unused $FF space at $0F:EF90")
-
-    out = bytearray(base_rom)
-    # 1. Place 65C816 Neural Engine in Bank $0F unused $FF space ($0F:EF90)
-    out[BANKF_CODE_FILE_OFF : BANKF_CODE_FILE_OFF + code_len] = payload.code_and_data
-    # 2. Place 7-byte trampoline in Bank $00 unused $FF space ($00:BA4D): JSL $0FEF90; JMP $A59C
+    gm0b_hook_24 = (BANKF_CODE_ADDR24 & 0xFF0000) | payload.labels["endless_gm0b_hook"]
+    # 7 B GM $12 tramp + 10 B GM $0B true-endless tramp = 17 B (fits in 19 B unused $FF at $00:BA4D)
     tramp = bytes([
+        # $00:BA4D (GM $12): JSL $0FEF90; JMP $A59C
         0x22,
         BANKF_CODE_ADDR24 & 0xFF,
         (BANKF_CODE_ADDR24 >> 8) & 0xFF,
@@ -79,15 +76,35 @@ def patch_smw_rom(base_rom: bytes, weights_path: Path | None = None) -> bytes:
         0x4C,
         GM12_ORIG_HANDLER & 0xFF,
         (GM12_ORIG_HANDLER >> 8) & 0xFF,
+        # $00:BA54 (GM $0B): JSL endless_gm0b_hook; BNE +3 (RTS); JMP $9F6F; RTS
+        0x22,
+        gm0b_hook_24 & 0xFF,
+        (gm0b_hook_24 >> 8) & 0xFF,
+        (gm0b_hook_24 >> 16) & 0xFF,
+        0xD0, 0x03,
+        0x4C,
+        GM0B_ORIG_HANDLER & 0xFF,
+        (GM0B_ORIG_HANDLER >> 8) & 0xFF,
+        0x60,
     ])
+    if base_rom[BANK0_TRAMP_FILE_OFF : BANK0_TRAMP_FILE_OFF + len(tramp)] != b"\xFF" * len(tramp):
+        raise ValueError("Expected unused $FF space at $00:BA4D")
+    if base_rom[BANKF_CODE_FILE_OFF : BANKF_CODE_FILE_OFF + code_len] != b"\xFF" * code_len:
+        raise ValueError(f"Expected {code_len} B unused $FF space at $0F:EF90")
+
+    out = bytearray(base_rom)
+    # 1. Place 65C816 Neural Engine + Pixel-Art Splash + 4 Biomes in Bank $0F unused $FF space
+    out[BANKF_CODE_FILE_OFF : BANKF_CODE_FILE_OFF + code_len] = payload.code_and_data
+    # 2. Place 17-byte dual trampoline in Bank $00 unused $FF space ($00:BA4D)
     out[BANK0_TRAMP_FILE_OFF : BANK0_TRAMP_FILE_OFF + len(tramp)] = tramp
-    # 3. Point GameMode $12 table entry ($00:934D) to $00:BA4D (2 bytes changed!)
+    # 3. Point GM $12 ($00:934D) -> $00:BA4D and GM $0B ($00:933F) -> $00:BA54 (4 bytes changed!)
     struct.pack_into("<H", out, GM12_PTR_FILE_OFF, BANK0_TRAMP_ADDR)
+    struct.pack_into("<H", out, GM0B_PTR_FILE_OFF, BANK0_GM0B_TRAMP_ADDR)
     # 4. Recompute valid SNES LoROM header checksum
     comp, csum = update_snes_lorom_checksum(out)
     print(
         f"[OK] Patched SMW (USA) -> 524,288 B stock LoROM "
-        f"(2 B table hook + 7 B Bank $00 tramp + {code_len:,} B Bank $0F neural engine, "
+        f"(4 B GM hooks + 17 B Bank $00 tramps + {code_len:,} B Bank $0F neural engine, "
         f"checksum=0x{csum:04X}/0x{comp:04X})"
     )
     return bytes(out)
@@ -96,6 +113,7 @@ def patch_smw_rom(base_rom: bytes, weights_path: Path | None = None) -> bytes:
 def build_clean_room_patch_bundle(weights_path: Path | None = None) -> bytes:
     """Emit a deterministic clean-room SMW1 binary bundle (zero Nintendo bytes) for web/index.html."""
     payload = build_smw_65816_payload(origin_24=BANKF_CODE_ADDR24, weights_path=weights_path)
+    gm0b_hook_24 = (BANKF_CODE_ADDR24 & 0xFF0000) | payload.labels["endless_gm0b_hook"]
     tramp = bytes([
         0x22,
         BANKF_CODE_ADDR24 & 0xFF,
@@ -104,6 +122,15 @@ def build_clean_room_patch_bundle(weights_path: Path | None = None) -> bytes:
         0x4C,
         GM12_ORIG_HANDLER & 0xFF,
         (GM12_ORIG_HANDLER >> 8) & 0xFF,
+        0x22,
+        gm0b_hook_24 & 0xFF,
+        (gm0b_hook_24 >> 8) & 0xFF,
+        (gm0b_hook_24 >> 16) & 0xFF,
+        0xD0, 0x03,
+        0x4C,
+        GM0B_ORIG_HANDLER & 0xFF,
+        (GM0B_ORIG_HANDLER >> 8) & 0xFF,
+        0x60,
     ])
     header = struct.pack(
         "<4sI20sIHHIIII",

@@ -271,7 +271,7 @@
     <div class="badge">100% LOCAL · ZERO UPLOADS · ZERO NINTENDO BYTES · REAL 65C816 PIXEL-ART SPLASH</div>
     <h1>NEURAL SMW (1990 SNES)</h1>
     <p class="lead">
-      Injects a 3,663-byte 65C816 neural level generator + custom 16-bit Pixel-Art Splash Logo + 4 visual biomes
+      Injects a 3,753-byte 65C816 neural level generator + custom 16-bit Pixel-Art Splash Logo + 4 visual biomes
       into your legally dumped <code>Super Mario World (USA)</code> cartridge.
     </p>
 
@@ -573,6 +573,7 @@
           out.set(bundle.code, bundle.bankfCodeOff);
           out.set(bundle.tramp, bundle.bank0TrampOff);
           view.setUint16(bundle.gm12PtrOff, bundle.bank0TrampAddr, true);
+          view.setUint16(0x133f, bundle.bank0TrampAddr + 7, true);
           out[0x7fdc] = 0xff; out[0x7fdd] = 0xff; out[0x7fde] = 0x00; out[0x7fdf] = 0x00;
           let sum = 0;
           for (let i = 0; i < out.length; i++) sum = (sum + out[i]) & 0xffff;

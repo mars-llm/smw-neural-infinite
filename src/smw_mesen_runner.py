@@ -248,7 +248,7 @@ def main() -> None:
             raise SystemExit(f"Expected >= 2 forged stages, got {len(forged_stages)}")
         if forged_stages[0] == forged_stages[1]:
             raise SystemExit("Expected Stage 1 != Stage 2!")
-        print(f"UNIQUENESS PASS: Stage 1 != Stage 2 ({len(forged_stages)} distinct 14-screen SMW neural stages!)")
+        print(f"UNIQUENESS PASS: Stage 1 != Stage 2 ({len(forged_stages)} distinct 7-screen + Goal Gate SMW neural stages!)")
         if proc.returncode != 0:
             raise SystemExit(proc.returncode)
     finally:
