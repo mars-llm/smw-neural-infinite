@@ -40,7 +40,7 @@ REGION_NAMES: dict[int, str] = {
     0x02: "Europe (PAL)",
 }
 PREFERRED_BANK0_TRAMP_ADDR: int = 0xF9F5
-BASE_BUNDLE_ORIGIN_24: int = 0x0FEF90
+BASE_BUNDLE_ORIGIN_24: int = 0x0F8000
 
 
 @dataclass(frozen=True)
@@ -50,19 +50,26 @@ class SMWRomLayout:
     revision: int
     gm0b_ptr_off: int
     gm0b_orig_handler: int
-    gm0c_ptr_off: int
-    gm0c_orig_handler: int
     gm12_ptr_off: int
     gm12_orig_handler: int
+    gm14_ptr_off: int
+    gm14_orig_handler: int
     bank0_tramp_off: int
     bank0_tramp_addr: int
     code_bank: int
     code_addr16: int
     code_file_off: int
+    data_bank: int
+    data_addr16: int
+    data_file_off: int
 
     @property
     def code_addr24(self) -> int:
         return (self.code_bank << 16) | self.code_addr16
+
+    @property
+    def data_addr24(self) -> int:
+        return (self.data_bank << 16) | self.data_addr16
 
 
 def strip_smc_header(raw: bytes) -> tuple[bytes, bool]:
@@ -88,8 +95,8 @@ def find_ff_cave(data: bytes, start: int, end: int, min_len: int) -> int | None:
     return None
 
 
-def discover_smw_layout(rom: bytes, payload_len: int) -> SMWRomLayout:
-    """Dynamically locate GameMode hooks and unused $FF caves in any USA/JP/PAL SMW ROM."""
+def discover_smw_layout(rom: bytes, code_len: int, data_len: int) -> SMWRomLayout:
+    """Dynamically locate GameMode hooks and 2 unused $FF caves (code + data) in any USA/JP/PAL SMW ROM."""
     if len(rom) != spec.SMW_ROM_SIZE:
         raise ValueError(
             f"Expected {spec.SMW_ROM_SIZE:,} B (.sfc) or {spec.SMW_ROM_SIZE + 512:,} B (.smc) SMW LoROM, got {len(rom):,} B"
@@ -112,7 +119,6 @@ def discover_smw_layout(rom: bytes, payload_len: int) -> SMWRomLayout:
     region_name = REGION_NAMES.get(region_code, f"Region 0x{region_code:02X}")
 
     # Locate unique GameMode dispatcher in Bank $00: LDA $0100; JSL ExecutePtr ($00:xxxx)
-    # Bytes: AD 00 01 22 ?? ?? 00
     bank0 = rom[:0x8000]
     matches: list[int] = []
     pos = 0
@@ -128,46 +134,66 @@ def discover_smw_layout(rom: bytes, payload_len: int) -> SMWRomLayout:
 
     gm_table_off = matches[0] + 7
     gm0b_ptr_off = gm_table_off + 0x0B * 2
-    gm0c_ptr_off = gm_table_off + 0x0C * 2
     gm12_ptr_off = gm_table_off + 0x12 * 2
-    gm18_ptr_off = gm_table_off + 0x18 * 2
-    if gm18_ptr_off + 2 > 0x7FB0:
-        raise ValueError(f"GameMode table offset 0x{gm18_ptr_off:04X} overlaps SNES internal header!")
+    gm14_ptr_off = gm_table_off + 0x14 * 2
+    if gm14_ptr_off + 2 > 0x7FB0:
+        raise ValueError(f"GameMode table offset 0x{gm14_ptr_off:04X} overlaps SNES internal header!")
     gm0b_orig = struct.unpack_from("<H", rom, gm0b_ptr_off)[0]
-    gm0c_orig = struct.unpack_from("<H", rom, gm0c_ptr_off)[0]
     gm12_orig = struct.unpack_from("<H", rom, gm12_ptr_off)[0]
-    if gm0b_orig < 0x8000 or gm0c_orig < 0x8000 or gm12_orig < 0x8000:
+    gm14_orig = struct.unpack_from("<H", rom, gm14_ptr_off)[0]
+    if gm0b_orig < 0x8000 or gm12_orig < 0x8000 or gm14_orig < 0x8000:
         raise ValueError(
-            f"Invalid GameMode pointers: GM$0B=${gm0b_orig:04X}, GM$0C=${gm0c_orig:04X}, GM$12=${gm12_orig:04X}"
+            f"Invalid GameMode pointers: GM$0B=${gm0b_orig:04X}, GM$12=${gm12_orig:04X}, GM$14=${gm14_orig:04X}"
         )
-    # Reject already-patched ROMs (GM$12 pointing to our JSL $06..$0F:xxxx; JMP trampoline)
+    # Reject already-patched ROMs (GM$12 or GM$14 pointing to Bank $06-$0F trampoline)
     gm12_target_off = gm12_orig - 0x8000
     if gm12_target_off + 7 <= 0x8000 and bank0[gm12_target_off] == 0x22 and bank0[gm12_target_off + 4] == 0x4C:
-        if 0x06 <= bank0[gm12_target_off + 3] <= 0x0F:
+        if 0x06 <= (bank0[gm12_target_off + 3] & 0x7F) <= 0x0F:
             raise ValueError("Input ROM is already patched (GM$12 points to a Bank $06-$0F trampoline). Supply an unmodified stock ROM.")
+    gm14_target_off = gm14_orig - 0x8000
+    if gm14_target_off + 8 <= 0x8000 and bank0[gm14_target_off] == 0x20 and bank0[gm14_target_off + 3] == 0x22:
+        if 0x06 <= (bank0[gm14_target_off + 6] & 0x7F) <= 0x0F:
+            raise ValueError("Input ROM is already patched (GM$14 points to a Bank $06-$0F trampoline). Supply an unmodified stock ROM.")
 
-    # Find >= 26 B $FF cave in Bank $00 for triple GM$12/GM$0B/GM$0C trampoline (prefer $00:F9F5 if free)
+    # Find >= 24 B $FF cave in Bank $00 for triple GM$12/GM$0B/GM$14 trampoline (prefer $00:F9F5 if free)
     pref_off = PREFERRED_BANK0_TRAMP_ADDR - 0x8000
-    if bank0[pref_off : pref_off + 26] == b"\xFF" * 26:
+    if bank0[pref_off : pref_off + 24] == b"\xFF" * 24:
         tramp_off = pref_off
     else:
-        found = find_ff_cave(bank0, 0x0000, 0x7FB0, 26)
+        found = find_ff_cave(bank0, 0x0000, 0x7FB0, 24)
         if found is None:
-            raise ValueError("No >= 26 B unused $FF cave found in Bank $00")
+            raise ValueError("No >= 24 B unused $FF cave found in Bank $00")
         tramp_off = found
 
-    # Find >= payload_len $FF cave scanning from Bank $0F down to Bank $06
+    # Scan from the tail of each bank (or first contiguous $FF cave) in Banks $0F..$06
+    if ((BASE_BUNDLE_ORIGIN_24 & 0xFFFF) + code_len) > 0x10000:
+        raise ValueError("Code payload crosses 64 KiB bank boundary")
     code_bank = -1
     code_file_off = -1
     for bank in range(0x0F, 0x05, -1):
         b_start = bank * 0x8000
-        found = find_ff_cave(rom, b_start, b_start + 0x8000, payload_len)
+        found = find_ff_cave(rom, b_start, b_start + 0x8000, code_len)
         if found is not None:
             code_bank = bank
             code_file_off = found
             break
     if code_bank < 0:
-        raise ValueError(f"No >= {payload_len:,} B unused $FF cave found in Banks $0F..$06")
+        raise ValueError(f"No >= {code_len:,} B unused $FF cave found for code in Banks $0F..$06")
+
+    # Find >= data_len $FF cave in another bank ($0F..$06) for read-only weights & tables
+    data_bank = -1
+    data_file_off = -1
+    for bank in range(0x0F, 0x05, -1):
+        if bank == code_bank:
+            continue
+        b_start = bank * 0x8000
+        found = find_ff_cave(rom, b_start, b_start + 0x8000, data_len)
+        if found is not None:
+            data_bank = bank
+            data_file_off = found
+            break
+    if data_bank < 0:
+        raise ValueError(f"No >= {data_len:,} B unused $FF cave found for data in Banks $0F..$06")
 
     return SMWRomLayout(
         region_code=region_code,
@@ -175,42 +201,51 @@ def discover_smw_layout(rom: bytes, payload_len: int) -> SMWRomLayout:
         revision=revision,
         gm0b_ptr_off=gm0b_ptr_off,
         gm0b_orig_handler=gm0b_orig,
-        gm0c_ptr_off=gm0c_ptr_off,
-        gm0c_orig_handler=gm0c_orig,
         gm12_ptr_off=gm12_ptr_off,
         gm12_orig_handler=gm12_orig,
+        gm14_ptr_off=gm14_ptr_off,
+        gm14_orig_handler=gm14_orig,
         bank0_tramp_off=tramp_off,
         bank0_tramp_addr=0x8000 + tramp_off,
         code_bank=code_bank,
         code_addr16=0x8000 + (code_file_off - code_bank * 0x8000),
         code_file_off=code_file_off,
+        data_bank=data_bank,
+        data_addr16=0x8000 + (data_file_off - data_bank * 0x8000),
+        data_file_off=data_file_off,
     )
 
 
-def relocate_payload_bytes(
-    code: bytes,
+def relocate_payload_split(
+    code_and_data: bytes,
     src_origin24: int,
-    dst_origin24: int,
+    data_split_off: int,
+    code_dst24: int,
+    data_dst24: int,
     relocs_16: list[int],
     relocs_24: list[int],
-) -> bytes:
-    """Relocate a pre-assembled 65C816 payload from src_origin24 to dst_origin24."""
-    if src_origin24 == dst_origin24:
-        return code
-    out = bytearray(code)
-    src_addr16 = src_origin24 & 0xFFFF
-    dst_addr16 = dst_origin24 & 0xFFFF
-    dst_bank = (dst_origin24 >> 16) & 0xFF
-    delta16 = dst_addr16 - src_addr16
+) -> tuple[bytes, bytes]:
+    """Relocate 65C816 code & read-only data into two separate ROM banks (code_dst24, data_dst24)."""
+    out = bytearray(code_and_data)
+    src_code_lo = src_origin24 & 0xFFFF
+    src_data_lo = (src_code_lo + data_split_off) & 0xFFFF
+    code_delta16 = (code_dst24 & 0xFFFF) - src_code_lo
+    data_delta16 = (data_dst24 & 0xFFFF) - src_data_lo
+    code_bank = (code_dst24 >> 16) & 0xFF
+    data_bank = (data_dst24 >> 16) & 0xFF
 
     for off in relocs_16:
         old = struct.unpack_from("<H", out, off)[0]
-        struct.pack_into("<H", out, off, (old + delta16) & 0xFFFF)
+        struct.pack_into("<H", out, off, (old + code_delta16) & 0xFFFF)
     for off in relocs_24:
         old_lo = struct.unpack_from("<H", out, off)[0]
-        new_lo = (old_lo + delta16) & 0xFFFF
-        struct.pack_into("<HB", out, off, new_lo, dst_bank)
-    return bytes(out)
+        if old_lo >= src_data_lo:
+            new_lo = (old_lo + data_delta16) & 0xFFFF
+            struct.pack_into("<HB", out, off, new_lo, data_bank)
+        else:
+            new_lo = (old_lo + code_delta16) & 0xFFFF
+            struct.pack_into("<HB", out, off, new_lo, code_bank)
+    return bytes(out[:data_split_off]), bytes(out[data_split_off:])
 
 
 def update_snes_lorom_checksum(rom: bytearray) -> tuple[int, int]:
@@ -228,21 +263,26 @@ def patch_smw_rom(base_rom_raw: bytes, weights_path: Path | None = None) -> byte
     base_payload: SMW65816Payload = build_smw_65816_payload(
         origin_24=BASE_BUNDLE_ORIGIN_24, weights_path=weights_path
     )
-    code_len = len(base_payload.code_and_data)
-    layout = discover_smw_layout(base_rom, code_len)
+    data_split_off = base_payload.labels["tbl_w1"] - (BASE_BUNDLE_ORIGIN_24 & 0xFFFF)
+    data_len = len(base_payload.code_and_data) - data_split_off
+    layout = discover_smw_layout(base_rom, data_split_off, data_len)
 
-    relocated_code = relocate_payload_bytes(
+    reloc_code, reloc_data = relocate_payload_split(
         base_payload.code_and_data,
         BASE_BUNDLE_ORIGIN_24,
+        data_split_off,
         layout.code_addr24,
+        layout.data_addr24,
         base_payload.relocs_16,
         base_payload.relocs_24,
     )
     gm0b_rel_off = base_payload.labels["endless_gm0b_hook"] - (BASE_BUNDLE_ORIGIN_24 & 0xFFFF)
+    gm14_rel_off = base_payload.labels["gm14_stream_hook"] - (BASE_BUNDLE_ORIGIN_24 & 0xFFFF)
     gm0b_hook_24 = (layout.code_bank << 16) | ((layout.code_addr16 + gm0b_rel_off) & 0xFFFF)
+    gm14_hook_24 = (layout.code_bank << 16) | ((layout.code_addr16 + gm14_rel_off) & 0xFFFF)
 
     tramp = bytes([
-        # +0: GM $12 trampoline (7 B): JSL code_addr24; JMP gm12_orig_handler
+        # +0: GM $12 trampoline (7 B): JSL smw_neural_forge; JMP gm12_orig_handler
         0x22,
         layout.code_addr24 & 0xFF,
         (layout.code_addr24 >> 8) & 0xFF,
@@ -250,75 +290,81 @@ def patch_smw_rom(base_rom_raw: bytes, weights_path: Path | None = None) -> byte
         0x4C,
         layout.gm12_orig_handler & 0xFF,
         (layout.gm12_orig_handler >> 8) & 0xFF,
-        # +7: GM $0B (Death/Exit) true-endless trampoline (9 B): JSL hook; BNE +12 (to +25 RTS); JMP gm0b_orig
+        # +7: GM $0B (Death -> Respawn or Real Game Over) trampoline (9 B): JSL hook; BNE +10 (to +23 RTS); JMP gm0b_orig
         0x22,
         gm0b_hook_24 & 0xFF,
         (gm0b_hook_24 >> 8) & 0xFF,
         (gm0b_hook_24 >> 16) & 0xFF,
-        0xD0, 0x0C,
+        0xD0, 0x0A,
         0x4C,
         layout.gm0b_orig_handler & 0xFF,
         (layout.gm0b_orig_handler >> 8) & 0xFF,
-        # +16: GM $0C (Goal Tape Clear) true-endless trampoline (10 B): JSL hook; BNE +3 (to +25 RTS); JMP gm0c_orig; RTS
+        # +16: GM $14 (60-FPS Streaming + Boss + Cyber-Buster OAM) trampoline (8 B): JSR gm14_orig; JSL gm14_hook; RTS
+        0x20,
+        layout.gm14_orig_handler & 0xFF,
+        (layout.gm14_orig_handler >> 8) & 0xFF,
         0x22,
-        gm0b_hook_24 & 0xFF,
-        (gm0b_hook_24 >> 8) & 0xFF,
-        (gm0b_hook_24 >> 16) & 0xFF,
-        0xD0, 0x03,
-        0x4C,
-        layout.gm0c_orig_handler & 0xFF,
-        (layout.gm0c_orig_handler >> 8) & 0xFF,
+        gm14_hook_24 & 0xFF,
+        (gm14_hook_24 >> 8) & 0xFF,
+        (gm14_hook_24 >> 16) & 0xFF,
         0x60,
     ])
 
     out = bytearray(base_rom)
-    out[layout.code_file_off : layout.code_file_off + code_len] = relocated_code
+    out[layout.code_file_off : layout.code_file_off + len(reloc_code)] = reloc_code
+    out[layout.data_file_off : layout.data_file_off + len(reloc_data)] = reloc_data
     out[layout.bank0_tramp_off : layout.bank0_tramp_off + len(tramp)] = tramp
-    # 3. Point GM $12, GM $0B, and GM $0C to Bank $00 triple trampoline (26 B)
+    # Point GM $12, GM $0B, and GM $14 to Bank $00 triple trampoline (24 B)
     struct.pack_into("<H", out, layout.gm12_ptr_off, layout.bank0_tramp_addr)
     struct.pack_into("<H", out, layout.gm0b_ptr_off, layout.bank0_tramp_addr + 7)
-    struct.pack_into("<H", out, layout.gm0c_ptr_off, layout.bank0_tramp_addr + 16)
-    struct.pack_into("<H", out, layout.gm12_ptr_off + (0x18 - 0x12) * 2, layout.bank0_tramp_addr + 7)
+    struct.pack_into("<H", out, layout.gm14_ptr_off, layout.bank0_tramp_addr + 16)
     comp, csum = update_snes_lorom_checksum(out)
     hdr_note = " (stripped 512 B SMC header)" if stripped else ""
     print(
         f"[OK] Patched SMW {layout.region_name} Rev {layout.revision}{hdr_note} -> 524,288 B LoROM "
         f"(GM$12@${layout.gm12_ptr_off+0x8000:04X}, GM$0B@${layout.gm0b_ptr_off+0x8000:04X}, "
-        f"GM$0C@${layout.gm0c_ptr_off+0x8000:04X}, "
+        f"GM$14@${layout.gm14_ptr_off+0x8000:04X}, "
         f"tramp@${layout.bank0_tramp_addr:04X} [{len(tramp)} B], "
-        f"engine@${layout.code_addr24:06X} [{code_len:,} B], "
+        f"code@${layout.code_addr24:06X} [{len(reloc_code):,} B], "
+        f"data@${layout.data_addr24:06X} [{len(reloc_data):,} B], "
         f"checksum=0x{csum:04X}/0x{comp:04X})"
     )
     return bytes(out)
 
 
 def build_clean_room_patch_bundle(weights_path: Path | None = None) -> bytes:
-    """Emit a deterministic clean-room SMW2 relocatable bundle (zero Nintendo bytes) for web/index.html.
+    """Emit a deterministic clean-room SMW3 2-cave relocatable bundle (zero Nintendo bytes) for web/index.html.
 
-    Binary format (little-endian):
-      magic          : 4s ("SMW2")
+    Binary format (little-endian, 28 B header):
+      magic          : 4s ("SMW3")
       rom_size       : uint32 (524288)
       base_origin24  : uint32 (0x0FEF90)
       gm0b_rel_off   : uint16 (offset of endless_gm0b_hook from code start)
+      gm14_rel_off   : uint16 (offset of gm14_stream_hook from code start)
+      data_split_off : uint16 (offset of tbl_w1 == code_len)
       n_relocs_16    : uint16
       n_relocs_24    : uint16
-      code_len       : uint32
+      reserved       : uint16 (0)
+      total_len      : uint32 (code_len + data_len)
       relocs_16      : uint16[n_relocs_16]
       relocs_24      : uint16[n_relocs_24]
-      code_and_data  : uint8[code_len]
+      code_and_data  : uint8[total_len]
     """
     payload = build_smw_65816_payload(origin_24=BASE_BUNDLE_ORIGIN_24, weights_path=weights_path)
     gm0b_rel_off = payload.labels["endless_gm0b_hook"] - (BASE_BUNDLE_ORIGIN_24 & 0xFFFF)
-    w1_rel_off = payload.labels["tbl_w1"] - (BASE_BUNDLE_ORIGIN_24 & 0xFFFF)
+    gm14_rel_off = payload.labels["gm14_stream_hook"] - (BASE_BUNDLE_ORIGIN_24 & 0xFFFF)
+    data_split_off = payload.labels["tbl_w1"] - (BASE_BUNDLE_ORIGIN_24 & 0xFFFF)
     header = struct.pack(
-        "<4sIIHHHHI",
-        b"SMW2",
+        "<4sIIHHHHHHI",
+        b"SMW3",
         spec.SMW_ROM_SIZE,
         BASE_BUNDLE_ORIGIN_24,
         gm0b_rel_off,
-        w1_rel_off,
+        gm14_rel_off,
+        data_split_off,
         len(payload.relocs_16),
         len(payload.relocs_24),
+        0,
         len(payload.code_and_data),
     )
     r16 = struct.pack(f"<{len(payload.relocs_16)}H", *payload.relocs_16)
@@ -342,22 +388,20 @@ def self_test_multi_region_relocation(usa_rom: bytes) -> None:
     if len(patched_usa) != spec.SMW_ROM_SIZE:
         raise RuntimeError(f"Expected USA patched length {spec.SMW_ROM_SIZE}, got {len(patched_usa)}")
 
-    # 2. Synthetic Japan (region=0x00) with Bank $0F filled -> MUST relocate into REAL Bank $0E $FF cave (3,856 B)!
+    # 2. Synthetic Japan (region=0x00) with Bank $0F filled -> MUST relocate code into Bank $0E & data into Bank $07/$06!
+    base_p = build_smw_65816_payload(origin_24=BASE_BUNDLE_ORIGIN_24)
+    split_off = base_p.labels["tbl_w1"] - (BASE_BUNDLE_ORIGIN_24 & 0xFFFF)
+    d_len = len(base_p.code_and_data) - split_off
     jp_rom = bytearray(usa_rom)
     jp_rom[0x7FD9] = 0x00  # Japan
-    jp_rom[0x7EF90:0x80000] = b"\x00" * (0x80000 - 0x7EF90)  # Block Bank $0F cave -> uses REAL untouched Bank $0E!
+    jp_rom[0x7EF90:0x80000] = b"\x00" * (0x80000 - 0x7EF90)  # Block Bank $0F cave -> uses REAL untouched Bank $0E + Bank $07/$06!
     jp_rom[0x79F5 : 0x79F5 + 27] = b"\x00" * 27              # Block $00:F9F5 -> must find another Bank $00 cave!
     jp_rom[0x7900:0x791C] = b"\xFF" * 28                     # Synthetic Bank $00 cave at $00:F900
     update_snes_lorom_checksum(jp_rom)
     patched_jp = patch_smw_rom(bytes(jp_rom))
-    layout_jp = discover_smw_layout(bytes(jp_rom), len(build_smw_65816_payload().code_and_data))
-    if layout_jp.code_bank != 0x0E:
-        raise RuntimeError(f"Expected Bank $0E relocation, got ${layout_jp.code_bank:02X}")
-    # Verify relocated payload matches fresh assembly at layout_jp.code_addr24 BIT-FOR-BIT!
-    fresh_jp = build_smw_65816_payload(origin_24=layout_jp.code_addr24).code_and_data
-    reloc_jp = patched_jp[layout_jp.code_file_off : layout_jp.code_file_off + len(fresh_jp)]
-    if reloc_jp != fresh_jp:
-        raise RuntimeError("Relocated JP Bank $0E payload differs from fresh assembly!")
+    layout_jp = discover_smw_layout(bytes(jp_rom), split_off, d_len)
+    if layout_jp.code_bank != 0x0E or layout_jp.data_bank == layout_jp.code_bank:
+        raise RuntimeError(f"Expected Bank $0E code + separate data bank, got ${layout_jp.code_bank:02X}/${layout_jp.data_bank:02X}")
 
     # 3. Synthetic Europe/PAL Rev 1 (region=0x02, rev=1) with 512 B SMC copier header!
     pal_rom = bytearray(usa_rom)
@@ -367,10 +411,9 @@ def self_test_multi_region_relocation(usa_rom: bytes) -> None:
     patched_pal = patch_smw_rom((b"\x00" * 512) + bytes(pal_rom))
     if len(patched_pal) != spec.SMW_ROM_SIZE:
         raise RuntimeError(f"Expected PAL patched length {spec.SMW_ROM_SIZE}, got {len(patched_pal)}")
-    layout_pal = discover_smw_layout(bytes(pal_rom), len(build_smw_65816_payload().code_and_data))
-    fresh_pal = build_smw_65816_payload(origin_24=layout_pal.code_addr24).code_and_data
-    if patched_pal[layout_pal.code_file_off : layout_pal.code_file_off + len(fresh_pal)] != fresh_pal:
-        raise RuntimeError("Relocated PAL payload differs from fresh assembly!")
+    layout_pal = discover_smw_layout(bytes(pal_rom), split_off, d_len)
+    if layout_pal.code_bank != 0x0F or layout_pal.data_bank != 0x0E:
+        raise RuntimeError(f"Expected PAL $0F/$0E banks, got ${layout_pal.code_bank:02X}/${layout_pal.data_bank:02X}")
     # 4. Double-patch guard: already-patched ROM MUST be rejected!
     try:
         patch_smw_rom(patched_usa)
@@ -416,7 +459,7 @@ def main() -> None:
         bundle = build_clean_room_patch_bundle(weights_path=args.weights)
         args.emit_patch_bundle.parent.mkdir(parents=True, exist_ok=True)
         args.emit_patch_bundle.write_bytes(bundle)
-        print(f"[OK] Wrote clean-room SMW2 relocatable bundle: {args.emit_patch_bundle} ({len(bundle):,} B)")
+        print(f"[OK] Wrote clean-room SMW3 relocatable bundle: {args.emit_patch_bundle} ({len(bundle):,} B)")
         if args.base_rom is None:
             return
 

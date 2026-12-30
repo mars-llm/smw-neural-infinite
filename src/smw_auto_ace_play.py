@@ -26,6 +26,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import tempfile
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
@@ -65,20 +66,27 @@ def generate_auto_ace_lua() -> str:
 
     payload = build_smw_65816_payload(origin_24=spec.SMW_WRAM_CODE_BASE)
     pay_arr = "{" + ",".join(str(b) for b in payload.code_and_data) + "}"
+    code_pc = spec.SMW_WRAM_CODE_BASE & 0xFFFF
+    wram_off = 0x10000 + code_pc
     gm0b_pc = payload.labels["endless_gm0b_hook"]
+    gm14_pc = payload.labels["gm14_stream_hook"]
 
     return f"""-- Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com>
 -- SPDX-License-Identifier: MIT
 -- Includes 3,721-poll Yoshi's Island 2 ACE prefix from tewtal/snes-pcm-streaming
 -- (Copyright (c) 2018 Thomas Backmark, MIT License — see THIRD_PARTY_NOTICES.md).
--- Autonomous Glitch -> SMW-Style 65C816 Splash -> True Endless Human Play (Mesen 2 SNES)
+-- Autonomous Glitch -> SMW-Style 65C816 Splash -> 60-FPS Seamless Endless Streaming + Cyber-Buster Boss (Mesen 2 SNES)
 -- Runs on 100% UNMODIFIED Super Mario World (USA).sfc (0 / 524,288 B ROM patched!)
 
 local W = emu.memType.snesWorkRam
 local P1 = {{{",".join(p1_vals)}}}
 local PAY = {pay_arr}
+local CODE_PC = 0x{code_pc:04X}
+local WRAM_OFF = 0x{wram_off:05X}
 local ENDLESS_HOOK_PC = 0x{gm0b_pc:04X}
+local STREAM_HOOK_PC = 0x{gm14_pc:04X}
 local BANK0_RTS_RET = 0xA1E2 -- $00:A1E3 is a stock Bank $00 RTS ($60); RTL lands on $A1E3!
+local POST_GM_RET = 0x8074   -- $00:8075 is immediately after JSR $9322 (ExecuteGameMode) in SMW main loop!
 
 local f, ow_f = 0, 0
 local in_yi2_ace = false
@@ -99,7 +107,7 @@ end
 emu.addMemoryCallback(function(addr)
   if in_yi2_ace and not ace_done then
     ace_done = true
-    for i = 1, #PAY do emu.write(0x1A000 + i - 1, PAY[i], W) end
+    for i = 1, #PAY do emu.write(WRAM_OFF + i - 1, PAY[i], W) end
     -- Direct reload straight into exact Level $0106 (YI2) -> GM $12 SMW-Style Splash Screen!
     local scr = emu.read(0x0095, W) & 0x1F
     emu.write(0x1F11, 0x01, W)
@@ -125,32 +133,33 @@ emu.addMemoryCallback(function(addr)
     emu.write(0x0100, 0x10, W)
     emu.setState({{ ["cpu.k"] = 0x00, ["cpu.pc"] = 0x806D, ["cpu.sp"] = 0x01FF, ["cpu.dbr"] = 0x00, ["cpu.d"] = 0x0000 }})
     neural_active = true
-    emu.displayMessage("NEURAL SMW", "ACE $00:4A15! 65C816 Neural Engine ({len(payload.code_and_data):,} B) loaded into $7F:A000!")
+    emu.displayMessage("NEURAL SMW", "ACE $00:4A15! 65C816 Streaming Engine ({len(payload.code_and_data):,} B) loaded into $7F:{code_pc:04X}!")
   end
 end, emu.callbackType.exec, 0x004A15, 0x004A15)
 
--- 2. Invoke $7F:A000 65C816 Neural Engine + SMW-Style Splash + 4 Biomes/Bosses at GameMode $12 ($00:A59C)
+-- 2. Invoke $7F:9C00 65C816 Neural Engine + SMW-Style Splash at GameMode $12 ($00:A59C, YI2 $13BF==$2A only!)
 local armed_for_gm12 = true
 emu.addMemoryCallback(function(addr)
-  if neural_active and armed_for_gm12 then
+  if neural_active and armed_for_gm12 and emu.read(0x13BF, W) == 0x2A then
     armed_for_gm12 = false
     local st = emu.getState()
     local sp = st["cpu.sp"]
     emu.write(sp,     0x00, W)
     emu.write(sp - 1, 0xA5, W)
     emu.write(sp - 2, 0x9B, W)
-    emu.setState({{ ["cpu.sp"] = sp - 3, ["cpu.k"] = 0x7F, ["cpu.pc"] = 0xA000 }})
+    emu.setState({{ ["cpu.sp"] = sp - 3, ["cpu.k"] = 0x7F, ["cpu.pc"] = CODE_PC }})
     if not player_handed_over then
       player_handed_over = true
-      emu.displayMessage("YOUR TURN!", "NEURAL ENDLESS Splash live — press START for 12-screen Worlds & Bosses!")
+      emu.displayMessage("YOUR TURN!", "NEURAL ENDLESS Splash live — press START for 60-FPS Endless Streaming & Bosses!")
     end
   end
 end, emu.callbackType.exec, 0x00A59C, 0x00A59C)
 
--- 3. TRUE ENDLESS DIRECT CHAINING: Hook GM $0B/$18 (Death/Bowser Ending @ $00:9F6F) & GM $0C (Goal Tape @ $00:A087)
---    Mirrors $13BF==$2A + 'SMW3' magic before hijacking PC so warm resets never softlock!
+-- 3. REAL-LIVES RESPAWN / TRUE GAME OVER: Hook GM $0B ($00:9F6F).
+--    If $0DBE == $FF (0 lives left), skip hijack so stock SMW GAME OVER ($16/$17) runs!
 local function run_endless_hook()
   if neural_active
+     and emu.read(0x0DBE, W) ~= 0xFF
      and emu.read(0x1B002, W) >= 1
      and emu.read(0x13BF, W) == 0x2A
      and emu.read(0x1B003, W) == 0x53 and emu.read(0x1B004, W) == 0x4D
@@ -164,7 +173,25 @@ local function run_endless_hook()
   end
 end
 emu.addMemoryCallback(run_endless_hook, emu.callbackType.exec, 0x009F6F, 0x009F6F)
-emu.addMemoryCallback(run_endless_hook, emu.callbackType.exec, 0x00A087, 0x00A087)
+
+-- 4. 60-FPS SEAMLESS STREAMING + 12-SCREEN MVN WRAP + CYBER-BUSTER BOSS:
+--    Hook $00:8075 (immediately after JSR $9322 finishes GM $14) when $0100 == $14 (re-entrancy guarded!).
+local in_stream_hook = false
+emu.addMemoryCallback(function()
+  if neural_active and emu.read(0x0100, W) == 0x14 and emu.read(0x13BF, W) == 0x2A then
+    if in_stream_hook then
+      in_stream_hook = false
+      return
+    end
+    in_stream_hook = true
+    local st = emu.getState()
+    local sp = st["cpu.sp"]
+    emu.write(sp,     0x00, W)
+    emu.write(sp - 1, (POST_GM_RET >> 8) & 0xFF, W)
+    emu.write(sp - 2, POST_GM_RET & 0xFF, W)
+    emu.setState({{ ["cpu.sp"] = sp - 3, ["cpu.k"] = 0x7F, ["cpu.pc"] = STREAM_HOOK_PC }})
+  end
+end, emu.callbackType.exec, 0x008075, 0x008075)
 
 -- 4. Autonomous controller driver ONLY until SMW-Style Splash hands 100% live control to human!
 emu.addEventCallback(function()
@@ -223,15 +250,16 @@ def main() -> None:
     if args.rom is None:
         parser.error("Provide --rom or --emit-lua.")
 
-    clean_rom = normalize_stock_smw_rom(args.rom, REPO_ROOT / "roms" / "smw_headerless_clean.sfc")
     if not args.mesen.exists():
         raise SystemExit(f"ERROR: Mesen 2 binary not found at {args.mesen} (pass --mesen /path/to/Mesen).")
-    lua_path = REPO_ROOT / "roms" / "smw_auto_ace_mesen.lua"
-    lua_path.parent.mkdir(parents=True, exist_ok=True)
-    lua_path.write_text(lua_src, encoding="utf-8")
-    print(f"[INFO] Launching unmodified {clean_rom.name} in Mesen 2...")
-    print("[INFO] Watch autonomous Yoshi's Island 2 ACE -> SMW-Style Splash -> press START to play endless biomes & Boss Stages!")
-    subprocess.run([str(args.mesen), str(clean_rom), str(lua_path)], check=False)
+    with tempfile.TemporaryDirectory(prefix="smw_ace_play_") as td:
+        tdir = Path(td)
+        clean_rom = normalize_stock_smw_rom(args.rom, tdir / "smw_headerless_clean.sfc")
+        lua_path = tdir / "smw_auto_ace_mesen.lua"
+        lua_path.write_text(lua_src, encoding="utf-8")
+        print(f"[INFO] Launching unmodified {clean_rom.name} in Mesen 2...")
+        print("[INFO] Watch autonomous Yoshi's Island 2 ACE -> SMW-Style Splash -> press START for 60-FPS Endless Streaming & Bosses!")
+        subprocess.run([str(args.mesen), str(clean_rom), str(lua_path)], check=False)
 
 
 if __name__ == "__main__":

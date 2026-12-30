@@ -539,34 +539,34 @@
       </h1>
 
       <p class="lead">
-        Play new 12-screen <strong>Super Mario World</strong> stages across 4 Worlds (4 stages/world), with a Screen-12 <strong>Mini-Boss</strong> every stage and <strong>real 1990 SMW Boss Rooms</strong> (Reznor, Morton Koopa Jr., Wendy, Bowser) every 4th stage — generated live on a 1990 SNES CPU
-        by a <strong>658-byte neural network</strong> (inside a 3,854 B 65C816 payload with a vibrant SMW-style splash screen &amp; 16×16 Pixel-Bot Giovanni Easter Egg).
+        Play a <strong>60-FPS seamless endless Super Mario World</strong> stream — zero Goal Tape, zero black loading screens, a <strong>1-frame MVN 12-screen ring-buffer wrap</strong>, a <strong>random Boss every 12 screens</strong> (incl. our clean-room Mega-Man-inspired <strong>Cyber-Buster</strong> Easter Egg Boss in SNES OAM!), and <strong>real lives / true Game Over</strong> — powered live on a 1990 SNES CPU
+        by a <strong>658-byte neural network</strong> (inside a 4,882 B 2-cave 65C816 engine with a vibrant SMW-style splash screen &amp; 16×16 Pixel-Bot Giovanni Easter Egg).
         Drop your legally dumped <code>.sfc</code> or <code>.smc</code> ROM below to patch locally, or use the 0-byte Mesen 2 ACE script.
       </p>
 
       <div class="spec-strip" aria-label="65C816 payload specifications">
         <div class="spec-tile">
           <span>65C816 Payload</span>
-          <strong>3,854 B Total</strong>
+          <strong>4,882 B Total</strong>
         </div>
         <div class="spec-tile">
           <span>Neural Weights</span>
           <strong>658 B · 16→24→10</strong>
         </div>
         <div class="spec-tile">
-          <span>Stage Size</span>
-          <strong style="color:var(--green);">12 Scr · 2,304 Tiles</strong>
+          <span>Ring Buffer</span>
+          <strong style="color:var(--green);">12-Scr MVN Wrap</strong>
         </div>
         <div class="spec-tile">
-          <span>Worlds &amp; Bosses</span>
-          <strong style="color:var(--cyan);">4 Worlds · 4 Bosses</strong>
+          <span>Bosses &amp; Lives</span>
+          <strong style="color:var(--cyan);">Cyber-Buster + Chucks</strong>
         </div>
       </div>
     </header>
 
     <section class="card" aria-labelledby="preview-heading">
       <div class="card-head">
-        <h2 id="preview-heading">1. Live Preview: SMW-Style 65C816 Splash &amp; 4 Neural Worlds</h2>
+        <h2 id="preview-heading">1. Live Preview: SMW-Style 65C816 Splash &amp; 12-Screen Neural Stream</h2>
         <span class="step-tag">EXACT 658 B INT8 WEIGHTS</span>
       </div>
 
@@ -576,7 +576,7 @@
             <canvas id="splash-canvas" class="pixel-crt" width="256" height="224" role="img" aria-label="SMW-Style 65C816 Splash Screen and Pixel-Bot Giovanni Easter Egg preview">SMW-Style 65C816 Splash Screen preview</canvas>
           </div>
           <p class="crt-caption">
-            Browser illustration of our vibrant SMW-style Mode-0 SNES PPU splash screen + 16×16 Pixel-Bot Giovanni Easter Egg rendered live before Stage 1 starts.
+            Browser illustration of our vibrant SMW-style Mode-0 SNES PPU splash screen + 16×16 Pixel-Bot Giovanni Easter Egg rendered live on cold boot into the endless stream.
           </p>
         </div>
         <div>
@@ -623,7 +623,7 @@
       </label>
 
       <div id="status" class="status" role="status" aria-live="polite">
-        Loading clean-room SMW2 relocatable neural bundle (smw_patch_payload.bin)...
+        Loading clean-room SMW3 2-cave relocatable neural bundle (smw_patch_payload.bin)...
       </div>
 
       <div class="actions">
@@ -657,14 +657,14 @@
           <h3>A) 0-Byte Unmodified ROM ACE (Mesen 2 Bridge)</h3>
           <p>
             Run <code>./scripts/play.sh --ace</code> or load your unmodified USA ROM + <code>smw_auto_ace_mesen.lua</code> in Mesen 2.
-            Controller inputs reach the 1990 Yoshi's Island 2 ACE glitch (<code>$00:4A15</code>); Mesen Lua loads the 3,854 B payload into WRAM, launches the SMW-style splash directly, hands 100% live control to you on <code>START</code>, and chains 12-screen stages endlessly (4 stages/world, Screen-12 Mini-Boss &amp; real 1990 SMW Boss Rooms every <code>x-4</code> stage, 0 Overworld bounce).
+            Controller inputs reach the 1990 Yoshi's Island 2 ACE glitch (<code>$00:4A15</code>); Mesen Lua loads the 4,882 B streaming engine into WRAM (<code>$7F:9C00</code>), launches the SMW-style splash directly, hands 100% live control to you on <code>START</code>, and streams endless terrain at 60 FPS with 12-screen MVN wraps, Cyber-Buster &amp; Chuck bosses, and real Game Over.
           </p>
         </div>
         <div class="mode-card cart">
           <h3>B) Standalone Patched 512 KiB ROM (Zero Lua)</h3>
           <p>
             Drop your stock ROM above to play in Snes9x WASM or download <code>smw_neural_infinite.sfc</code> for Mesen 2, bsnes, or a flash cart (real SNES hardware testing is still pending).
-            Enter Yoshi's Island 2 → press <code>START</code> → clear Goal Tapes to chain directly through 4 Worlds, Screen-12 Mini-Bosses &amp; real 1990 SMW Boss Rooms (Reznor, Morton, Wendy, Bowser — 0 Overworld bounce!).
+            Enter Yoshi's Island 2 → press <code>START</code> → run endlessly at 60 FPS across seamless 12-screen MVN wraps, battle random bosses (incl. Cyber-Buster Easter Egg Boss!), and survive on 5 real lives until Game Over!
           </p>
         </div>
       </div>
@@ -871,7 +871,7 @@
         drawBiomePreview();
       });
 
-      // --- 3. Local Clean-Room SMW2 Multi-Region Relocatable ROM Patcher ---
+      // --- 3. Local Clean-Room SMW3 Multi-Region 2-Cave Relocatable ROM Patcher ---
       const statusEl = document.getElementById("status");
       const dropzone = document.getElementById("dropzone");
       const fileInput = document.getElementById("rom-input");
@@ -896,7 +896,7 @@
           bundle = parseBundle(await res.arrayBuffer());
           drawBiomePreview();
           setStatus(
-            `Ready. Loaded SMW2 relocatable clean-room bundle (${bundle.code.length.toLocaleString()} B Phase-Free Per-Tile 65C816 Neural Engine, 0 column templates).\nDrop your Super Mario World (USA / Japan / PAL) .sfc or .smc ROM above.`
+            `Ready. Loaded SMW3 2-cave relocatable clean-room bundle (${bundle.code.length.toLocaleString()} B 60-FPS Streaming 65C816 Neural Engine + Cyber-Buster Boss).\nDrop your Super Mario World (USA / Japan / PAL) .sfc or .smc ROM above.`
           );
         } catch (err) {
           setStatus(`Could not load smw_patch_payload.bin (${err.message}). Serve via ./scripts/play.sh --web`, "err");
@@ -932,10 +932,10 @@
 
           const dt = (performance.now() - t0).toFixed(1);
           const hdr = strippedHeader ? " (auto-stripped 512 B SMC copier header)" : "";
-          const sbNote = " | True Endless GM$0C/$0B direct chain active";
+          const sbNote = " | 60-FPS Streaming + 1-Frame MVN Wrap + Cyber-Buster Boss + Real Game Over";
           setStatus(
             `SUCCESS in ${dt} ms — Detected ${layout.regionName} Rev ${layout.revision}${hdr}!\n` +
-            `Relocated ${relocLen.toLocaleString()} B Per-Tile Neural Engine @ $${layout.codeAddr24.toString(16).toUpperCase().padStart(6, "0")} | Tramp @ $${layout.trampAddr.toString(16).toUpperCase()}${sbNote}\n` +
+            `Relocated ${relocLen.toLocaleString()} B Streaming Engine: code @ $${layout.codeAddr24.toString(16).toUpperCase().padStart(6, "0")}, data @ $${layout.dataAddr24.toString(16).toUpperCase().padStart(6, "0")} | Tramp @ $${layout.trampAddr.toString(16).toUpperCase()}${sbNote}\n` +
             `SNES LoROM Checksum: 0x${sum.toString(16).toUpperCase().padStart(4, "0")} / 0x${comp.toString(16).toUpperCase().padStart(4, "0")}`,
             "ok"
           );

@@ -154,49 +154,57 @@
   }
 
   function parseBundle(buf) {
-    if (buf.byteLength < 24) throw new Error("Truncated SMW2 patch bundle header.");
+    if (buf.byteLength < 28) throw new Error("Truncated SMW3 patch bundle header.");
     const view = new DataView(buf);
     const bytes = new Uint8Array(buf);
     const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
-    if (magic !== "SMW2") throw new Error(`Invalid patch bundle magic: ${magic}`);
+    if (magic !== "SMW3") throw new Error(`Invalid patch bundle magic: ${magic}`);
     const romSize = view.getUint32(4, true);
     const baseOrigin24 = view.getUint32(8, true);
     const gm0bRelOff = view.getUint16(12, true);
-    const w1RelOff = view.getUint16(14, true);
-    const nReloc16 = view.getUint16(16, true);
-    const nReloc24 = view.getUint16(18, true);
-    const codeLen = view.getUint32(20, true);
-    const expectedLen = 24 + (nReloc16 + nReloc24) * 2 + codeLen;
+    const gm14RelOff = view.getUint16(14, true);
+    const dataSplitOff = view.getUint16(16, true);
+    const nReloc16 = view.getUint16(18, true);
+    const nReloc24 = view.getUint16(20, true);
+    const totalLen = view.getUint32(24, true);
+    const expectedLen = 28 + (nReloc16 + nReloc24) * 2 + totalLen;
+    const baseLo = baseOrigin24 & 0xffff;
     if (
       buf.byteLength !== expectedLen ||
       romSize !== 524288 ||
-      gm0bRelOff >= codeLen ||
-      w1RelOff + 658 > codeLen
+      baseLo < 0x8000 ||
+      baseLo + totalLen > 0x10000 ||
+      gm0bRelOff >= dataSplitOff ||
+      gm14RelOff >= dataSplitOff ||
+      dataSplitOff + 658 > totalLen
     ) {
-      throw new Error("Corrupt or invalid SMW2 patch bundle payload.");
+      throw new Error("Corrupt or invalid SMW3 patch bundle payload.");
     }
-    let pos = 24;
+    let pos = 28;
     const relocs16 = [];
     for (let i = 0; i < nReloc16; i++, pos += 2) {
       const off = view.getUint16(pos, true);
-      if (off + 2 > codeLen) throw new Error("Out-of-bounds 16-bit relocation offset.");
+      if (off + 2 > dataSplitOff) throw new Error("Out-of-bounds 16-bit relocation offset.");
       relocs16.push(off);
     }
     const relocs24 = [];
     for (let i = 0; i < nReloc24; i++, pos += 2) {
       const off = view.getUint16(pos, true);
-      if (off + 3 > codeLen) throw new Error("Out-of-bounds 24-bit relocation offset.");
+      if (off + 3 > dataSplitOff) throw new Error("Out-of-bounds 24-bit relocation offset.");
       relocs24.push(off);
     }
-    const code = bytes.slice(pos, pos + codeLen);
-    const i8 = new Int8Array(code.buffer, code.byteOffset + w1RelOff, 658);
+    const code = bytes.slice(pos, pos + totalLen);
+    const i8 = new Int8Array(code.buffer, code.byteOffset + dataSplitOff, 658);
     const weights = {
       w1: i8.subarray(0, 384),
       b1: i8.subarray(384, 408),
       w2: i8.subarray(408, 648),
       b2: i8.subarray(648, 658),
     };
-    return { romSize, baseOrigin24, gm0bRelOff, w1RelOff, relocs16, relocs24, code, weights };
+    return {
+      romSize, baseOrigin24, gm0bRelOff, gm14RelOff, dataSplitOff,
+      w1RelOff: dataSplitOff, relocs16, relocs24, code, weights,
+    };
   }
 
   function findFfCave(bytes, start, end, minLen) {
@@ -214,7 +222,10 @@
     return -1;
   }
 
-  function discoverSmwLayout(raw, payloadLen) {
+  function discoverSmwLayout(raw, codeLen, dataLen) {
+    if (!raw || raw.length !== 524288) {
+      throw new Error(`Expected 524,288 B headerless SMW LoROM, got ${raw ? raw.length : 0} B.`);
+    }
     const title = String.fromCharCode(...raw.slice(0x7fc0, 0x7fd5));
     if (title !== "SUPER MARIOWORLD     ") {
       throw new Error(`Not a stock Super Mario World LoROM header (got "${title.trim()}").`);
@@ -246,62 +257,92 @@
     }
     const gmTableOff = matches[0] + 7;
     const gm0bPtrOff = gmTableOff + 0x0b * 2;
-    const gm0cPtrOff = gmTableOff + 0x0c * 2;
     const gm12PtrOff = gmTableOff + 0x12 * 2;
-    const gm18PtrOff = gmTableOff + 0x18 * 2;
-    if (gm18PtrOff + 2 > 0x7fb0) {
+    const gm14PtrOff = gmTableOff + 0x14 * 2;
+    if (gm14PtrOff + 2 > 0x7fb0) {
       throw new Error("GameMode table offset overlaps SNES internal header.");
     }
     const gm0bOrig = rv.getUint16(gm0bPtrOff, true);
-    const gm0cOrig = rv.getUint16(gm0cPtrOff, true);
     const gm12Orig = rv.getUint16(gm12PtrOff, true);
-    if (gm0bOrig < 0x8000 || gm0cOrig < 0x8000 || gm12Orig < 0x8000) {
-      throw new Error(`Invalid GameMode pointers: GM$0B=$${gm0bOrig.toString(16)}, GM$0C=$${gm0cOrig.toString(16)}, GM$12=$${gm12Orig.toString(16)}.`);
+    const gm14Orig = rv.getUint16(gm14PtrOff, true);
+    if (gm0bOrig < 0x8000 || gm12Orig < 0x8000 || gm14Orig < 0x8000) {
+      throw new Error(`Invalid GameMode pointers: GM$0B=$${gm0bOrig.toString(16)}, GM$12=$${gm12Orig.toString(16)}, GM$14=$${gm14Orig.toString(16)}.`);
     }
     const gm12TargetOff = gm12Orig - 0x8000;
     if (gm12TargetOff + 7 <= 0x8000 && raw[gm12TargetOff] === 0x22 && raw[gm12TargetOff + 4] === 0x4c) {
-      if (raw[gm12TargetOff + 3] >= 0x06 && raw[gm12TargetOff + 3] <= 0x0f) {
+      const b12 = raw[gm12TargetOff + 3] & 0x7f;
+      if (b12 >= 0x06 && b12 <= 0x0f) {
         throw new Error("Input ROM is already patched (GM$12 points to a Bank $06-$0F trampoline). Supply an unmodified stock ROM.");
+      }
+    }
+    const gm14TargetOff = gm14Orig - 0x8000;
+    if (gm14TargetOff + 8 <= 0x8000 && raw[gm14TargetOff] === 0x20 && raw[gm14TargetOff + 3] === 0x22) {
+      const b14 = raw[gm14TargetOff + 6] & 0x7f;
+      if (b14 >= 0x06 && b14 <= 0x0f) {
+        throw new Error("Input ROM is already patched (GM$14 points to a Bank $06-$0F trampoline). Supply an unmodified stock ROM.");
       }
     }
 
     let trampOff = 0xf9f5 - 0x8000;
     let prefOk = true;
-    for (let k = 0; k < 26; k++) if (raw[trampOff + k] !== 0xff) { prefOk = false; break; }
+    for (let k = 0; k < 24; k++) if (raw[trampOff + k] !== 0xff) { prefOk = false; break; }
     if (!prefOk) {
-      trampOff = findFfCave(raw, 0x0000, 0x7fb0, 26);
-      if (trampOff < 0) throw new Error("No >= 26 B unused $FF cave found in Bank $00.");
+      trampOff = findFfCave(raw, 0x0000, 0x7fb0, 24);
+      if (trampOff < 0) throw new Error("No >= 24 B unused $FF cave found in Bank $00.");
     }
 
     let codeBank = -1, codeFileOff = -1;
     for (let bank = 0x0f; bank >= 0x06; bank--) {
       const bStart = bank * 0x8000;
-      const found = findFfCave(raw, bStart, bStart + 0x8000, payloadLen);
+      const found = findFfCave(raw, bStart, bStart + 0x8000, codeLen);
       if (found >= 0) { codeBank = bank; codeFileOff = found; break; }
     }
-    if (codeBank < 0) throw new Error(`No >= ${payloadLen} B unused $FF cave found in Banks $0F..$06.`);
+    if (codeBank < 0) throw new Error(`No >= ${codeLen} B unused $FF cave found for code in Banks $0F..$06.`);
+    let dataBank = -1, dataFileOff = -1;
+    for (let bank = 0x0f; bank >= 0x06; bank--) {
+      if (bank === codeBank) continue;
+      const bStart = bank * 0x8000;
+      const found = findFfCave(raw, bStart, bStart + 0x8000, dataLen);
+      if (found >= 0) { dataBank = bank; dataFileOff = found; break; }
+    }
+    if (dataBank < 0) throw new Error(`No >= ${dataLen} B unused $FF cave found for data in Banks $0F..$06.`);
     const codeAddr16 = 0x8000 + (codeFileOff - codeBank * 0x8000);
+    const dataAddr16 = 0x8000 + (dataFileOff - dataBank * 0x8000);
     return {
-      regionName, revision, gm0bPtrOff, gm0bOrig, gm0cPtrOff, gm0cOrig, gm12PtrOff, gm12Orig,
+      regionName, revision, gm0bPtrOff, gm0bOrig, gm12PtrOff, gm12Orig, gm14PtrOff, gm14Orig,
       trampOff, trampAddr: 0x8000 + trampOff, codeBank, codeAddr16, codeFileOff,
       codeAddr24: (codeBank << 16) | codeAddr16,
+      dataBank, dataAddr16, dataFileOff,
+      dataAddr24: (dataBank << 16) | dataAddr16,
     };
   }
 
-  function relocateCode(bundle, dstOrigin24) {
+  function relocateCodeSplit(bundle, codeDst24, dataDst24) {
     const out = new Uint8Array(bundle.code);
-    if (bundle.baseOrigin24 === dstOrigin24) return out;
     const dv = new DataView(out.buffer);
-    const delta16 = (dstOrigin24 & 0xffff) - (bundle.baseOrigin24 & 0xffff);
-    const dstBank = (dstOrigin24 >> 16) & 0xff;
+    const srcCodeLo = bundle.baseOrigin24 & 0xffff;
+    const srcDataLo = (srcCodeLo + bundle.dataSplitOff) & 0xffff;
+    const codeDelta16 = (codeDst24 & 0xffff) - srcCodeLo;
+    const dataDelta16 = (dataDst24 & 0xffff) - srcDataLo;
+    const codeBank = (codeDst24 >> 16) & 0xff;
+    const dataBank = (dataDst24 >> 16) & 0xff;
     for (const off of bundle.relocs16) {
-      dv.setUint16(off, (dv.getUint16(off, true) + delta16) & 0xffff, true);
+      dv.setUint16(off, (dv.getUint16(off, true) + codeDelta16) & 0xffff, true);
     }
     for (const off of bundle.relocs24) {
-      dv.setUint16(off, (dv.getUint16(off, true) + delta16) & 0xffff, true);
-      out[off + 2] = dstBank;
+      const oldLo = dv.getUint16(off, true);
+      if (oldLo >= srcDataLo) {
+        dv.setUint16(off, (oldLo + dataDelta16) & 0xffff, true);
+        out[off + 2] = dataBank;
+      } else {
+        dv.setUint16(off, (oldLo + codeDelta16) & 0xffff, true);
+        out[off + 2] = codeBank;
+      }
     }
-    return out;
+    return {
+      relocCode: out.subarray(0, bundle.dataSplitOff),
+      relocData: out.subarray(bundle.dataSplitOff),
+    };
   }
 
   function patchSmwBytes(bundle, inputBytes) {
@@ -314,36 +355,38 @@
     if (raw.length !== bundle.romSize) {
       throw new Error(`Expected 524,288 B (.sfc) or 524,800 B (.smc) SMW LoROM, got ${raw.length.toLocaleString()} B.`);
     }
-    const layout = discoverSmwLayout(raw, bundle.code.length);
-    const relocCode = relocateCode(bundle, layout.codeAddr24);
+    const codeLen = bundle.dataSplitOff;
+    const dataLen = bundle.code.length - bundle.dataSplitOff;
+    const layout = discoverSmwLayout(raw, codeLen, dataLen);
+    const { relocCode, relocData } = relocateCodeSplit(bundle, layout.codeAddr24, layout.dataAddr24);
     const gm0bHook24 = (layout.codeBank << 16) | ((layout.codeAddr16 + bundle.gm0bRelOff) & 0xffff);
+    const gm14Hook24 = (layout.codeBank << 16) | ((layout.codeAddr16 + bundle.gm14RelOff) & 0xffff);
     const tramp = new Uint8Array([
       0x22, layout.codeAddr24 & 0xff, (layout.codeAddr24 >> 8) & 0xff, (layout.codeAddr24 >> 16) & 0xff,
       0x4c, layout.gm12Orig & 0xff, (layout.gm12Orig >> 8) & 0xff,
       0x22, gm0bHook24 & 0xff, (gm0bHook24 >> 8) & 0xff, (gm0bHook24 >> 16) & 0xff,
-      0xd0, 0x0c,
+      0xd0, 0x0a,
       0x4c, layout.gm0bOrig & 0xff, (layout.gm0bOrig >> 8) & 0xff,
-      0x22, gm0bHook24 & 0xff, (gm0bHook24 >> 8) & 0xff, (gm0bHook24 >> 16) & 0xff,
-      0xd0, 0x03,
-      0x4c, layout.gm0cOrig & 0xff, (layout.gm0cOrig >> 8) & 0xff,
+      0x20, layout.gm14Orig & 0xff, (layout.gm14Orig >> 8) & 0xff,
+      0x22, gm14Hook24 & 0xff, (gm14Hook24 >> 8) & 0xff, (gm14Hook24 >> 16) & 0xff,
       0x60,
     ]);
 
     const out = new Uint8Array(raw);
     const view = new DataView(out.buffer);
     out.set(relocCode, layout.codeFileOff);
+    out.set(relocData, layout.dataFileOff);
     out.set(tramp, layout.trampOff);
     view.setUint16(layout.gm12PtrOff, layout.trampAddr, true);
     view.setUint16(layout.gm0bPtrOff, layout.trampAddr + 7, true);
-    view.setUint16(layout.gm0cPtrOff, layout.trampAddr + 16, true);
-    view.setUint16(layout.gm12PtrOff + (0x18 - 0x12) * 2, layout.trampAddr + 7, true);
+    view.setUint16(layout.gm14PtrOff, layout.trampAddr + 16, true);
     out[0x7fdc] = 0xff; out[0x7fdd] = 0xff; out[0x7fde] = 0x00; out[0x7fdf] = 0x00;
     let sum = 0;
     for (let i = 0; i < out.length; i++) sum = (sum + out[i]) & 0xffff;
     const comp = sum ^ 0xffff;
     view.setUint16(0x7fdc, comp, true);
     view.setUint16(0x7fde, sum, true);
-    return { out, layout, relocLen: relocCode.length, sum, comp, strippedHeader };
+    return { out, layout, relocLen: relocCode.length + relocData.length, sum, comp, strippedHeader };
   }
 
   const api = {
@@ -351,7 +394,7 @@
     parseBundle,
     findFfCave,
     discoverSmwLayout,
-    relocateCode,
+    relocateCodeSplit,
     patchSmwBytes,
   };
 

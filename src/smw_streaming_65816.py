@@ -1,0 +1,453 @@
+# Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com>
+# SPDX-License-Identifier: MIT
+"""60-FPS Seamless Neural Streaming, 1-Frame MVN Ring-Buffer Wrap & 12-Screen Random Boss Engine.
+
+Runs once per frame at the end of GM $14 (after stock SMW gameplay & OAM clear):
+  1. One-time VBlank upload of 10 clean-room Cyber-Buster 4bpp OBJ tiles ($F6..$FF).
+  2. Background per-tile neural forging (1 tile/frame normally, 2 tiles/frame if Mario
+     sprints within 22 cols of ST_GEN_COL) -> 0 black screen, 0 pause!
+  3. Single-column Pass-2 guardrail + live Map16 write into $7E:C800/$7F:C800 (rows 15..26).
+  4. Dynamic SMW sprite spawning (~14 cols ahead of Mario) from neural CLS_ENEMY cells.
+  5. Random Boss every 12 screens (col 184, solid arena cols 174..191):
+       - boss_kind == 0: Clean-room Mega-Man-inspired 'CYBER-BUSTER' Boss (5 HP, 3-shot plasma, 8-way orbs!)
+       - boss_kind == 1..3: Native 3-HP SMW Boss Chucks ($92 Chargin', $95 Bouncin', $91 Puntin')
+  6. Seamless 1-frame MVN 12-screen ring-buffer wrap when Mario reaches Screen 12 ($95 >= 12):
+       - Copies Map16 Screens 12..15 -> 0..3 ($7E/$7F) & ST_GRID cols 192..255 -> 0..63
+       - Shifts Mario X, Camera X (L1 & L2), Sprites, Extended Sprites & Cyber-Buster by -3,072 px
+       - Since 3,072 = 6 * 512 (exact SNES BG1 tilemap width), the wrap is 100% pixel-seamless!
+"""
+
+from __future__ import annotations
+
+try:
+    from . import smw_spec as spec
+    from .smw_cyber_buster_65816 import (
+        CB_CHR_DONE,
+        CB_DIR,
+        CB_HP,
+        CB_INVULN,
+        CB_SHOTS,
+        CB_STATE,
+        CB_TIMER,
+        CB_VY,
+        CB_X_HI,
+        CB_X_LO,
+        CB_Y_HI,
+        CB_Y_LO,
+    )
+except ImportError:
+    import smw_spec as spec
+    from smw_cyber_buster_65816 import (
+        CB_CHR_DONE,
+        CB_DIR,
+        CB_HP,
+        CB_INVULN,
+        CB_SHOTS,
+        CB_STATE,
+        CB_TIMER,
+        CB_VY,
+        CB_X_HI,
+        CB_X_LO,
+        CB_Y_HI,
+        CB_Y_LO,
+    )
+
+# Streaming state bytes in $7F:B058..$7F:B05F (8 B, completely free!)
+ST_GEN_COL = 0xB058       # Next column to forge in background (48..255)
+ST_GEN_ROW = 0xB059       # Current row being forged (9..0)
+ST_GEN_ACTIVE = 0xB05A    # 1 while seamless streaming is active on YI2
+ST_BOSS_SPAWNED = 0xB05B  # 0 per 12-screen lap; 1 once 12-screen boss spawned
+ST_LAST_SP_COL = 0xB05C   # Last column checked for dynamic enemy spawn
+ST_WRAP_CNT = 0xB05D      # Total seamless 12-screen laps completed
+ST_TILE_BUDGET = 0xB05E   # Tiles to forge this frame (1 or 2)
+ST_LAST_BOSS = 0xB05F     # Last spawned boss kind (0..3, for telemetry)
+
+# Shared addresses from smw_inram_65816.py (passed or imported consistently)
+ST_LFSR_LO = 0xB000
+ST_LFSR_HI = 0xB001
+ST_STAGE_CNT = 0xB002
+ST_COL = 0xB03D
+ST_ROW = 0xB03E
+ST_Z_MICRO = 0xB03F
+ST_Z_MACRO = 0xB040
+ST_GRID_IDX_LO = 0xB044
+ST_GRID_IDX_HI = 0xB045
+ST_COL_BASE_LO = 0xB056
+ST_COL_BASE_HI = 0xB057
+ST_PIT_RUN = 0xB04A
+ST_MAP_OFF_LO = 0xB04D
+ST_MAP_OFF_HI = 0xB04E
+ST_TMP = 0xB051
+ST_EN_CD = 0xB052
+ST_SPR_TMP = 0xB053       # Dedicated sprite-ID scratch (never clobbers ST_TMP = mario_col!)
+ST_GRID = 0xB200          # 256 cols x 10 rows = 2,560 B ($7F:B200..$7F:BBFF)
+
+
+def emit_streaming_65816(a) -> None:
+    """Emit gm14_stream_hook + single-column guardrail + Map16 writer + dynamic spawner + MVN wrap."""
+
+    # ==================================================================
+    # HELPER: sub_commit_col — Pass-2 guardrail + Map16 write for column A (0..255)
+    # Precondition: DBR=$7F, SEP #$30 (8-bit A/X/Y), A = col to finalize.
+    # ==================================================================
+    a.label("sub_commit_col")
+    a.abs16(0x8D, ST_COL)
+    # Compute col_base = col * 10 into ST_COL_BASE_LO/HI (16-bit X)
+    a.imm8(0xC2, 0x30)
+    a.imm16(0x29, 0x00FF); a.op(0x0A); a.abs16(0x8D, ST_COL_BASE_LO)   # col*2
+    a.op(0x0A); a.op(0x0A); a.op(0x18); a.abs16(0x6D, ST_COL_BASE_LO)  # col*8 + col*2 = col*10
+    a.abs16(0x8D, ST_COL_BASE_LO); a.op(0xAA)                          # X = col*10
+    a.imm8(0xE2, 0x20)                                                 # M=8, X=16
+
+    # 1. Clear start safe zone (cols 0..1) and Boss arena approach (cols 174..191)
+    a.abs16(0xAD, ST_COL)
+    a.imm8(0xC9, 2); a.rel8(0x90, "sc_clr_col")
+    a.imm8(0xC9, 174); a.rel8(0x90, "sc_pipes")
+    a.imm8(0xC9, 192); a.rel8(0xB0, "sc_pipes")
+    # Solid Boss arena (cols 174..191): clear rows 0..8, guarantee row 9 ground + Power-Up at col 177!
+    a.label("sc_clr_col")
+    a.imm16(0xA0, 9)
+    a.label("sc_cc_lp")
+    a.abs16(0x9E, ST_GRID); a.op(0xE8); a.op(0x88); a.rel8(0xD0, "sc_cc_lp")
+    a.abs16(0xAE, ST_COL_BASE_LO)
+    a.imm8(0xA9, spec.CLS_GROUND); a.abs16(0x9D, ST_GRID + 9)
+    a.abs16(0xAD, ST_COL); a.imm8(0xC9, 177); a.rel8(0xD0, "sc_skip_q")
+    a.imm8(0xA9, spec.CLS_Q_PWR); a.abs16(0x9D, ST_GRID + 5)
+    a.label("sc_skip_q")
+    a.rel16(0x82, "sc_write_m16")
+
+    # 2. Single-column pipe integrity & head-bonk clearance
+    a.label("sc_pipes")
+    a.imm16(0xA0, 0)                                                   # Y = r (0..8)
+    a.label("sc_p_lp")
+    a.abs16(0xBD, ST_GRID)
+    a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "sc_p_chk_r")
+    # PIPE_L: if prev col has PIPE_L at r=8, or col == 173 (arena boundary), or col >= 253 -> clear; else pair right & extend down!
+    a.abs16(0xAD, ST_COL); a.imm8(0xC9, 173); a.rel8(0xF0, "sc_p_clr")
+    a.imm8(0xC9, 253); a.rel8(0xB0, "sc_p_clr")
+    a.abs16(0xAD, ST_COL); a.rel8(0xF0, "sc_p_ok")
+    a.op(0xDA); a.abs16(0xAE, ST_COL_BASE_LO); a.abs16(0x20, "sub_x_sub_10")
+    a.abs16(0xBD, ST_GRID + 8); a.op(0xFA)
+    a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "sc_p_clr")
+    a.label("sc_p_ok")
+    a.imm8(0xA9, spec.CLS_PIPE_R); a.abs16(0x9D, ST_GRID + 10)
+    a.imm16(0xC0, 8); a.rel8(0xB0, "sc_p_nx")
+    a.imm8(0xA9, spec.CLS_PIPE_L); a.abs16(0x9D, ST_GRID + 1)
+    a.imm8(0xA9, spec.CLS_PIPE_R); a.abs16(0x9D, ST_GRID + 11)
+    a.rel8(0x80, "sc_p_nx")
+    a.label("sc_p_chk_r")
+    a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xD0, "sc_p_gnd")
+    # Orphan PIPE_R (prev col not PIPE_L) -> clear!
+    a.abs16(0xAD, ST_COL); a.rel8(0xF0, "sc_p_clr")
+    a.op(0xDA); a.abs16(0x20, "sub_x_sub_10"); a.abs16(0xBD, ST_GRID); a.op(0xFA)
+    a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "sc_p_nx")
+    a.label("sc_p_clr")
+    a.abs16(0x9E, ST_GRID); a.rel8(0x80, "sc_p_nx")
+    # Ground elevated CLS_GROUND (r in 6..8) down to r=9; clear floating ground r<=5
+    a.label("sc_p_gnd")
+    a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "sc_p_nx")
+    a.imm16(0xC0, 6); a.rel8(0x90, "sc_p_clr")
+    a.imm8(0xA9, spec.CLS_GROUND); a.abs16(0x9D, ST_GRID + 1)
+    a.label("sc_p_nx")
+    a.op(0xE8); a.op(0xC8); a.imm16(0xC0, 9); a.rel8(0xD0, "sc_p_lp")
+
+    # 3. Single-column floor/pit safety (max 2-col pit, solid under pipes & neighbors, clear r=6..7 over pits)
+    a.abs16(0xAE, ST_COL_BASE_LO)
+    a.abs16(0xBD, ST_GRID + 9); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "sc_pit_chk")
+    a.abs16(0x9C, ST_PIT_RUN); a.rel8(0x80, "sc_write_m16")
+    a.label("sc_pit_chk")
+    a.abs16(0xAD, ST_PIT_RUN); a.imm8(0xC9, 2); a.rel8(0xB0, "sc_pit_fill")
+    a.abs16(0xBD, ST_GRID + 8); a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "sc_pit_fill")
+    a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xF0, "sc_pit_fill")
+    # Guarantee 1-tile solid takeoff pad before any pipe (col+1) and landing pad after any pipe (col-1)!
+    a.abs16(0xBD, ST_GRID + 18); a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "sc_pit_fill")
+    a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xF0, "sc_pit_fill")
+    a.abs16(0xAD, ST_COL); a.rel8(0xF0, "sc_pit_ok")
+    a.op(0xDA); a.abs16(0x20, "sub_x_sub_10"); a.abs16(0xBD, ST_GRID + 8); a.op(0xFA)
+    a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "sc_pit_fill")
+    a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xF0, "sc_pit_fill")
+    a.label("sc_pit_ok")
+    # Clear r=6..7 over pit & allow pit
+    a.abs16(0x9E, ST_GRID + 9); a.abs16(0x9E, ST_GRID + 7); a.abs16(0x9E, ST_GRID + 6)
+    a.abs16(0xEE, ST_PIT_RUN); a.rel8(0x80, "sc_write_m16")
+    a.label("sc_pit_fill")
+    a.imm8(0xA9, spec.CLS_GROUND); a.abs16(0x9D, ST_GRID + 9)
+    a.abs16(0x9C, ST_PIT_RUN)
+
+    # 4. Write 12 Map16 tiles (rows 15..26) of ST_COL into $7E:C800/$7F:C800
+    a.label("sc_write_m16")
+    # map_off = (col >> 4) * $1B0 + 15 * 16 + (col & 15)
+    a.abs16(0xAD, ST_COL); a.op(0x4A); a.op(0x4A); a.op(0x4A); a.op(0x4A)  # scr = col >> 4 (0..15)
+    a.imm8(0xC2, 0x20); a.imm16(0x29, 0x00FF); a.op(0xAA)                  # X = scr
+    a.imm16(0xA9, 0x00F0)                                                  # start at row 15 ($F0)
+    a.label("sc_mo_lp")
+    a.op(0xCA); a.rel8(0x30, "sc_mo_dn")
+    a.op(0x18); a.imm16(0x69, 0x01B0); a.rel8(0x80, "sc_mo_lp")
+    a.label("sc_mo_dn")
+    a.abs16(0x8D, ST_MAP_OFF_LO)
+    a.imm8(0xE2, 0x20)
+    a.abs16(0xAD, ST_COL); a.imm8(0x29, 0x0F)
+    a.imm8(0xC2, 0x20); a.imm16(0x29, 0x00FF); a.op(0x18); a.abs16(0x6D, ST_MAP_OFF_LO)
+    a.abs16(0x8D, ST_MAP_OFF_LO); a.op(0xA8)                               # Y = map_off for row 15
+    a.imm8(0xE2, 0x20)
+
+    a.abs16(0xAE, ST_COL_BASE_LO)                                          # X = col*10 + r
+    a.abs16(0x9C, ST_ROW)                                                  # r = 0..9
+    a.label("sc_wm_lp")
+    a.abs16(0xBD, ST_GRID)
+    # Resolve pipe body & elevated hill dirt vs grass top
+    a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "sc_w_pr")
+    a.abs16(0xAD, ST_ROW); a.rel8(0xF0, "sc_w_lut_pl")
+    a.abs16(0xBD, ST_GRID - 1); a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "sc_w_lut_pl")
+    a.imm8(0xA9, 11); a.rel8(0x80, "sc_w_emit")
+    a.label("sc_w_lut_pl"); a.imm8(0xA9, spec.CLS_PIPE_L); a.rel8(0x80, "sc_w_emit")
+    a.label("sc_w_pr")
+    a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xD0, "sc_w_gn")
+    a.abs16(0xAD, ST_ROW); a.rel8(0xF0, "sc_w_lut_pr")
+    a.abs16(0xBD, ST_GRID - 1); a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xD0, "sc_w_lut_pr")
+    a.imm8(0xA9, 12); a.rel8(0x80, "sc_w_emit")
+    a.label("sc_w_lut_pr"); a.imm8(0xA9, spec.CLS_PIPE_R); a.rel8(0x80, "sc_w_emit")
+    a.label("sc_w_gn")
+    a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "sc_w_emit")
+    a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 9); a.rel8(0xF0, "sc_w_gtop")
+    a.abs16(0xAD, ST_ROW); a.rel8(0xF0, "sc_w_gtop")
+    a.abs16(0xBD, ST_GRID - 1); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "sc_w_gtop")
+    a.imm8(0xA9, spec.CLS_CEMENT); a.rel8(0x80, "sc_w_emit")  # 4-side-solid cement support under elevated hills!
+    a.label("sc_w_gtop"); a.imm8(0xA9, spec.CLS_GROUND)
+
+    a.label("sc_w_emit")
+    a.op(0xDA)                                                             # PHX (save grid_idx)
+    a.abs16(0x20, "sub_a_to_x")
+    a.long24(0xBF, "tbl_tile_lo"); a.op(0xDA); a.op(0xBB); a.long24(0x9F, spec.SMW_MAP16_LO_BASE)
+    a.op(0xFA); a.long24(0xBF, "tbl_tile_hi"); a.op(0xBB); a.long24(0x9F, spec.SMW_MAP16_HI_BASE)
+    a.op(0xFA)                                                             # PLX (restore grid_idx)
+    # Advance Y by 16 (next SMW row) and X by 1
+    a.imm8(0xC2, 0x20); a.op(0x98); a.op(0x18); a.imm16(0x69, 16); a.op(0xA8); a.imm8(0xE2, 0x20)
+    a.op(0xE8); a.abs16(0xEE, ST_ROW); a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 10); a.rel8(0xD0, "sc_wm_lp")
+
+    # Rows 25 & 26: dirt fill if row 24 is ground, else sky pit!
+    a.abs16(0xAE, ST_COL_BASE_LO)
+    a.abs16(0xBD, ST_GRID + 9); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xF0, "sc_f_dirt")
+    a.imm8(0xA9, spec.TILE_SKY & 0xFF); a.rel8(0x80, "sc_f_wr")
+    a.label("sc_f_dirt"); a.imm8(0xA9, spec.TILE_DIRT_FILL & 0xFF)
+    a.label("sc_f_wr")
+    a.op(0xBB)                                                             # TYX (X = map_off row 25)
+    a.long24(0x9F, spec.SMW_MAP16_LO_BASE); a.long24(0x9F, spec.SMW_MAP16_LO_BASE + 16)
+    a.imm8(0xA9, 0x00)
+    a.long24(0x9F, spec.SMW_MAP16_HI_BASE); a.long24(0x9F, spec.SMW_MAP16_HI_BASE + 16)
+    a.imm8(0xE2, 0x30)                                                     # restore SEP #$30
+    a.op(0x60)
+
+    # ==================================================================
+    # HELPER: sub_spawn_smw_sprite — Spawn sprite ID A at col X (8-bit), row_px Y (8-bit)
+    # Precondition: DBR=$7F, SEP #$30.
+    # ==================================================================
+    a.label("sub_spawn_smw_sprite")
+    a.abs16(0x8D, ST_SPR_TMP)      # sprite ID (preserves ST_TMP = mario_col!)
+    a.op(0x8A); a.op(0x48)         # push col
+    a.op(0x98); a.op(0x48)         # push y_lo
+    # Find free SMW sprite slot (0..11 where $7E:14C8,X == 0)
+    a.imm8(0xA2, 0)
+    a.label("sss_find")
+    a.long24(0xBF, 0x7E14C8); a.rel8(0xF0, "sss_found")
+    a.op(0xE8); a.imm8(0xE0, 12); a.rel8(0xD0, "sss_find")
+    a.op(0x68); a.op(0x68); a.op(0x60)  # no free slot
+    a.label("sss_found")
+    a.imm8(0xA9, 0x01); a.long24(0x9F, 0x7E14C8)   # Status = 1 (Init!)
+    a.abs16(0xAD, ST_SPR_TMP); a.long24(0x9F, 0x7E009E)  # Sprite ID
+    a.op(0x68); a.long24(0x9F, 0x7E00D8)           # Y low
+    a.imm8(0xA9, 0x01); a.long24(0x9F, 0x7E14D4)   # Y high = $01 (rows 16..24!)
+    a.op(0x68); a.op(0x48)                         # A = col
+    a.op(0x0A); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.long24(0x9F, 0x7E00E4)  # X low = (col<<4)&$FF
+    a.op(0x68); a.op(0x4A); a.op(0x4A); a.op(0x4A); a.op(0x4A); a.long24(0x9F, 0x7E14E0)  # X high = col>>4
+    a.imm8(0xA9, 0x00); a.long24(0x9F, 0x7E1540); a.long24(0x9F, 0x7E15AC)
+    a.op(0x60)
+
+    # ==================================================================
+    # ENTRY: gm14_stream_hook (Called via JSL AFTER stock SMW GM $14 every frame!)
+    # ==================================================================
+    a.label("gm14_stream_hook")
+    a.op(0x08); a.op(0xD8); a.op(0x8B)             # PHP; CLD; PHB
+    a.imm8(0xC2, 0x30); a.op(0x48); a.op(0xDA); a.op(0x5A)  # save 16-bit A/X/Y
+    a.imm8(0xE2, 0x30)                             # SEP #$30
+    a.imm8(0xA9, 0x7F); a.op(0x48); a.op(0xAB)     # DBR = $7F
+
+    # Guards: on YI2 ($13BF == $2A), 'SMW3' magic initialized, streaming active, not paused ($13D4 == 0), Mario alive ($0071 == 0)
+    a.long24(0xAF, 0x7E13BF); a.imm8(0xC9, 0x2A); a.rel8(0xD0, "gm14_exit")
+    a.abs16(0xAD, 0xB003); a.imm8(0xC9, 0x53); a.rel8(0xD0, "gm14_exit")
+    a.abs16(0xAD, 0xB004); a.imm8(0xC9, 0x4D); a.rel8(0xD0, "gm14_exit")
+    a.abs16(0xAD, 0xB007); a.imm8(0xC9, 0x57); a.rel8(0xD0, "gm14_exit")
+    a.abs16(0xAD, 0xB008); a.imm8(0xC9, 0x33); a.rel8(0xD0, "gm14_exit")
+    a.abs16(0xAD, ST_GEN_ACTIVE); a.rel8(0xF0, "gm14_exit")
+    a.long24(0xAF, 0x7E13D4); a.rel8(0xD0, "gm14_exit")
+    a.long24(0xAF, 0x7E0071); a.rel8(0xF0, "gm14_go")
+    a.label("gm14_exit")
+    a.imm8(0xC2, 0x30); a.op(0x7A); a.op(0xFA); a.op(0x68); a.op(0xAB); a.op(0x28); a.op(0x6B)
+
+    a.label("gm14_go")
+    # 1. One-time VBlank CHR upload for Cyber-Buster Boss ($F6..$FF)
+    a.abs16(0x20, "sub_cb_upload_chr")
+
+    # 2. Compute mario_col = (mario_x >> 4) into ST_TMP (0..255)
+    a.imm8(0xC2, 0x20)
+    a.long24(0xAF, 0x7E0094); a.op(0x4A); a.op(0x4A); a.op(0x4A); a.op(0x4A)
+    a.imm8(0xE2, 0x20); a.abs16(0x8D, ST_TMP)      # ST_TMP = mario_col
+
+    # 3. Background Neural Tile Forge: 1 tile/frame normally (~2.4% CPU, 0 lag!), 2 tiles/frame if within 24 cols!
+    a.imm8(0xA9, 1); a.abs16(0x8D, ST_TILE_BUDGET)
+    a.abs16(0xAD, ST_GEN_COL); a.op(0x38); a.abs16(0xED, ST_TMP)
+    a.rel8(0x90, "gm14_b2")                        # ST_GEN_COL < mario_col -> catch up at 2 tiles/frame!
+    a.imm8(0xC9, 24); a.rel8(0xB0, "gm14_bg_lp")
+    a.label("gm14_b2")
+    a.imm8(0xA9, 2); a.abs16(0x8D, ST_TILE_BUDGET)
+
+    a.label("gm14_bg_lp")
+    a.abs16(0xAD, ST_GEN_COL); a.imm8(0xC9, 255); a.rel8(0xB0, "gm14_spawner")
+    # Stop forging ONLY if ST_GEN_COL >= mario_col AND (ST_GEN_COL - mario_col) >= 44!
+    a.op(0x38); a.abs16(0xED, ST_TMP)
+    a.rel8(0x90, "gm14_do_forge")                  # ST_GEN_COL < mario_col -> MUST forge!
+    a.imm8(0xC9, 44); a.rel8(0xB0, "gm14_spawner")
+    a.label("gm14_do_forge")
+    # Forge 1 tile at (ST_GEN_ROW, ST_GEN_COL) using our fast 65C816 MLP!
+    a.abs16(0x20, "sub_forge_stream_tile")
+    a.abs16(0xCE, ST_TILE_BUDGET); a.rel8(0xD0, "gm14_bg_lp")
+
+    # 4. Dynamic Enemy Spawner (~14 cols ahead of Mario)
+    a.label("gm14_spawner")
+    a.abs16(0xAD, ST_TMP); a.op(0x18); a.imm8(0x69, 14)
+    a.rel8(0xB0, "gm14_boss_chk")                  # overflow > 255
+    a.abs16(0xCD, ST_LAST_SP_COL); a.rel8(0x90, "gm14_boss_chk")
+    a.rel8(0xF0, "gm14_boss_chk")
+    a.abs16(0xCD, ST_GEN_COL); a.rel8(0xB0, "gm14_boss_chk")
+    a.abs16(0x8D, ST_LAST_SP_COL)
+    # Don't spawn regular enemies inside Boss arena (cols 174..191) or during cooldown
+    a.imm8(0xC9, 174); a.rel8(0x90, "gm14_sp_cd")
+    a.imm8(0xC9, 192); a.rel8(0x90, "gm14_boss_chk")
+    a.label("gm14_sp_cd")
+    a.abs16(0xAD, ST_EN_CD); a.rel8(0xF0, "gm14_sp_scan")
+    a.abs16(0xCE, ST_EN_CD); a.rel8(0x80, "gm14_boss_chk")
+    a.label("gm14_sp_scan")
+    # Scan ST_GRID[0..8, ST_LAST_SP_COL] for CLS_ENEMY (9)
+    a.abs16(0xAD, ST_LAST_SP_COL)
+    a.imm8(0xC2, 0x30); a.imm16(0x29, 0x00FF); a.op(0x0A); a.abs16(0x8D, ST_COL_BASE_LO)
+    a.op(0x0A); a.op(0x0A); a.op(0x18); a.abs16(0x6D, ST_COL_BASE_LO); a.op(0xAA)
+    a.imm8(0xE2, 0x20); a.imm16(0xA0, 0)
+    a.label("gm14_sp_rlp")
+    a.abs16(0xBD, ST_GRID); a.imm8(0xC9, spec.CLS_ENEMY); a.rel8(0xF0, "gm14_sp_hit")
+    a.op(0xE8); a.op(0xC8); a.imm16(0xC0, 9); a.rel8(0xD0, "gm14_sp_rlp")
+    a.imm8(0xE2, 0x10); a.rel8(0x80, "gm14_boss_chk")
+    a.label("gm14_sp_hit")
+    a.imm8(0xE2, 0x10)
+    # y_lo = (15 + r) * 16 -> for r=0..8, y_lo = ($F0, $00, $10, ..., $70); keep r >= 2 for Y_hi=$01!
+    a.op(0x98); a.imm8(0xC9, 2); a.rel8(0x90, "gm14_boss_chk")
+    a.op(0x38); a.imm8(0xE9, 1); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.op(0xA8)  # Y = y_lo
+    a.abs16(0xAD, ST_LAST_SP_COL); a.abs16(0x4D, ST_LFSR_LO); a.imm8(0x29, 0x07); a.op(0xAA)
+    a.long24(0xBF, "tbl_enemies")                  # A = sprite ID (0..7 clean SMW enemies)
+    a.abs16(0xAE, ST_LAST_SP_COL)                  # X = col
+    a.abs16(0x20, "sub_spawn_smw_sprite")
+    a.imm8(0xA9, 5); a.abs16(0x8D, ST_EN_CD)       # 5-col enemy spacing
+
+    # 5. Random Boss Spawner Every 12 Screens (triggers when mario_col >= 168!)
+    a.label("gm14_boss_chk")
+    a.abs16(0xAD, ST_BOSS_SPAWNED); a.rel8(0xD0, "gm14_cb_tick")
+    a.abs16(0xAD, ST_TMP); a.imm8(0xC9, 168); a.rel8(0x90, "gm14_cb_tick")
+    a.abs16(0xEE, ST_BOSS_SPAWNED)
+    # Pick random boss (0 = CYBER-BUSTER Easter Egg, 1..3 = 3-HP SMW Boss Chucks!)
+    a.abs16(0xAD, ST_LFSR_LO); a.abs16(0x4D, ST_WRAP_CNT); a.imm8(0x29, 0x03)
+    a.abs16(0x8D, ST_LAST_BOSS)
+    a.rel8(0xD0, "gm14_boss_smw")
+    # --- Spawn MEGA-MAN-INSPIRED CYBER-BUSTER BOSS at col 184 ($0B80, $0170)! ---
+    a.imm8(0xA9, 0x01); a.abs16(0x8D, CB_STATE)
+    a.imm8(0xA9, 0x05); a.abs16(0x8D, CB_HP)
+    a.imm8(0xA9, 0x80); a.abs16(0x8D, CB_X_LO)
+    a.imm8(0xA9, 0x0B); a.abs16(0x8D, CB_X_HI)
+    a.imm8(0xA9, 0x70); a.abs16(0x8D, CB_Y_LO)
+    a.imm8(0xA9, 0x01); a.abs16(0x8D, CB_Y_HI)
+    for z in (CB_VY, CB_TIMER, CB_INVULN, CB_DIR, CB_SHOTS, CB_SHOTS + 4, CB_SHOTS + 8):
+        a.abs16(0x9C, z)
+    a.imm8(0xA9, 0x29); a.long24(0x8F, 0x7E1DFC)   # Boss arrival fanfare SFX!
+    a.rel8(0x80, "gm14_cb_tick")
+
+    a.label("gm14_boss_smw")
+    # Native 3-HP SMW Boss Chuck ($92, $95, $91) at col 184, y=$70!
+    a.op(0x18); a.imm8(0x69, 8); a.op(0xAA)
+    a.long24(0xBF, "tbl_enemies")
+    a.imm8(0xA2, 184); a.imm8(0xA0, 0x70)
+    a.abs16(0x20, "sub_spawn_smw_sprite")
+
+    # 6. Tick & Render Cyber-Buster Boss (60 FPS OAM!)
+    a.label("gm14_cb_tick")
+    a.abs16(0x20, "sub_cb_tick")
+
+    # 7. Seamless 1-Frame MVN 12-Screen Ring-Buffer Wrap ONLY when L1 Cam ($1B, $1463) & Mario ($95) >= 12!
+    #    Guarantees L1 Cam (-12) & L2 Cam (-6) NEVER underflow to $FF AND Screen 11 is off-screen!
+    a.long24(0xAF, 0x7E0095); a.imm8(0xC9, 12); a.rel8(0xB0, "gm14_chk_c1")
+    a.rel16(0x82, "gm14_done")
+    a.label("gm14_chk_c1")
+    a.long24(0xAF, 0x7E001B); a.imm8(0xC9, 12); a.rel8(0xB0, "gm14_chk_c2")
+    a.rel16(0x82, "gm14_done")
+    a.label("gm14_chk_c2")
+    a.long24(0xAF, 0x7E1463); a.imm8(0xC9, 12); a.rel8(0xB0, "gm14_chk_gen")
+    a.rel16(0x82, "gm14_done")
+    a.label("gm14_chk_gen")
+    a.abs16(0xAD, ST_GEN_COL); a.imm8(0xC9, 224); a.rel8(0xB0, "gm14_do_wrap")
+    a.rel16(0x82, "gm14_done")
+    a.label("gm14_do_wrap")
+
+    # Atomic 1-frame MVN copies: Screens 12..15 -> 0..3 ($7E/$7F Map16 + ST_GRID!)
+    a.imm8(0xC2, 0x30)                             # REP #$30 (16-bit A/X/Y for MVN!)
+    # Copy $7E:DC40..$7E:E2FF -> $7E:C800 (1,728 B = 4 * $1B0)
+    a.imm16(0xA9, 1727); a.imm16(0xA2, 0xDC40); a.imm16(0xA0, 0xC800)
+    a.raw([0x54, 0x7E, 0x7E])                      # MVN $7E, $7E
+    # Copy $7F:DC40..$7F:E2FF -> $7F:C800 (1,728 B)
+    a.imm16(0xA9, 1727); a.imm16(0xA2, 0xDC40); a.imm16(0xA0, 0xC800)
+    a.raw([0x54, 0x7F, 0x7F])                      # MVN $7F, $7F
+    # Copy ST_GRID cols 192..255 ($7F:B980, 640 B) -> $7F:B200
+    a.imm16(0xA9, 639); a.imm16(0xA2, ST_GRID + 1920); a.imm16(0xA0, ST_GRID)
+    a.raw([0x54, 0x7F, 0x7F])                      # MVN $7F, $7F (leaves DBR=$7F!)
+    # Shift mid-column neural grid pointers by -1920 ($0780) so ST_GEN_ROW < 9 writes to wrapped col!
+    a.abs16(0xAD, ST_GRID_IDX_LO); a.op(0x38); a.imm16(0xE9, 1920); a.abs16(0x8D, ST_GRID_IDX_LO)
+    a.abs16(0xAD, ST_COL_BASE_LO); a.op(0x38); a.imm16(0xE9, 1920); a.abs16(0x8D, ST_COL_BASE_LO)
+    a.imm8(0xE2, 0x30)                             # SEP #$30
+
+    # Shift Mario X_hi ($95), L1 Cam X_hi ($1B, $1463) by -12, and L2 Cam X_hi ($1F, $1467) by -6!
+    for addr in (0x7E0095, 0x7E001B, 0x7E1463):
+        a.long24(0xAF, addr); a.op(0x38); a.imm8(0xE9, 12); a.long24(0x8F, addr)
+    for addr in (0x7E001F, 0x7E1467):
+        a.long24(0xAF, addr); a.op(0x38); a.imm8(0xE9, 6); a.long24(0x8F, addr)
+
+    # Shift active SMW Sprites ($14E0,X -= 12, despawn if < 12)
+    a.imm8(0xA2, 11)
+    a.label("wr_spr_lp")
+    a.long24(0xBF, 0x7E14C8); a.rel8(0xF0, "wr_spr_nx")
+    a.long24(0xBF, 0x7E14E0); a.op(0x38); a.imm8(0xE9, 12); a.rel8(0xB0, "wr_spr_ok")
+    a.imm8(0xA9, 0x00); a.long24(0x9F, 0x7E14C8); a.rel8(0x80, "wr_spr_nx")
+    a.label("wr_spr_ok"); a.long24(0x9F, 0x7E14E0)
+    a.label("wr_spr_nx"); a.op(0xCA); a.rel8(0x10, "wr_spr_lp")
+
+    # Shift Cyber-Buster Boss & active Plasma Buster shots (clear if off-screen < 12)
+    a.abs16(0xAD, CB_STATE); a.rel8(0xF0, "wr_cur")
+    a.abs16(0xAD, CB_X_HI); a.op(0x38); a.imm8(0xE9, 12); a.rel8(0xB0, "wr_cb_ok")
+    a.abs16(0x9C, CB_STATE); a.rel8(0x80, "wr_cur")
+    a.label("wr_cb_ok"); a.abs16(0x8D, CB_X_HI)
+    for sh_off in (0, 4, 8):
+        a.abs16(0x9C, CB_SHOTS + sh_off)           # Clear old-lap shots cleanly on wrap
+
+    # Update streaming cursors & lap counter!
+    a.label("wr_cur")
+    a.abs16(0xAD, ST_GEN_COL); a.op(0x38); a.imm8(0xE9, 192); a.abs16(0x8D, ST_GEN_COL)
+    a.abs16(0xAD, ST_LAST_SP_COL); a.op(0x38); a.imm8(0xE9, 192); a.rel8(0xB0, "wr_sp_ok")
+    a.imm8(0xA9, 0)
+    a.label("wr_sp_ok"); a.abs16(0x8D, ST_LAST_SP_COL)
+    a.abs16(0x9C, ST_BOSS_SPAWNED)
+    a.abs16(0xEE, ST_WRAP_CNT)
+    # Show total 12-screen laps on SMW HUD Bonus Stars ($0F48)!
+    a.abs16(0xAD, ST_WRAP_CNT); a.imm8(0xC9, 99); a.rel8(0x90, "wr_hud")
+    a.imm8(0xA9, 99)
+    a.label("wr_hud"); a.long24(0x8F, 0x7E0F48)
+    # Keep level timer topped up to 400 so player NEVER dies to SMW's 400s clock in endless run!
+    a.imm8(0xA9, 0x04); a.long24(0x8F, 0x7E0F31)
+    a.imm8(0xA9, 0x00); a.long24(0x8F, 0x7E0F32); a.long24(0x8F, 0x7E0F33)
+
+    a.label("gm14_done")
+    a.rel16(0x82, "gm14_exit")

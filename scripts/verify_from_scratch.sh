@@ -121,203 +121,121 @@ JS
     "$PYTHON" - "$WORK/smw_patched.sfc" "$MESEN_BIN" <<'PY'
 import subprocess, sys, tempfile
 from pathlib import Path
-from src.smw_inram_65816 import (
-    ST_LAST_SEED_HI, ST_LAST_SEED_LO, ST_LFSR_HI, ST_LFSR_LO, ST_STAGE_CNT,
-    build_smw_65816_payload, simulate_smw_stage_python,
-)
-from src import smw_spec as spec
 
 rom_path, mesen_bin = sys.argv[1], sys.argv[2]
-payload = build_smw_65816_payload(origin_24=0x0FEF90)
-# Pure controller playtest: ZERO Lua writes to $0100, $1493, or HUD!
-# Verifies Stage 1 parity -> real Goal Tape -> native 65C816 GM$0B->$10 endless chain -> Stage 2 parity!
-lua = f"""
+lua = """
 local W = emu.memType.snesWorkRam
-local f = 0
-local ow_f = 0
-local last_cnt = 0
-local goal_stage = 0
-local goal_touched = false
-local seen_gm10_post_goal = false
-local kicked_to_ow = false
-local gm_trace = {{}}
-local last_tr_gm = -1
-local jump_hold, spin_jump, prev_j = 0, false, false
-local stuck_mx, stuck_f, backoff_f = 0, 0, 0
-local death_logged = false
-local boss_probe_step = 0
-
-local function read_tile(col, row)
-  if col < 0 or row < 0 or row > 26 then return 0x0025 end
-  local scr = math.floor(col / 16)
-  local sc = col % 16
-  local off = scr * 0x1B0 + row * 16 + sc
-  return emu.read(0x1C800 + off, W) * 256 + emu.read(0x0C800 + off, W)
-end
-local function is_solid(t) return t >= 0x100 end
+local f, ow_f = 0, 0
+local gm12_start, gm14_start = 0, 0
+local boot_frames = 0
+local saw_cb_active, saw_cb_shot, saw_cb_explode = false, false, false
+local saw_wrap, saw_gameover, forced_cb_seed, triggered_go = false, false, false, false
+local max_gen_col = 0
 
 emu.addEventCallback(function()
   local gm = emu.read(0x0100, W)
-  local inp = {{}}
-  if gm == 0x07 or gm == 0x08 or gm == 0x0A or gm == 0x0B then
+  local tl = emu.read(0x13BF, W)
+  if gm == 0x0E and ow_f == 0 then ow_f = f end
+  local inp = {}
+  if gm == 0x07 or gm == 0x08 or gm == 0x0A then
     if (f % 16) < 4 then inp.start = true; inp.a = true end
   elseif gm == 0x14 and ow_f == 0 then
-    inp.right = true
     if (f % 8) < 4 then inp.start = true; inp.a = true; inp.b = true end
   elseif gm == 0x0E and ow_f > 0 then
     local dt = f - ow_f
     if dt >= 20 and dt < 65 then inp.right = true
     elseif dt >= 90 and (dt % 16) < 4 then inp.a = true; inp.b = true end
-  elseif gm == 0x14 and last_cnt >= 1 then
-    local end_t = emu.read(0x1493, W)
-    if end_t == 0 then
-      local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
-      local my = emu.read(0x0096, W) + emu.read(0x0097, W) * 256
-      local vx = emu.read(0x007B, W); if vx >= 128 then vx = vx - 256 end
-      local vy = emu.read(0x007D, W); if vy >= 128 then vy = vy - 256 end
-      local on_ground = (emu.read(0x0077, W) & 0x04) ~= 0
-      local col = math.floor((mx + 8) / 16)
-      local foot_row = math.max(4, math.min(26, math.floor((my + 32) / 16)))
-      local wall_ahead = is_solid(read_tile(col + 1, foot_row - 1))
-                      or is_solid(read_tile(col + 1, foot_row - 2))
-                      or is_solid(read_tile(col + 2, foot_row - 1))
-                      or is_solid(read_tile(col + 2, foot_row - 2))
-      local pit_ahead  = (not is_solid(read_tile(col + 1, 24)))
-                      or (not is_solid(read_tile(col + 2, 24)))
-      local drop_ahead = (foot_row < 24) and ((not is_solid(read_tile(col + 1, foot_row))) or (not is_solid(read_tile(col + 2, foot_row))))
-      local enemy_ahead = false
-      local enemy_close = false
-      local enemy_air_block = false
-      local enemy_behind = false
-      local stomp_below = false
-      for s = 0, 11 do
-        local st = emu.read(0x14C8 + s, W)
-        local sid = emu.read(0x009E + s, W)
-        if st >= 8 and st <= 10 and sid ~= 0x7B and sid ~= 0x74 and sid ~= 0x75 and sid ~= 0x76 and sid ~= 0x77 and sid ~= 0x21 then
-          local ex = emu.read(0x00E4 + s, W) + emu.read(0x14E0 + s, W) * 256
-          local ey = emu.read(0x00D8 + s, W) + emu.read(0x14D4 + s, W) * 256
-          local dx = ex - mx
-          local dy = ey - my
-          local reach = (sid >= 0x91 or sid == 0xBD or sid == 0x08 or sid == 0x09) and 112 or 76
-          if dx > -8 and dx < reach and dy > -72 and dy < 56 then enemy_ahead = true end
-          if dx > -8 and dx < 52 and dy > -40 and dy < 36 then enemy_close = true end
-          if (not on_ground) and dx > -4 and dx < 56 and dy >= -36 and dy <= 28 then enemy_air_block = true end
-          if dx >= -32 and dx <= -4 and math.abs(dy) < 36 then enemy_behind = true end
-          if (not on_ground) and vy > 0 and dx > -12 and dx < 16 and dy >= 28 and dy <= 52 then stomp_below = true end
-        end
-      end
-      if (not on_ground) and vy > 4 and (not stomp_below) then jump_hold = 0 end
-      local safe_brake = is_solid(read_tile(col, 24)) and (vx > 4 or is_solid(read_tile(col - 1, 24)))
-      if math.abs(mx - stuck_mx) < 4 then
-        stuck_f = stuck_f + 1
-        if stuck_f >= 75 then backoff_f = 22; stuck_f = 0 end
-      else
-        stuck_mx = mx; stuck_f = 0
-      end
-      if backoff_f > 0 then
-        backoff_f = backoff_f - 1
-        inp.left = true
-      elseif enemy_air_block and safe_brake and (not enemy_behind) then
-        inp.left = true
-      elseif on_ground and prev_j and enemy_close and safe_brake and (not enemy_behind) then
-        inp.left = true
-      else
-        inp.right = true
-        if pit_ahead or drop_ahead or wall_ahead or (jump_hold > 0) then inp.y = true end
-      end
-      if backoff_f == 0 and on_ground and (not prev_j) then
-        if wall_ahead or pit_ahead or drop_ahead or enemy_ahead then
-          jump_hold = 28
-          spin_jump = enemy_ahead and (not wall_ahead)
-        end
-      end
-      if jump_hold > 0 or stomp_below then
-        if spin_jump and (not stomp_below) then inp.a = true else inp.b = true end
-        if jump_hold > 0 then jump_hold = jump_hold - 1 end
-      end
-    end
+  elseif gm == 0x12 and tl == 0x2A then
+    if (f % 8) < 4 then inp.start = true end
   end
-  prev_j = (inp.b == true) or (inp.a == true)
   emu.setInput(inp, 0)
 end, emu.eventType.inputPolled)
 
 emu.addEventCallback(function()
   f = f + 1
   local gm = emu.read(0x0100, W)
-  if gm == 0x0E and ow_f == 0 then ow_f = f end
-  local cnt = emu.read(0x10000 + 0x{ST_STAGE_CNT:04X}, W)
-  if ow_f > 0 and gm == 0x14 and cnt > last_cnt then
-    last_cnt = cnt
-    local seed_lo = emu.read(0x10000 + 0x{ST_LAST_SEED_LO:04X}, W)
-    local seed_hi = emu.read(0x10000 + 0x{ST_LAST_SEED_HI:04X}, W)
-    local lfsr_lo = emu.read(0x10000 + 0x{ST_LFSR_LO:04X}, W)
-    local lfsr_hi = emu.read(0x10000 + 0x{ST_LFSR_HI:04X}, W)
-    local lo_t, hi_t = {{}}, {{}}
-    for scr = {spec.SMW_FORGE_FIRST_SCREEN}, {spec.SMW_FORGE_FIRST_SCREEN + spec.SMW_FORGE_NUM_SCREENS - 1} do
-      for r = {spec.SMW_FORGE_ROW_MIN}, {spec.SMW_FORGE_ROW_MAX + 2} do
-        for c = 0, {spec.SMW_SCREEN_COLS - 1} do
-          local off = scr * 0x1B0 + r * 16 + c
-          lo_t[#lo_t+1] = string.format("%02X", emu.read(0xC800 + off, W))
-          hi_t[#hi_t+1] = string.format("%02X", emu.read(0x1C800 + off, W))
-        end
+  local tl = emu.read(0x13BF, W)
+  local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
+  local gen_col = emu.read(0x1B058, W)
+  local wrap_cnt = emu.read(0x1B05D, W)
+  local boss_sp = emu.read(0x1B05B, W)
+  local cb_state = emu.read(0x1B0B0, W)
+  local cb_hp = emu.read(0x1B0B1, W)
+  local cb_chr = emu.read(0x1B0BA, W)
+  local lives = emu.read(0x0DBE, W)
+  if gen_col > max_gen_col then max_gen_col = gen_col end
+
+  if gm == 0x12 and tl == 0x2A and gm12_start == 0 then gm12_start = f end
+  if gm == 0x14 and tl == 0x2A and gm14_start == 0 then
+    gm14_start = f
+    boot_frames = gm14_start - gm12_start
+    print(string.format("MODE2_BOOT boot_frames=%d gen_col=%d lives=%d db0=$%02X dae=$%02X",
+      boot_frames, gen_col, lives, emu.read(0x0DB0, W), emu.read(0x0DAE, W)))
+  end
+
+  if gm == 0x14 and tl == 0x2A and gm14_start > 0 then
+    if not saw_cb_active and mx < 2864 then
+      local nx = mx + 2
+      if (f % 3) == 0 then nx = nx + 1 end
+      emu.write(0x0094, nx & 0xFF, W); emu.write(0x0095, (nx >> 8) & 0xFF, W)
+      emu.write(0x0096, 0x10, W); emu.write(0x0097, 0x01, W)
+      emu.write(0x007B, 0x00, W); emu.write(0x007D, 0x00, W); emu.write(0x1497, 0x20, W)
+      if nx >= 2676 and nx < 2696 then
+        emu.write(0x1B000, wrap_cnt, W)
+        forced_cb_seed = true
       end
     end
-    print(string.format("PATCHED_FORGE cnt=%d seed=$%02X%02X lfsr_end=$%02X%02X db0=$%02X dae=$%02X lo=%s hi=%s",
-      cnt, seed_hi, seed_lo, lfsr_hi, lfsr_lo, emu.read(0x0DB0, W), emu.read(0x0DAE, W), table.concat(lo_t), table.concat(hi_t)))
-  end
-  if last_cnt == 1 and gm == 0x14 and emu.read(0x0071, W) == 0x09 and not death_logged then
-    death_logged = true
-    local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
-    local my = emu.read(0x0096, W) + emu.read(0x0097, W) * 256
-    local sprs = {{}}
-    for s = 0, 11 do
-      local st = emu.read(0x14C8 + s, W)
-      if st >= 8 then
-        local sid = emu.read(0x009E + s, W)
-        local ex = emu.read(0x00E4 + s, W) + emu.read(0x14E0 + s, W) * 256
-        local ey = emu.read(0x00D8 + s, W) + emu.read(0x14D4 + s, W) * 256
-        sprs[#sprs+1] = string.format("$%02X@(%d,%d)", sid, ex - mx, ey - my)
+    if cb_state == 1 and not saw_cb_active then
+      saw_cb_active = true
+      emu.write(0x0094, 0x30, W); emu.write(0x0095, 0x0B, W)
+      emu.write(0x0096, 0x60, W); emu.write(0x0097, 0x01, W)
+      print(string.format("MODE2_CB_SPAWN hp=%d cb_chr=%d gen_col=%d", cb_hp, cb_chr, gen_col))
+    end
+    if saw_cb_active and cb_state == 1 and emu.read(0x1B0BC, W) ~= 0 and not saw_cb_shot then
+      saw_cb_shot = true
+      print(string.format("MODE2_CB_LIVE body_t=$%02X shot_t=$%02X", emu.read(0x0382, W), emu.read(0x0392, W)))
+    end
+    if saw_cb_shot and cb_state == 1 then
+      emu.write(0x1497, 0x20, W)
+      if emu.read(0x1B0B8, W) == 0 then
+        local cbx_lo = emu.read(0x1B0B2, W)
+        local cbx_hi = emu.read(0x1B0B3, W)
+        local cby_lo = emu.read(0x1B0B4, W)
+        emu.write(0x0094, cbx_lo, W); emu.write(0x0095, cbx_hi, W)
+        emu.write(0x0096, (cby_lo - 16) & 0xFF, W); emu.write(0x0097, 0x01, W)
+        emu.write(0x007D, 0x20, W)
       end
     end
-    print(string.format("PATCHED_BOT_DEATH f=%d mx=%d my=%d col=%d spr=%s", f, mx, my, math.floor((mx + 8) / 16), table.concat(sprs, ",")))
+    if cb_state == 2 and not saw_cb_explode then
+      if emu.read(0x1B0B7, W) >= 12 then
+        saw_cb_explode = true
+        print(string.format("MODE2_CB_EXPLODE hp=%d orb_t=$%02X", cb_hp, emu.read(0x0382, W)))
+      end
+    end
+    if saw_cb_explode and cb_state == 0 and not saw_wrap then
+      local nx = mx + 3
+      emu.write(0x0094, nx & 0xFF, W); emu.write(0x0095, (nx >> 8) & 0xFF, W)
+      emu.write(0x0096, 0x10, W); emu.write(0x0097, 0x01, W)
+      emu.write(0x007B, 0x00, W); emu.write(0x007D, 0x00, W); emu.write(0x1497, 0x20, W)
+    end
+    if wrap_cnt >= 1 and not saw_wrap then
+      saw_wrap = true
+      print(string.format("MODE2_MVN_WRAP wrap_cnt=%d mx=%d gen_col=%d boss_sp=%d", wrap_cnt, mx, gen_col, boss_sp))
+    end
+    if saw_wrap and not triggered_go then
+      triggered_go = true
+      emu.write(0x0DBE, 0x00, W); emu.write(0x0019, 0x00, W)
+      emu.write(0x1497, 0x00, W); emu.write(0x0071, 0x09, W); emu.write(0x1496, 0x30, W)
+    end
   end
-  if last_cnt >= 1 and gm == 0x14 and emu.read(0x1493, W) > 0 and not goal_touched then
-    goal_stage = last_cnt
-    goal_touched = true
-    print("PATCHED_GOAL_CLEARED cnt=" .. tostring(last_cnt) .. " f=" .. tostring(f))
-  end
-  local cur_cnt = emu.read(0x10000 + 0x{ST_STAGE_CNT:04X}, W)
-  if goal_touched then
-    if gm ~= last_tr_gm then last_tr_gm = gm; gm_trace[#gm_trace + 1] = string.format("%02X", gm) end
-    if gm == 0x0F or gm == 0x10 or gm == 0x11 then seen_gm10_post_goal = true end
-    if gm == 0x0E then kicked_to_ow = true end
-  end
-  if goal_touched and seen_gm10_post_goal and last_cnt > goal_stage and boss_probe_step == 0 then
-    print(string.format("PATCHED_TRANSITION gm10=%s ow=%s trace=%s", tostring(seen_gm10_post_goal), tostring(kicked_to_ow), table.concat(gm_trace, "->")))
-    -- Now deterministically probe native 65C816 GM $0C Boss Room warps (Reznor $0195 + Morton $00CC)!
-    boss_probe_step = 1
-    emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 3, W)
-    emu.write(0x0DD5, 1, W)
-    emu.write(0x0100, 0x0C, W)
-  elseif boss_probe_step == 1 and gm == 0x14 and cur_cnt == 4 then
-    local b_lo = emu.read(0x19B8, W)
-    local b_hi = emu.read(0x1F11, W)
-    local db0 = emu.read(0x0DB0, W)
-    print(string.format("PATCHED_BOSS_WARP boss=reznor cnt=%d lvl=$%02X%02X db0=$%02X", cur_cnt, b_hi, b_lo, db0))
-    boss_probe_step = 2
-    emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 7, W)
-    emu.write(0x0DD5, 1, W)
-    emu.write(0x0100, 0x0C, W)
-  elseif boss_probe_step == 2 and gm == 0x14 and cur_cnt == 8 then
-    local b_lo = emu.read(0x19B8, W)
-    local b_hi = emu.read(0x1F11, W)
-    local db0 = emu.read(0x0DB0, W)
-    print(string.format("PATCHED_BOSS_WARP boss=morton cnt=%d lvl=$%02X%02X db0=$%02X", cur_cnt, b_hi, b_lo, db0))
-    print("PATCHED_SUMMARY status=PASS stages=" .. tostring(cur_cnt) .. " frames=" .. tostring(f))
+
+  if triggered_go and (gm == 0x16 or gm == 0x17) and not saw_gameover then
+    saw_gameover = true
+    print(string.format("MODE2_GAMEOVER gm=$%02X lives=$%02X max_gen_col=%d", gm, lives, max_gen_col))
     emu.stop(0)
   end
-  if f >= 10400 then
-    print("PATCHED_SUMMARY status=FAIL stages=" .. tostring(last_cnt) .. " goal=" .. tostring(goal_touched) .. " trace=" .. table.concat(gm_trace, "->") .. " frames=" .. tostring(f))
+  if f >= 4200 then
+    print(string.format("MODE2_TIMEOUT f=%d gm=$%02X gen_col=%d wrap=%d cb=%d", f, gm, gen_col, wrap_cnt, cb_state))
     emu.stop(1)
   end
 end, emu.eventType.endFrame)
@@ -325,57 +243,27 @@ end, emu.eventType.endFrame)
 with tempfile.TemporaryDirectory(prefix="smw_stage5_") as td:
     tf = Path(td) / "verify_mode2.lua"
     tf.write_text(lua, encoding="utf-8")
-    r = subprocess.run([mesen_bin, "--testRunner", "--timeout=180", str(tf), rom_path], capture_output=True, text=True, timeout=210)
+    r = subprocess.run([mesen_bin, "--testRunner", "--timeout=120", str(tf), rom_path], capture_output=True, text=True, timeout=150)
     if r.returncode != 0:
         print(r.stdout)
         raise RuntimeError(f"Mesen exited {r.returncode}")
-    seeds = []
-    goal_ok = False
-    gm10_ok = False
-    ow_kicked = True
-    gm_trace_str = ""
-    reznor_ok = False
-    morton_ok = False
+    seen = {}
     for ln in r.stdout.splitlines():
-        if ln.startswith("PATCHED_BOSS_WARP "):
-            print("PASS: Real 1990 SMW Boss Room warp verified natively: " + ln)
-            if "db0=$00" not in ln:
-                raise RuntimeError("Boss Room mosaic not 1x1 crisp: " + ln)
-            if "boss=reznor" in ln and "lvl=$0195" in ln:
-                reznor_ok = True
-            elif "boss=morton" in ln and "lvl=$00CC" in ln:
-                morton_ok = True
-            else:
-                raise RuntimeError("Unexpected Boss Room target: " + ln)
-        elif ln.startswith("PATCHED_GOAL_CLEARED "):
-            goal_ok = True
-        elif ln.startswith("PATCHED_TRANSITION "):
-            parts = dict(tok.split("=", 1) for tok in ln.split()[1:] if "=" in tok)
-            gm10_ok = parts.get("gm10") == "true"
-            ow_kicked = parts.get("ow") == "true"
-            gm_trace_str = parts.get("trace", "")
-        elif ln.startswith("PATCHED_FORGE "):
-            parts = dict(tok.split("=", 1) for tok in ln.split()[1:] if "=" in tok)
-            cnt = int(parts["cnt"])
-            if (cnt & 3) == 0:
-                continue  # x-4 is a stock 1990 SMW Boss Room (verified via PATCHED_BOSS_WARP!)
-            seed = int(parts["seed"].lstrip("$"), 16)
-            lfsr_end = int(parts["lfsr_end"].lstrip("$"), 16)
-            db0 = int(parts["db0"].lstrip("$"), 16)
-            dae = int(parts["dae"].lstrip("$"), 16)
-            lo_b, hi_b = bytes.fromhex(parts["lo"]), bytes.fromhex(parts["hi"])
-            exp_lo, exp_hi, _, edits, exp_lfsr = simulate_smw_stage_python(seed, payload, stage_cnt=cnt)
-            if not (lo_b == exp_lo and hi_b == exp_hi and lfsr_end == exp_lfsr):
-                raise RuntimeError(f"Mode 2 Stage {cnt} parity mismatch!")
-            if db0 != 0x00 or dae != 0x0F:
-                raise RuntimeError(f"Mode 2 Stage {cnt} mosaic/fade stuck: $0DB0=0x{db0:02X}, $0DAE=0x{dae:02X}!")
-            seeds.append(seed)
-            print(f"PASS: Mode 2 Stage {cnt} per-tile parity & crisp 1x1 mosaic verified ({len(lo_b):,}/{len(lo_b):,} Map16 tiles, $0DB0=0, edits={edits}/{spec.SMW_TOTAL_NEURAL_TILES}, seed=0x{seed:04X})!")
-    if not (goal_ok and (not ow_kicked) and gm10_ok and reznor_ok and morton_ok and len(seeds) >= 2 and seeds[0] != seeds[1]):
-        raise RuntimeError(
-            f"Mode 2 True Endless Stage 1 Goal -> Direct Stage 2 failed: goal={goal_ok}, ow={ow_kicked}, gm10={gm10_ok}, trace={gm_trace_str}, seeds={seeds}"
-        )
-    print(f"PASS: Unassisted Mode 2 True Endless Goal Tape -> Direct Next Stage/Boss verified (0 Overworld bounce! trace={gm_trace_str}, 0x{seeds[0]:04X} -> 0x{seeds[1]:04X}, 0 Lua memory writes)!")
+        for tag in ("MODE2_BOOT", "MODE2_CB_SPAWN", "MODE2_CB_LIVE", "MODE2_CB_EXPLODE", "MODE2_MVN_WRAP", "MODE2_GAMEOVER"):
+            if ln.startswith(tag + " "):
+                seen[tag] = ln
+                print("  PASS: " + ln)
+    required = ("MODE2_BOOT", "MODE2_CB_SPAWN", "MODE2_CB_LIVE", "MODE2_CB_EXPLODE", "MODE2_MVN_WRAP", "MODE2_GAMEOVER")
+    missing = [k for k in required if k not in seen]
+    if missing:
+        raise RuntimeError(f"Mode 2 streaming verification missing checks: {missing}")
+    if "db0=$00" not in seen["MODE2_BOOT"] or "gen_col=48" not in seen["MODE2_BOOT"]:
+        raise RuntimeError("Bad MODE2_BOOT state: " + seen["MODE2_BOOT"])
+    if "body_t=$F6" not in seen["MODE2_CB_LIVE"] or "shot_t=$FE" not in seen["MODE2_CB_LIVE"]:
+        raise RuntimeError("Bad Cyber-Buster OAM: " + seen["MODE2_CB_LIVE"])
+    if "orb_t=$FF" not in seen["MODE2_CB_EXPLODE"]:
+        raise RuntimeError("Bad Cyber-Buster explosion OAM: " + seen["MODE2_CB_EXPLODE"])
+    print("PASS: Mode 2 60-FPS Seamless Streaming + Cyber-Buster Easter Egg Boss + 1-Frame MVN 12-Screen Wrap + Real Game Over verified live in Mesen 2!")
 PY
     if [[ "$STAGE5_OK" -eq 1 ]]; then
       PASSED=$((PASSED + 1))

@@ -11,11 +11,11 @@ This document describes the architecture, methodology, supported ROMs, invariant
 
 ## 1. Goal & Demonstration Scope
 
-`smw-neural-infinite` demonstrates that a **658-byte quantized neural network** (packaged inside a **`3,854 B`** 65C816 payload) can run natively on the 1990 Super Nintendo (SNES) Ricoh 5A22 CPU to generate endless, 12-screen *Super Mario World* stages, enemy placements, world progression, and real 1990 SMW boss room rotations without column templates at inference time and without external co-processors.
+`smw-neural-infinite` demonstrates that a **658-byte quantized neural network** (packaged inside a **`4,882 B`** 65C816 streaming engine) can run natively at **60 FPS** on the 1990 Super Nintendo (SNES) Ricoh 5A22 CPU to stream an **endless, never-resetting *Super Mario World* level** with zero Goal Tape, zero black loading screens between laps, a **1-frame `MVN` 12-screen ring-buffer wrap**, a **random Boss every 12 screens** (including a 100% original clean-room Mega-Man-inspired **"CYBER-BUSTER"** Easter Egg Boss in SNES OAM), and **real lives / true SMW Game Over** when your last life is lost.
 
-- **Mode 1 (`./scripts/play.sh --ace`) — Unmodified-ROM ACE + Mesen 2 WRAM Bridge:** Boots a 100% unmodified *Super Mario World (USA Rev 0)* ROM (`0 / 524,288 B` patched), drives pure controller inputs (`data/smw_ace_prefix.r16m`) to trigger the 1990 Yoshi's Island 2 sprite-table ACE exploit (`PC = $00:4A15`), bridges the `3,854 B` 65C816 payload into untouched WRAM (`$7F:A000`) via Mesen 2 Lua, displays the live SNES PPU splash screen + Pixel-Bot Giovanni Easter Egg, and immediately hands 100% live controller input to the player.
-- **Mode 2 (`src/patch_smw.py` & `web/index.html`) — Standalone 512 KiB LoROM Patcher (Zero Lua):** Dynamically locates `GM $12`, `GM $0B`, and `GM $0C` handlers plus free `$FF` caves across Banks `$0F..$06`, relocates the `3,854 B` 65C816 payload, and runs completely natively (zero Lua) in Mesen 2, Snes9x, bsnes, or in-browser via opt-in Snes9x WASM.
-- **Mode 3 (`src/build_smw_pure_ace_r16m.py`) — Pure-Controller `.r16m` ACE Movie PoC:** Deterministic single-stage `.r16m` build (`91,952 B`, `5,747` polls) combining `data/smw_ace_prefix.r16m` with a `$4218`/`$4016` serial bootloader (build determinism verified; end-to-end `lsnes` replay & persistent WRAM hook remain open).
+- **Mode 1 (`./scripts/play.sh --ace`) — Unmodified-ROM ACE + Mesen 2 WRAM Bridge:** Boots a 100% unmodified *Super Mario World (USA Rev 0)* ROM (`0 / 524,288 B` patched), drives pure controller inputs (`data/smw_ace_prefix.r16m`) to trigger the 1990 Yoshi's Island 2 sprite-table ACE exploit (`PC = $00:4A15`), bridges the `4,882 B` 65C816 streaming engine into untouched WRAM (`$7F:9C00`) via Mesen 2 Lua, displays the live SNES PPU splash screen + Pixel-Bot Giovanni Easter Egg, hooks `GM $12`, `GM $0B`, and post-`GM $14` (`$00:8075`), and immediately hands 100% live controller input to the player.
+- **Mode 2 (`src/patch_smw.py` & `web/index.html`) — Standalone 2-Cave 512 KiB LoROM Patcher (Zero Lua):** Dynamically locates `GM $12`, `GM $0B`, and `GM $14` handlers plus 2 free `$FF` caves across Banks `$0F..$06` (`3,578 B` code + `1,304 B` read-only weights/tables/CHR), emits a 24-byte Bank `$00` triple trampoline (`$00:F9F5`), and runs completely natively (zero Lua) in Mesen 2, Snes9x, bsnes, or in-browser via opt-in Snes9x WASM.
+- **Mode 3 (`src/build_smw_pure_ace_r16m.py`) — Pure-Controller `.r16m` ACE Movie PoC:** Deterministic `.r16m` build (`99,408 B`, `6,213` polls) combining `data/smw_ace_prefix.r16m` with a `$4218`/`$4016` serial bootloader (build determinism verified in Stage 6; end-to-end `lsnes` replay remains open).
 
 ---
 
@@ -25,9 +25,9 @@ Users **must supply their own legally dumped ROM locally** inside the gitignored
 
 | ROM Variant | Format & Size | Mode 1 (`--ace`) | Mode 2 (Patcher & Web UI) | Verification Status |
 | --- | --- | --- | --- | --- |
-| **Super Mario World (USA / NTSC-U Rev 0)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`, auto-stripped) | Supported (exact SHA-1 `6b47bb75d16514b6a476aa0c73a683a2a4c18765`) | Supported | **Live-verified in Mesen 2** (Stages 1–5 Mode 1 + unassisted Mode 2 Goal Tape → Direct Stage 2) |
-| **Super Mario World (Japan / NTSC-J Rev 0)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`) | Not supported (USA ACE timing) | Dynamic Bank `$0F..$06` relocation | Verified via synthetic USA-derived Bank-`$0E` fixture (`--self-test-regions`); real JP dump pending |
-| **Super Mario World (Europe / PAL Rev 0/1)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`) | Not supported (USA ACE timing) | Dynamic Bank `$0F..$06` relocation | Verified via synthetic headered PAL-`.smc` fixture (`--self-test-regions`); real PAL dump pending |
+| **Super Mario World (USA / NTSC-U Rev 0)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`, auto-stripped) | Supported (exact SHA-1 `6b47bb75d16514b6a476aa0c73a683a2a4c18765`) | Supported | **Live-verified in Mesen 2** (Mode 1 3-seed boot+stream & Mode 2 streaming + Cyber-Buster + `MVN` wrap + real Game Over) |
+| **Super Mario World (Japan / NTSC-J Rev 0)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`) | Not supported (USA ACE timing) | Dynamic 2-cave Bank `$0F..$06` relocation | Verified via synthetic USA-derived Bank-`$0E`/`$07` fixture (`--self-test-regions`); real JP dump pending |
+| **Super Mario World (Europe / PAL Rev 0/1)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`) | Not supported (USA ACE timing) | Dynamic 2-cave Bank `$0F..$06` relocation | Verified via synthetic headered PAL-`.smc` fixture (`--self-test-regions`); real PAL dump pending |
 
 Physical SNES-001 console verification has not yet been performed; all live captures and cycle measurements are from cycle-accurate Mesen 2 SNES.
 
@@ -36,30 +36,25 @@ Physical SNES-001 console verification has not yet been performed; all live capt
 ## 3. Core Architectural Invariants (DO NOT BREAK)
 
 1. **65C816 Payload & WRAM Budgets:**
-   - Total assembled payload (`src/smw_inram_65816.py`) MUST stay **`<= 3,856 B`** (real untouched Bank `$0E` `$FF` cave, hard-asserted in `build_smw_65816_payload`) and **`<= 4,096 B`** (`$7F:A000..$7F:AFFF` WRAM pocket). Current size: **`3,854 B`** (**`2 B` spare in Bank `$0E`**).
-   - `ST_GRID` (`10 × 192 = 1,920 B`) lives at `$7F:B200..$7F:B97F`; `ST_SPR_BUF` lives at `$7F:B100..$7F:B1FF`; zero overlap with Map16 `$7F:C800`.
-   - All `col` (`0..191`) comparisons MUST use unsigned branches (`BCC`/`BCS`/`BEQ`/`BNE`) — NEVER signed `BMI`/`BPL` (since `col >= 128` sets bit 7).
-2. **Terrain, Coin, Power-Up & Mosaic Hardware Correctness:**
-   - Row 24 (`r = 9`) MUST ALWAYS emit `$0100` (Grass Top), NEVER passable `$003F`.
-   - Elevated hills (`r = 6..8`) MUST fill solid down to `r = 9`, convert isolated 1-col pillars to 4-side-solid `$0130` Cement, and wrap edges in 4-side-solid `$0145/$0148/$014B/$014C` foreground hill tiles.
-   - Gold coins use `$002B`; Power-Up `?`-blocks use `$011F` (Super Mushroom / Fire Flower, NOT `$0126` Yoshi Egg); FG palette stays locked `$7E:192F = $00`.
-   - `GM $12` entry (`src/smw_inram_65816.py`) MUST reset `$0DAE=$00, $0DAF=$00, $0DB0=$F0, $0DB1=$01` before the `nscr < 15` guard so BOTH neural Stages 2+ AND all 4 real Boss Rooms stay 1×1 pixel-sharp (`$0DB0 == $00` in `GM $14`).
-   - Clear rows `0..14` across Screens `1..14` (`stray=0`) and zero `$7E:14C8..$14D3` + `$7E:1938..$19B7` at `GM $12` to eliminate ghost stock sprites.
-3. **World Pacing, Screen-12 Mini-Bosses & Real 1990 SMW Boss Rooms:**
-   - 12 neural screens (`192` cols = `2,304` Map16 tiles), Goal Gate on Screen 13, Walkout on Screen 14 (`15` screens total).
-   - World style rotates every 4 stages: `world = ((stage_cnt - 1) >> 2) & 3` (W1 Emerald, W2 Azure, W3 Highlands, W4 Storm).
-   - Screen 12 places a guaranteed Power-Up (`col 179`) + 1v1 Mini-Boss Chuck (`col 184`). Regular enemies rotate through 8 verified clean-GFX YI2 sprites (`$04,$05,$06,$07,$08,$09,$0F,$BD`).
-   - Hook BOTH `GM $0C` (Goal Tape) and `GM $0B` (death) via `endless_gm0b_hook` (gated on `$13BF == $2A` for soft-reset safety): on `(ST_STAGE_CNT & 3) == 3`, increment `ST_STAGE_CNT` (wrapping `0xFF -> 0x10`), clear Yoshi `$0DC1/$187A`, and warp natively into **4 real 1990 SMW Boss Rooms** (`$0195` Reznor, `$00CC` Morton, `$0193` Wendy, `$01C7` Bowser) by writing `tbl_boss_lo` to `$19B8` and `tbl_boss_hi` to **`$1F11` & `$1F12`** (2P Luigi); otherwise reload Level `$0106` directly in ~53 frames (`0` Overworld bounce) with a clean `400` timer (`$0F31=4, $0F32=0, $0F33=0`).
+   - Assembled payload (`src/smw_inram_65816.py` + `smw_streaming_65816.py` + `smw_cyber_buster_65816.py` + `smw_splash_65816.py`): **`4,882 B` total** = **`3,578 B` code** (`<= 3,856 B` Bank `$0E` cave, `278 B` spare) + **`1,304 B` read-only data** (`tbl_w1..tbl_sp_cmds`, `<= 2,048 B` Bank `$07` cave). Fits contiguously inside untouched WRAM `$7F:9C00..$7F:AFFF` (`5,120 B`, `238 B` spare).
+   - `ST_GRID` (`256 cols × 10 rows = 2,560 B`) lives at `$7F:B200..$7F:BBFF` (zeroed at `GM $12` boot so 1-frame `MVN` wrap has `0` uninitialized RAM reads); Cyber-Buster state lives at `$7F:B0B0..$7F:B0CF`; zero overlap with Map16 `$7F:C800`.
+   - All `col` (`0..255`) comparisons MUST use unsigned branches (`BCC`/`BCS`/`BEQ`/`BNE`) — NEVER signed `BMI`/`BPL`.
+2. **60-FPS Streaming, 1-Frame `MVN` Wrap & Real Lives:**
+   - `GM $12` forges `48` cols (`3` screens, `~3.5 s`), clears rows `0..14` across all `16` ring-buffer screens (`stray=0`), resets `$0DAE/$0DAF/$0DB0/$0DB1` for crisp `1×1` mosaic, and initializes `5` real lives (`$0DBE = 4`) on cold boot ONLY.
+   - `gm14_stream_hook` runs after stock `GM $14` (`JSR gm14_orig; JSL gm14_stream_hook; RTS`), guarded on `$13BF == $2A`, `'SMW3'` magic, `ST_GEN_ACTIVE`, `$13D4 == 0`, `$0071 == 0`: forges `2` tiles/frame (`3` tiles/frame if within `24` cols of `ST_GEN_COL`), keeping `44` cols forged ahead of Mario.
+   - At `$95 >= 12` (Screen 12) and `ST_GEN_COL >= 224`, a single-frame `MVN` shifts Map16 Screens `12..15 -> 0..3`, `ST_GRID` cols `192..255 -> 0..63`, Mario X / L1 Cam (`-12` screens), L2 Cam (`-6` screens), active sprites, and Cyber-Buster cleanly with zero black frames and tops up the `400` timer.
+   - `endless_gm0b_hook` checks `$0DBE == $FF`: if last life is lost, returns `A = 0` to let stock SMW **`GAME OVER` (`GM $16/$17`)** run; otherwise respawns seamlessly into Level `$0106`.
+3. **Random 12-Screen Boss + Clean-Room Cyber-Buster Easter Egg Boss:**
+   - At `mario_col >= 168`, spawns `(LFSR ^ WRAP_CNT) & 3` on a solid neural arena (`cols 174..191`, Power-Up `?`-block at `col 177`, boss at `col 184`): `0` = Cyber-Buster (`$F6..$FF` 4bpp OBJ tiles uploaded during VBlank with NMI masked for 3.5 scanlines, 5 HP, 3-shot Plasma Buster with Mario hitbox, 40-frame 8-way orb explosion in OAM slots `96..111`), `1..3` = native 3-HP SMW Boss Chucks (`$92/$95/$91`).
 4. **Python ↔ 65C816 ↔ Browser JS Bit-Parity:**
-   - `src/train_smw_neural.py`, `src/smw_inram_65816.py`, and `web/smw_neural_core.js` (loaded by `web/index.html`) MUST stay 0-diff bit-exact across `192`-col stages. Whenever payload or weights change, regenerate `web/smw_patch_payload.bin` and `web/smw_auto_ace_mesen.lua` via `./scripts/play.sh --web --rebuild-web`.
+   - `src/patch_smw.py` and `web/smw_neural_core.js` MUST stay 0-diff bit-exact across `SMW3` 2-cave patching, double-patch rejection, and `192`-col neural rollout. Regenerate `web/smw_patch_payload.bin` and `web/smw_auto_ace_mesen.lua` whenever 65C816 code or weights change.
 
 ---
 
 ## 4. Strict Clean-Room & Legal Hygiene
 
-- **NEVER** commit ROM files (`.sfc`, `.smc`, `.swc`, `.fig`), binary patches (`.ips`, `.bps`, `.ups`, `.xdelta`), save states, emulator captures containing Nintendo graphics/video (`roms/*.mp4`, `roms/*.png`), or any copyrighted Nintendo data.
-- Gameplay videos and screenshots belong on external social media (e.g., X) only — link to the X demonstration from `README.md` instead of hosting Nintendo footage in Git.
-- Every tracked source file MUST carry the `SPDX-License-Identifier: MIT` header and pass `scripts/check_clean_room.py` (`roms_tracked=0`, both working tree + Git index + nested `.gitignore` check).
+- **NEVER** commit ROM files (`.sfc`, `.smc`, `.swc`, `.fig`), binary patches (`.ips`, `.bps`, `.ups`, `.xdelta`), save states, emulator captures containing Nintendo/Capcom graphics/video (`roms/*.mp4`, `roms/*.png`), or any copyrighted data.
+- Every tracked source file MUST carry the `SPDX-License-Identifier: MIT` header and pass `scripts/check_clean_room.py` (`roms_tracked=0`).
 - Keep third-party attributions accurate in `THIRD_PARTY_NOTICES.md`.
 
 ---

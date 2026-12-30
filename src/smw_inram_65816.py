@@ -30,9 +30,41 @@ import numpy as np
 try:
     from . import smw_spec as spec
     from .smw_splash_65816 import build_splash_data, emit_splash_65816
+    from .smw_cyber_buster_65816 import (
+        CB_CHR_DONE,
+        CB_STATE,
+        build_cyber_buster_chr_2bpp,
+        emit_cyber_buster_ai_65816,
+        emit_cyber_buster_upload_65816,
+    )
+    from .smw_streaming_65816 import (
+        ST_BOSS_SPAWNED,
+        ST_GEN_ACTIVE,
+        ST_GEN_COL,
+        ST_GEN_ROW,
+        ST_LAST_SP_COL,
+        ST_WRAP_CNT,
+        emit_streaming_65816,
+    )
 except ImportError:
     import smw_spec as spec
     from smw_splash_65816 import build_splash_data, emit_splash_65816
+    from smw_cyber_buster_65816 import (
+        CB_CHR_DONE,
+        CB_STATE,
+        build_cyber_buster_chr_2bpp,
+        emit_cyber_buster_ai_65816,
+        emit_cyber_buster_upload_65816,
+    )
+    from smw_streaming_65816 import (
+        ST_BOSS_SPAWNED,
+        ST_GEN_ACTIVE,
+        ST_GEN_COL,
+        ST_GEN_ROW,
+        ST_LAST_SP_COL,
+        ST_WRAP_CNT,
+        emit_streaming_65816,
+    )
 
 # State & scratch addresses in Bank $7F ($7F:B000-$7F:B97F, verified 0-write pocket, DBR=$7F)
 ST_LFSR_LO = 0xB000
@@ -285,10 +317,11 @@ def build_smw_65816_payload(
     a.imm16(0xA9, 0x01F0); a.abs16(0x8D, 0x0DB0)  # $0DB0=$F0, $0DB1=$01
     a.imm8(0xE2, 0x30)            # SEP #$30
 
-    # Guard: only forge horizontal levels with >= 15 screens (skip Yoshi House / Intro / Boss Rooms!)
+    # Guard: only forge horizontal levels with >= 15 screens (skip Yoshi House / Intro / Sublevels -> disable streaming!)
     a.imm8(0xA5, spec.SMW_NUM_SCREENS)
     a.imm8(0xC9, spec.SMW_TOTAL_PLAY_SCREENS)
     a.rel8(0xB0, "do_forge")
+    a.imm8(0xA9, 0x00); a.long24(0x8F, 0x7F0000 | ST_GEN_ACTIVE)
     a.rel16(0x82, "exit_done")
 
     a.label("do_forge")
@@ -323,21 +356,129 @@ def build_smw_65816_payload(
     a.label("stg_ok")
 
     # ==================================================================
-    # PASS 1: PHASE-FREE GRAVITY-ALIGNED BOTTOM-TO-TOP 65C816 NEURAL FORGE
-    #         Scans r=9 (floor) -> r=0 (sky) across 112 cols = 1,120 tiles!
+    # FAST 3-SCREEN INITIAL STREAMING BOOT (48 cols = ~3.2 s! Remaining cols stream live at 60 FPS!)
     # ==================================================================
     a.abs16(0xAD, ST_LFSR_HI); a.imm8(0x29, 0x03); a.abs16(0x8D, ST_Z_MACRO)
-    for st_z in (ST_COL, ST_Z_MICRO, ST_COL_BASE_LO, ST_COL_BASE_HI):
+    for st_z in (
+        ST_GEN_COL, ST_Z_MICRO, ST_COL_BASE_LO, ST_COL_BASE_HI,
+        ST_BOSS_SPAWNED, ST_LAST_SP_COL, ST_PIT_RUN, ST_EN_CD, CB_STATE, CB_CHR_DONE,
+    ):
         a.abs16(0x9C, st_z)
-    a.imm8(0xC2, 0x10)            # REP #$10 (16-bit X, Y invariant across all of col_loop!)
+    a.imm8(0xA9, 9); a.abs16(0x8D, ST_GEN_ROW)
+    a.imm8(0xA9, 1); a.abs16(0x8D, ST_GEN_ACTIVE)
 
-    a.label("col_loop")
+    # Clear ST_GRID ($7F:B200..$7F:BBFF = 2,560 B) so 1-frame MVN wrap has 0 uninitialized RAM reads!
+    a.imm8(0xC2, 0x10)
+    a.imm16(0xA2, 2559)
+    a.label("clr_grid_lp")
+    a.abs16(0x9E, ST_GRID); a.op(0xCA); a.rel8(0x10, "clr_grid_lp")
+
+    # Clear rows 0..14 across all 16 ring-buffer screens (stray=0 everywhere!)
+    a.imm16(0xA2, 0x0000); a.imm8(0xA9, 0x00); a.abs16(0x8D, ST_SCR_IDX)
+    a.label("clr_s0_lp")
+    a.imm16(0xA0, 240)
+    a.label("clr_s0_in")
+    a.imm8(0xA9, spec.TILE_SKY & 0xFF); a.long24(0x9F, spec.SMW_MAP16_LO_BASE)
+    a.imm8(0xA9, 0x00); a.long24(0x9F, spec.SMW_MAP16_HI_BASE)
+    a.op(0xE8); a.op(0x88); a.rel8(0xD0, "clr_s0_in")
+    a.imm8(0xC2, 0x20); a.op(0x8A); a.op(0x18); a.imm16(0x69, 0x01B0 - 240); a.op(0xAA); a.imm8(0xE2, 0x20)
+    a.abs16(0xEE, ST_SCR_IDX); a.abs16(0xAD, ST_SCR_IDX); a.imm8(0xC9, 16); a.rel8(0xD0, "clr_s0_lp")
+    a.imm8(0xE2, 0x10)
+
+    # Forge initial 48 columns (Screens 0..2) so Mario starts with 3 full screens ready!
+    a.label("boot_forge_lp")
+    a.abs16(0x20, "sub_forge_stream_tile")
+    a.abs16(0xAD, ST_GEN_COL); a.imm8(0xC9, 48); a.rel8(0x90, "boot_forge_lp")
+
+    # Empty static sprite list ($00, $FF) — all enemies & 12-screen bosses spawn dynamically!
+    a.abs16(0x9C, ST_SPR_BUF)
+    a.imm8(0xA9, 0xFF); a.abs16(0x8D, ST_SPR_BUF + 1)
+
+    # Switch DBR=$7E: clear ghost stock sprites, set sprite ptr, num_screens=16, biome palette/music!
+    a.op(0x8B); a.imm8(0xA9, 0x7E); a.op(0x48); a.op(0xAB)
+    a.imm8(0xA2, 11)
+    a.label("clr_spr1"); a.abs16(0x9E, 0x14C8); a.op(0xCA); a.rel8(0x10, "clr_spr1")
+    a.imm8(0xA2, 127)
+    a.label("clr_spr2"); a.abs16(0x9E, 0x1938); a.op(0xCA); a.rel8(0x10, "clr_spr2")
+    a.imm8(0xC2, 0x20)
+    a.imm16(0xA9, ST_SPR_BUF); a.imm8(0x85, spec.SMW_SPRITE_PTR_LO)
+    a.imm8(0xE2, 0x20)
+    a.imm8(0xA9, 0x7F); a.imm8(0x85, spec.SMW_SPRITE_PTR_LO + 2)
+    a.imm8(0xA9, 16); a.imm8(0x85, spec.SMW_NUM_SCREENS)
+    a.imm8(0xA9, 0x05); a.abs16(0x8D, spec.SMW_SFX_1DFC)
+    # World palette/music (always fg=$00 for crisp gold coins & power-ups!)
+    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT)
+    a.op(0x3A); a.imm8(0x29, 0x03); a.op(0xAA)
+    a.long24(0xBF, "tbl_biome_bg");  a.abs16(0x8D, 0x192E)
+    a.abs16(0x9C, 0x192F)
+    a.long24(0xBF, "tbl_biome_sky"); a.abs16(0x8D, 0x1930)
+    a.long24(0xBF, "tbl_biome_mus")
+    a.abs16(0x8D, spec.SMW_MUSIC_PORT); a.abs16(0x8D, spec.SMW_MUSIC_BACKUP)
+    a.op(0xAB)                    # PLB (restore DBR=$7F)
+
+    # Cold boot only: set 5 initial lives ($0DBE = 4), zero lap counter, show SMW-Style Splash Screen!
+    a.abs16(0xAD, ST_SPLASH_DONE); a.rel8(0xD0, "restore_nmi")
+    a.abs16(0xEE, ST_SPLASH_DONE)
+    a.abs16(0x9C, ST_WRAP_CNT)
+    a.imm8(0xA9, 0x04); a.long24(0x8F, 0x7E0DBE)  # 5 initial lives (real lives, NEVER refilled on death!)
+    a.abs16(0x20, "show_neural_splash")
+
+    a.label("restore_nmi")
+    a.long24(0xAF, 0x004210)
+    a.imm8(0xA9, 0x81); a.long24(0x8F, 0x004200)
+
+    a.label("exit_done")
+    a.imm8(0xC2, 0x30)
+    a.op(0x7A); a.op(0xFA); a.op(0x68); a.op(0xAB); a.op(0x28); a.op(0x6B)
+
+    # ==================================================================
+    # REAL-LIVES GM $0B HOOK: Respawn seamlessly if lives ($0DBE) >= 0;
+    # REAL SMW GAME OVER (return A=0) when last life is lost ($0DBE == $FF)!
+    # ==================================================================
+    a.label("endless_gm0b_hook")
+    a.imm8(0xE2, 0x30)
+    a.abs16(0x20, "sub_chk_magic"); a.rel8(0xD0, "gm0b_normal")
+    a.long24(0xAF, 0x7E13BF); a.imm8(0xC9, 0x2A); a.rel8(0xD0, "gm0b_normal")
+    a.long24(0xAF, 0x7F0000 | ST_GEN_ACTIVE); a.rel8(0xF0, "gm0b_normal")
+    # Check real lives ($7E:0DBE): if $FF -> 0 lives left -> REAL GAME OVER! (CMP #$FF supports 0..254 lives)
+    a.long24(0xAF, 0x7E0DBE); a.imm8(0xC9, 0xFF); a.rel8(0xD0, "gm0b_respawn")
+    a.imm8(0xA9, 0x00); a.long24(0x8F, 0x7F0000 | ST_GEN_ACTIVE)
+    a.label("gm0b_normal")
+    a.imm8(0xA9, 0x00); a.op(0x6B)
+    a.label("gm0b_respawn")
+    a.op(0x8B); a.imm8(0xA9, 0x7E); a.op(0x48); a.op(0xAB)
+    a.imm8(0x64, 0x95); a.imm8(0x64, 0x97)
+    a.imm8(0xA9, 0x01); a.abs16(0x8D, 0x141A); a.abs16(0x8D, 0x1F11); a.abs16(0x8D, 0x1F12)
+    a.abs16(0x9C, 0x19D8)
+    a.imm8(0xA9, 0x06); a.abs16(0x8D, 0x19B8)
+    a.imm8(0x64, 0x71)
+    for zreg in (0x1B93, 0x1425, 0x13CE, 0x1493, 0x0DD5, 0x13C6, 0x0F32, 0x0F33):
+        a.abs16(0x9C, zreg)
+    a.imm8(0xA9, 0x2A); a.abs16(0x8D, 0x13BF)
+    a.imm8(0xA9, 0x04); a.abs16(0x8D, 0x0F31)     # Clean 400 timer (DO NOT touch $0DBE lives!)
+    a.imm8(0xA9, 0x10); a.abs16(0x8D, 0x0100)     # GM $10 -> Reload neural stream!
+    a.op(0xAB)
+    a.imm8(0xA9, 0x01); a.op(0x6B)
+
+    # ==================================================================
+    # SUBROUTINE: sub_forge_stream_tile — Forge 1 neural tile at (ST_GEN_ROW, ST_GEN_COL)
+    # Precondition: DBR=$7F, SEP #$30. Commits col to Map16 when ST_GEN_ROW finishes 9 -> 0!
+    # ==================================================================
+    a.label("sub_forge_stream_tile")
+    a.abs16(0xAD, ST_GEN_COL); a.abs16(0x8D, ST_COL)
+    a.abs16(0xAD, ST_GEN_ROW); a.abs16(0x8D, ST_ROW)
+    a.imm8(0xC2, 0x10)                            # REP #$10 (16-bit X/Y for MLP!)
+    a.imm8(0xC9, 9); a.rel8(0xD0, "fst_run_tile")
+
+    # Start of new column (row == 9): step 16-bit Galois LFSR, compute col*10, update Z & left_floor!
     a.imm8(0xC2, 0x20)
     a.abs16(0xAD, ST_LFSR_LO); a.op(0x4A); a.rel8(0x90, "lfsr_noxor")
     a.imm16(0x49, 0xB400)
     a.label("lfsr_noxor")
     a.abs16(0x8D, ST_LFSR_LO)
-    a.abs16(0xAD, ST_COL_BASE_LO); a.op(0x18); a.imm16(0x69, 9); a.abs16(0x8D, ST_GRID_IDX_LO)
+    a.abs16(0xAD, ST_COL); a.imm16(0x29, 0x00FF); a.op(0x0A); a.abs16(0x8D, ST_COL_BASE_LO)
+    a.op(0x0A); a.op(0x0A); a.op(0x18); a.abs16(0x6D, ST_COL_BASE_LO); a.abs16(0x8D, ST_COL_BASE_LO)
+    a.op(0x18); a.imm16(0x69, 9); a.abs16(0x8D, ST_GRID_IDX_LO)
     a.imm8(0xE2, 0x20)
 
     a.abs16(0xAD, ST_COL); a.rel8(0xF0, "upd_micro")
@@ -348,8 +489,8 @@ def build_smw_65816_payload(
     a.label("chk_macro")
     a.abs16(0xAD, ST_LFSR_LO); a.imm8(0x29, 0x18); a.rel8(0xD0, "done_z")
     a.abs16(0xAD, ST_LFSR_LO)
-    a.op(0x0A); a.op(0x0A); a.op(0x0A)            # bit 5 -> Carry (exact!)
-    a.abs16(0xAD, ST_Z_MACRO); a.imm8(0x69, 0x01) # A = ST_Z_MACRO + 1 + ((lfsr >> 5) & 1)
+    a.op(0x0A); a.op(0x0A); a.op(0x0A)
+    a.abs16(0xAD, ST_Z_MACRO); a.imm8(0x69, 0x01)
     a.imm8(0x29, 0x03); a.abs16(0x8D, ST_Z_MACRO)
 
     a.label("done_z")
@@ -360,10 +501,7 @@ def build_smw_65816_payload(
     a.label("st_lf_flr")
     a.abs16(0x8D, ST_LEFT_FLOOR)
 
-    a.imm8(0xA9, 9); a.abs16(0x8D, ST_ROW)
-
-    a.label("row_loop")
-    # 1. Fetch 2D gravity-aligned causal neighbors: BELOW, LEFT, LEFT_BELOW
+    a.label("fst_run_tile")
     a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 9); a.rel8(0xD0, "has_below")
     a.imm8(0xA9, spec.CLS_GROUND); a.rel8(0x80, "st_below")
     a.label("has_below")
@@ -382,7 +520,6 @@ def build_smw_65816_payload(
     a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 9); a.rel8(0xF0, "build_x")
     a.abs16(0xBD, ST_GRID + 1); a.abs16(0x8D, ST_LEFT_BELOW)
 
-    # 2. Build phase-free gravity-aligned 16-bit binary input vector ST_X_VEC[0..15]
     a.label("build_x")
     a.abs16(0xAD, ST_ROW); a.imm16(0xA2, 0)
     a.label("xr_lp")
@@ -396,7 +533,6 @@ def build_smw_65816_payload(
     a.abs16(0xEE, ST_X_VEC + 4)
     a.label("x4_dn")
 
-    # x[5]=below_pipe_l, x[6]=below_pipe_r, x[10]=below_is_solid (DEC A; CMP #5; BCC = solid!)
     a.abs16(0xAD, ST_BELOW_CLS)
     a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "bl_pr")
     a.abs16(0xEE, ST_X_VEC + 5); a.rel8(0x80, "bl_dn")
@@ -408,7 +544,6 @@ def build_smw_65816_payload(
     a.abs16(0xEE, ST_X_VEC + 10)
     a.label("bl_dn")
 
-    # x[7]=left_pipe_l, x[8]=left_solid
     a.abs16(0xAD, ST_LEFT_CLS)
     a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "lf_sol")
     a.abs16(0xEE, ST_X_VEC + 7); a.rel8(0x80, "lf_dn")
@@ -417,7 +552,6 @@ def build_smw_65816_payload(
     a.abs16(0xEE, ST_X_VEC + 8)
     a.label("lf_dn")
 
-    # x[9]=left_below_solid (GROUND or CEMENT)
     a.abs16(0xAD, ST_LEFT_BELOW)
     a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xF0, "lb_s1")
     a.imm8(0xC9, spec.CLS_CEMENT); a.rel8(0xD0, "lb_dn")
@@ -425,19 +559,17 @@ def build_smw_65816_payload(
     a.abs16(0xEE, ST_X_VEC + 9)
     a.label("lb_dn")
 
-    # x[11]=left_floor_pit
     a.abs16(0xAD, ST_LEFT_FLOOR); a.rel8(0xD0, "lfp_dn")
     a.abs16(0xEE, ST_X_VEC + 11)
     a.label("lfp_dn")
 
-    # x[12..13]=ST_Z_MICRO bits 0..1; x[14..15]=ST_Z_MACRO bits 0..1 (rolled!)
     a.imm16(0xA2, 0); a.imm16(0xA0, 0)
     a.label("xz_lp")
     a.abs16(0xB9, ST_Z_MICRO); a.op(0x48); a.imm8(0x29, 0x01); a.abs16(0x9D, ST_X_VEC + 12)
     a.op(0x68); a.op(0x4A); a.abs16(0x9D, ST_X_VEC + 13)
     a.op(0xE8); a.op(0xE8); a.op(0xC8); a.imm16(0xC0, 2); a.rel8(0xD0, "xz_lp")
 
-    # 3. Layer 1 (FC1: 16 -> 24, i-outer binary zero-skip! Skips ~65% of all FC1 work!)
+    # 3. Layer 1 (FC1: 16 -> 24, i-outer binary zero-skip!)
     a.imm16(0xA2, spec.NN_HID_DIM - 1); a.imm16(0xA0, (spec.NN_HID_DIM - 1) * 2)
     a.label("fc1_init")
     a.long24(0xBF, "tbl_b1"); a.abs16(0x20, "sub_sext_a16")
@@ -461,7 +593,6 @@ def build_smw_65816_payload(
     a.abs16(0x8E, ST_W_IDX_LO); a.abs16(0xEE, ST_OUT_J)
     a.imm16(0xE0, spec.NN_IN_DIM * spec.NN_HID_DIM); a.rel8(0xD0, "fc1_i_lp")
 
-    # ReLU + >>3 + clamp [0..15] -> ST_H_VEC[0..23]
     a.imm16(0xA2, spec.NN_HID_DIM - 1); a.imm16(0xA0, (spec.NN_HID_DIM - 1) * 2)
     a.label("fc1_relu")
     a.imm8(0xC2, 0x20); a.abs16(0xB9, ST_H_ACC); a.rel8(0x10, "fc1_rpos")
@@ -477,7 +608,7 @@ def build_smw_65816_payload(
     for st_z in (ST_OUT_J, ST_W_IDX_LO, ST_W_IDX_HI, ST_BEST_CLS, ST_BEST_LO):
         a.abs16(0x9C, st_z)
     a.imm8(0xA9, 0x80); a.abs16(0x8D, ST_BEST_HI)
-    a.imm16(0xF4, 0x4200); a.op(0x2B)             # PEA $4200; PLD -> D=$4200 ($02/$03/$16)!
+    a.imm16(0xF4, 0x4200); a.op(0x2B)
 
     a.label("fc2_c_lp")
     a.abs16(0x20, "sub_j_to_x")
@@ -487,16 +618,16 @@ def build_smw_65816_payload(
     a.imm16(0xA0, 0x0000); a.abs16(0xAE, ST_W_IDX_LO)
     a.label("fc2_j_lp")
     a.abs16(0xB9, ST_H_VEC); a.rel8(0xF0, "fc2_j_next")
-    a.imm8(0x85, 0x02)                            # STA $4202 = h[j]
+    a.imm8(0x85, 0x02)
     a.long24(0xBF, "tbl_w2"); a.rel8(0xF0, "fc2_j_next"); a.rel8(0x30, "fc2_w_neg")
 
-    a.imm8(0x85, 0x03)                            # STA $4203 = +w2 (10 cyc >= 8 before ADC $16!)
+    a.imm8(0x85, 0x03)
     a.imm8(0xC2, 0x20); a.op(0x18); a.abs16(0xAD, ST_ACC_LO)
     a.imm8(0x65, 0x16); a.rel8(0x80, "fc2_st_acc")
 
     a.label("fc2_w_neg")
     a.imm8(0x49, 0xFF); a.op(0x1A)
-    a.imm8(0x85, 0x03)                            # STA $4203 = |w2|
+    a.imm8(0x85, 0x03)
     a.imm8(0xC2, 0x20); a.op(0x38); a.abs16(0xAD, ST_ACC_LO)
     a.imm8(0xE5, 0x16)
     a.label("fc2_st_acc")
@@ -524,487 +655,23 @@ def build_smw_65816_payload(
     a.imm16(0xF4, 0x0000); a.op(0x2B)             # Restore D = $0000!
     a.abs16(0xAE, ST_GRID_IDX_LO); a.abs16(0xAD, ST_BEST_CLS); a.abs16(0x9D, ST_GRID)
     a.op(0xCA); a.abs16(0x8E, ST_GRID_IDX_LO)
-    a.abs16(0xCE, ST_ROW); a.rel8(0x30, "next_col")
-    a.rel16(0x82, "row_loop")
-
-    a.label("next_col")
-    a.abs16(0xAE, ST_COL_BASE_LO); a.imm8(0xA9, 10); a.abs16(0x20, "sub_x_add_a"); a.abs16(0x8E, ST_COL_BASE_LO)
-    a.abs16(0xEE, ST_COL); a.abs16(0xAD, ST_COL)
-    a.imm8(0xC9, spec.SMW_FORGE_COLS); a.rel8(0xF0, "pass2_guardrail")
-    a.rel16(0x82, "col_loop")
-
-    # ==================================================================
-    # PASS 2: SAFETY GUARDRAIL + SCREEN-12 MINI-BOSS & x-4 WORLD BOSS GAUNTLET
-    # ==================================================================
-    a.label("pass2_guardrail")
-    # 2.1 Clear entry (cols 0..1) and exit (cols 190..191) rows 0..8 -> SKY
-    a.imm16(0xA2, 0); a.abs16(0x20, "sub_clr2cols")
-    a.imm16(0xA2, (spec.SMW_FORGE_COLS - 2) * 10); a.abs16(0x20, "sub_clr2cols")
-
-    # 2.1b Guaranteed Screen-12 Mini-Boss on EVERY neural stage (Power-Up col 179 + Chuck col 184;
-    #      every 4th stage x-4 warps natively to a REAL 1990 SMW Boss Room: Reznor/Morton/Wendy/Bowser!)
-    a.imm16(0xA2, spec.SMW_MINIBOSS_POWERUP_COL * 10); a.abs16(0x20, "sub_boss_pw")
-    a.imm16(0xA2, spec.SMW_MINIBOSS_SPAWN_COL * 10); a.abs16(0x20, "sub_boss_en")
-
-    # 2.2 Pipe pairing, grounding & 2-tile Big-Mario pipe-top headroom pass
-    a.label("gp_pipe_start")
-    a.abs16(0x9C, ST_COL); a.imm16(0xA2, 0x0000)
-    a.label("gp_col_lp")
-    a.abs16(0x9C, ST_ACC_LO)
-    a.abs16(0xAD, ST_COL); a.rel8(0xF0, "gp_row_init")
-    a.abs16(0xBD, ST_GRID - 2); a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "gp_row_init")
-    a.abs16(0xEE, ST_ACC_LO)
-    a.label("gp_row_init")
-    a.abs16(0x9C, ST_ROW)
-    a.label("gp_row_lp")
-    a.abs16(0xBD, ST_GRID)
-    a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "gp_is_pl"); a.rel8(0x80, "gp_chk_pr")
-    a.label("gp_is_pl")
-    a.abs16(0xAD, ST_ACC_LO); a.rel8(0xD0, "gp_pl_clr")
-    a.abs16(0xAD, ST_COL); a.imm8(0xC9, spec.SMW_FORGE_COLS - 3); a.rel8(0x90, "gp_pl_pair")
-    a.label("gp_pl_clr")
-    a.abs16(0x9E, ST_GRID); a.rel8(0x80, "gp_next_r")
-    a.label("gp_pl_pair")
-    a.imm8(0xA9, spec.CLS_PIPE_R); a.abs16(0x9D, ST_GRID + 10)
-    a.abs16(0xAD, ST_ROW); a.rel8(0xF0, "gp_pl_dn")
-    a.abs16(0xBD, ST_GRID - 1); a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "gp_pl_dn")
-    a.op(0xDA)                    # PHX (save base idx)
-    a.abs16(0x20, "sub_clr_col_hr")
-    a.imm8(0xA9, 10); a.abs16(0x20, "sub_x_add_a")
-    a.abs16(0x20, "sub_clr_col_hr")
-    a.abs16(0xAD, ST_COL); a.rel8(0xF0, "gp_hr_dn")
-    a.abs16(0x20, "sub_x_sub_10"); a.abs16(0x20, "sub_x_sub_10")
-    a.abs16(0x20, "sub_clr_col_hr")
-    a.label("gp_hr_dn")
-    a.op(0xFA)
-    a.label("gp_pl_dn")
-    a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 8); a.rel8(0xB0, "gp_next_r")
-    a.imm8(0xA9, spec.CLS_PIPE_L); a.abs16(0x9D, ST_GRID + 1)
-    a.imm8(0xA9, spec.CLS_PIPE_R); a.abs16(0x9D, ST_GRID + 11)
-    a.rel8(0x80, "gp_next_r")
-    a.label("gp_chk_pr")
-    a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xD0, "gp_next_r")
-    a.abs16(0xAD, ST_COL); a.rel8(0xF0, "gp_pr_clr")
-    a.abs16(0xBD, ST_GRID - 10); a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "gp_next_r")
-    a.label("gp_pr_clr")
-    a.abs16(0x9E, ST_GRID)
-    a.label("gp_next_r")
-    a.op(0xE8); a.abs16(0xEE, ST_ROW); a.abs16(0xAD, ST_ROW)
-    a.imm8(0xC9, 9); a.rel8(0xF0, "gp_row_done"); a.rel16(0x82, "gp_row_lp")
-    a.label("gp_row_done")
-    a.op(0xE8); a.abs16(0xEE, ST_COL); a.abs16(0xAD, ST_COL)
-    a.imm8(0xC9, spec.SMW_FORGE_COLS); a.rel8(0xF0, "gp_wall")
-    a.rel16(0x82, "gp_col_lp")
-
-    # 2.3 + 2.3b Merged single-column pass (108 cols 2..109): anti-sheer-wall + elevated ground grounding!
-    a.label("gp_wall")
-    a.imm8(0xA9, spec.SMW_FORGE_COLS - 4); a.abs16(0x8D, ST_COL); a.imm16(0xA2, 20)
-    a.label("gw_col_lp")
-    for r_chk in (8, 7):
-        a.abs16(0xBD, ST_GRID + r_chk); a.op(0x3A)
-        a.imm8(0xC9, 8); a.rel8(0xB0, "gw_chk45")
-        a.imm8(0xC9, 5); a.rel8(0xF0, "gw_chk45")
-    for hr, lbl_sk in ((4, "gw_s4"), (5, "gw_s5")):
-        a.abs16(0xBD, ST_GRID + hr); a.op(0x3A); a.imm8(0xC9, 5); a.rel8(0xB0, lbl_sk)
-        a.abs16(0x9E, ST_GRID + hr)
-        a.label(lbl_sk)
-    a.label("gw_chk45")
-    a.abs16(0xBD, ST_GRID + 4); a.op(0x3A); a.imm8(0xC9, 5); a.rel8(0xB0, "gw_gnd")
-    a.abs16(0xBD, ST_GRID + 5); a.op(0x3A); a.imm8(0xC9, 5); a.rel8(0xB0, "gw_gnd")
-    a.abs16(0x9E, ST_GRID + 4)
-    # 2.3b-a: Ground elevated CLS_GROUND down to r=9 (clear on pipe cols or r<=5)
-    a.label("gw_gnd")
-    a.abs16(0x9C, ST_TMP)
-    a.abs16(0xBD, ST_GRID + 8)
-    a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "gg_hp")
-    a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xD0, "gg_r_init")
-    a.label("gg_hp"); a.abs16(0xEE, ST_TMP)
-    a.label("gg_r_init")
-    a.abs16(0x9C, ST_ROW)
-    a.label("gg_r_lp")
-    a.abs16(0xBD, ST_GRID); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "gg_r_nx")
-    a.abs16(0xAD, ST_TMP); a.rel8(0xD0, "gg_clr")
-    a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 6); a.rel8(0xB0, "gg_fill")
-    a.label("gg_clr"); a.abs16(0x9E, ST_GRID); a.rel8(0x80, "gg_r_nx")
-    a.label("gg_fill"); a.imm8(0xA9, spec.CLS_GROUND); a.abs16(0x9D, ST_GRID + 1)
-    a.label("gg_r_nx")
-    a.op(0xE8); a.abs16(0xEE, ST_ROW); a.abs16(0xAD, ST_ROW)
-    a.imm8(0xC9, 9); a.rel8(0xD0, "gg_r_lp")
-    a.op(0xE8)
-    a.abs16(0xCE, ST_COL); a.rel8(0xF0, "g1_start"); a.rel16(0x82, "gw_col_lp")
-
-    # 2.3b-b: Convert isolated 1-col elevated CLS_GROUND (r=6..8) -> 4-side-solid CLS_CEMENT ($0130)
-    a.label("g1_start")
-    a.imm8(0xA9, spec.SMW_FORGE_COLS - 4); a.abs16(0x8D, ST_COL); a.imm16(0xA2, 26)
-    a.label("g1_col_lp")
-    a.imm16(0xA0, 3)
-    a.label("g1_r_lp")
-    a.abs16(0xBD, ST_GRID); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "g1_r_nx")
-    a.abs16(0xBD, ST_GRID - 10); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xF0, "g1_r_nx")
-    a.abs16(0xBD, ST_GRID + 10); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xF0, "g1_r_nx")
-    a.imm8(0xA9, spec.CLS_CEMENT); a.abs16(0x9D, ST_GRID)
-    a.label("g1_r_nx")
-    a.op(0xE8); a.op(0x88); a.rel8(0xD0, "g1_r_lp")
-    a.imm8(0xA9, 7); a.abs16(0x20, "sub_x_add_a")
-    a.abs16(0xCE, ST_COL); a.rel8(0xD0, "g1_col_lp")
-
-    # 2.4 Floor & max-2-pit guardrail on row 9 (solid under Screen-12 Mini-Boss 178..191, 1-tile pad around r=8
-    #     solid obstacles, clear r=6..7 head-bonk blocks over pits!)
-    a.label("gp_floor")
-    a.abs16(0x9C, ST_COL); a.abs16(0x9C, ST_PIT_RUN); a.imm16(0xA2, 9)
-    a.label("gf_col_lp")
-    a.abs16(0xBD, ST_GRID); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xF0, "gf_is_gnd")
-    a.abs16(0xAD, ST_COL); a.imm8(0xC9, 2); a.rel8(0x90, "gf_force_gnd")
-    a.imm8(0xC9, spec.SMW_MINIBOSS_FLOOR_COL); a.rel8(0xB0, "gf_force_gnd")
-    a.abs16(0xBD, ST_GRID - 1)
-    a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "gf_force_gnd")
-    a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xF0, "gf_force_gnd")
-    a.abs16(0xBD, ST_GRID - 11); a.abs16(0x20, "sub_is_sol"); a.rel8(0xB0, "gf_force_gnd")
-    a.abs16(0xBD, ST_GRID + 9);  a.abs16(0x20, "sub_is_sol"); a.rel8(0xB0, "gf_force_gnd")
-    a.abs16(0xAD, ST_PIT_RUN); a.imm8(0xC9, 2); a.rel8(0xB0, "gf_force_gnd")
-    a.abs16(0x9E, ST_GRID)
-    a.abs16(0xBD, ST_GRID - 3); a.abs16(0x20, "sub_is_sol"); a.rel8(0x90, "gf_c7")
-    a.abs16(0x9E, ST_GRID - 3)
-    a.label("gf_c7")
-    a.abs16(0xBD, ST_GRID - 2); a.abs16(0x20, "sub_is_sol"); a.rel8(0x90, "gf_pinc")
-    a.abs16(0x9E, ST_GRID - 2)
-    a.label("gf_pinc")
-    a.abs16(0xEE, ST_PIT_RUN); a.rel8(0x80, "gf_next")
-    a.label("gf_force_gnd")
-    a.imm8(0xA9, spec.CLS_GROUND); a.abs16(0x9D, ST_GRID)
-    a.label("gf_is_gnd")
-    a.abs16(0x9C, ST_PIT_RUN)
-    a.label("gf_next")
-    a.imm8(0xA9, 10); a.abs16(0x20, "sub_x_add_a")
-    a.abs16(0xEE, ST_COL); a.abs16(0xAD, ST_COL)
-    a.imm8(0xC9, spec.SMW_FORGE_COLS); a.rel8(0xD0, "gf_col_lp")
-
-    # ==================================================================
-    # PASS 2.5: CLEAR STRAY STOCK YI2 TILES (Rows 0..14 on Scr 1..12 + Scr 0 bush seam;
-    #           Scr 13..14 rows 0..23 are cleared directly by build_goal_and_handover!)
-    # ==================================================================
-    a.imm16(0xA2, spec.SMW_SCREEN_STRIDE)  # Screen 1 row 0
-    a.imm8(0xA9, spec.SMW_FORGE_NUM_SCREENS); a.abs16(0x8D, ST_TMP)
-    a.label("clr_sky_lp")
-    a.imm16(0xA0, 15 * 16); a.abs16(0x20, "sub_fill_sky")
-    a.imm8(0xA9, spec.SMW_SCREEN_STRIDE - 240); a.abs16(0x20, "sub_x_add_a")
-    a.abs16(0xCE, ST_TMP); a.rel8(0xD0, "clr_sky_lp")
-
-    # Clear Screen 0 r19..23 cols 6..15 so stock YI2 bush is cleanly removed (zero vertical slice!)
-    a.imm16(0xA2, 19 * 16 + 6)
-    a.imm8(0xA9, 5); a.abs16(0x8D, ST_TMP)
-    a.label("clr_s0_lp")
-    a.imm16(0xA0, 10); a.abs16(0x20, "sub_fill_sky")
-    a.imm8(0xA9, 6); a.abs16(0x20, "sub_x_add_a")
-    a.abs16(0xCE, ST_TMP); a.rel8(0xD0, "clr_s0_lp")
-
-    # ==================================================================
-    # PASS 3: SOLID HILL AUTO-TILED MAP16 EMITTER + NEURAL / BOSS ENEMIES
-    # ==================================================================
-    a.abs16(0xAD, ST_STAGE_CNT); a.imm8(0xC9, 2)
-    a.imm8(0xA9, 1); a.imm8(0x69, 0); a.abs16(0x8D, ST_MAX_EN)
-
-    for st_z in (ST_SPR_BUF, ST_SUB_COL, ST_COL, ST_SCR_EN):
-        a.abs16(0x9C, st_z)
-    a.imm8(0xA9, 4); a.abs16(0x8D, ST_EN_CD)
-    a.imm8(0xA9, 0x01); a.abs16(0x8D, ST_SCR_IDX); a.abs16(0x8D, ST_SPR_IDX)
-    a.imm8(0xC2, 0x20)
-    a.abs16(0x9C, ST_GRID_IDX_LO)
-    a.imm16(0xA9, 0x02A0); a.abs16(0x8D, ST_MAP_OFF_LO)
-    a.imm8(0xE2, 0x20)
-
-    a.label("em_col_lp")
-    a.abs16(0xAC, ST_MAP_OFF_LO)
-    a.abs16(0x9C, ST_BELOW_CLS)            # Reused as prev-row (above_cls) in Pass 3!
-    a.abs16(0x9C, ST_ROW)
-
-    a.label("em_row_lp")
-    a.abs16(0xAE, ST_GRID_IDX_LO)
-    a.abs16(0xBD, ST_GRID)
-    a.abs16(0x8D, ST_TMP)
-
-    # Neural / Mini-Boss / World-Boss enemy spawn when grid[r, col] == CLS_ENEMY over solid terrain!
-    a.imm8(0xC9, spec.CLS_ENEMY); a.rel8(0xF0, "em_en_try")
-    a.label("em_skip_en"); a.rel16(0x82, "em_tile_map")
-    a.label("em_en_try")
-    # Clean 1v1 Screen-12 gate (cols 176..191): ONLY spawn the Mini-Boss Chuck at (col=184, r=8)!
-    a.abs16(0xAD, ST_COL); a.imm8(0xC9, 176); a.rel8(0x90, "em_chk_cd")
-    a.imm8(0xC9, spec.SMW_MINIBOSS_SPAWN_COL); a.rel8(0xD0, "em_skip_en")
-    a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 8); a.rel8(0xD0, "em_skip_en")
-    a.label("em_chk_cd")
-    a.abs16(0xAD, ST_EN_CD); a.rel8(0xD0, "em_skip_en")
-    a.abs16(0xAD, ST_SCR_EN); a.abs16(0xCD, ST_MAX_EN); a.rel8(0xB0, "em_skip_en")
-    a.abs16(0xBD, ST_GRID + 1); a.op(0x3A); a.imm8(0xC9, 5); a.rel8(0xB0, "em_skip_en")
-    a.abs16(0xAD, ST_SPR_IDX); a.imm8(0xC9, 0xEC); a.rel8(0xB0, "em_skip_en")
-    a.op(0x5A)                             # PHY (preserve 16-bit Y Map16 offset)
-    a.imm8(0xE2, 0x10)                     # 8-bit X for sprite table indexing
-    a.abs16(0xAE, ST_ROW)
-    a.long24(0xBF, "tbl_en_y")             # Exact SMW Y byte for smw_row = 15 + r!
-    a.abs16(0xAE, ST_SPR_IDX)
-    a.abs16(0x9D, ST_SPR_BUF); a.op(0xE8)
-    a.abs16(0xAD, ST_SUB_COL)
-    a.op(0x0A); a.op(0x0A); a.op(0x0A); a.op(0x0A)
-    a.abs16(0x0D, ST_SCR_IDX)
-    a.abs16(0x9D, ST_SPR_BUF); a.op(0xE8)
-    # Shared 8 regular (0..7) + 6 rotating 3-HP Mini-Boss Chuck (8..15) sprite lookup!
-    a.abs16(0xAD, ST_COL); a.abs16(0x4D, ST_STAGE_CNT); a.imm8(0x29, 0x07); a.op(0x48)
-    a.abs16(0xAD, ST_COL); a.imm8(0xC9, spec.SMW_MINIBOSS_SPAWN_COL); a.rel8(0xF0, "en_is_boss")
-    a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 8); a.rel8(0xB0, "en_use_a")
-    a.op(0x68); a.imm8(0xA9, spec.SPR_RED_KOOPA); a.rel8(0x80, "en_wr_spr")
-    a.label("en_is_boss")
-    a.op(0x68); a.imm8(0x09, 0x08); a.rel8(0x80, "en_lut")
-    a.label("en_use_a"); a.op(0x68)
-    a.label("en_lut")
-    a.op(0xDA); a.op(0xAA); a.long24(0xBF, "tbl_enemies"); a.op(0xFA)
-    a.label("en_wr_spr")
-    a.abs16(0x9D, ST_SPR_BUF); a.op(0xE8)
-    a.abs16(0x8E, ST_SPR_IDX)
-    a.abs16(0xEE, ST_SCR_EN)
-    a.imm8(0xA9, 6); a.abs16(0x8D, ST_EN_CD)
-    a.imm8(0xC2, 0x10)
-    a.op(0x7A)                             # PLY
-
-    # Solid foreground hill + pipe Map16 resolution (X = ST_GRID_IDX_LO on entry!)
-    a.label("em_tile_map")
-    a.abs16(0xAE, ST_GRID_IDX_LO)
-    a.abs16(0xAD, ST_TMP)
-    a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "em_chk_pl")
-    # Row 9 (SMW row 24) ALWAYS gets $0100 Grass Top (NEVER passable $003F!)
-    a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 9); a.rel8(0xF0, "em_use_raw")
-    # Elevated CLS_GROUND (r < 9): left edge -> 13/15, right edge -> 14/16, interior -> 1/10!
-    a.abs16(0xBD, ST_GRID - 10); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xF0, "em_g_rt")
-    a.imm8(0xA9, 13); a.rel8(0x80, "em_h_abv")
-    a.label("em_g_rt")
-    a.abs16(0xBD, ST_GRID + 10); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xF0, "em_g_in")
-    a.imm8(0xA9, 14)
-    a.label("em_h_abv")
-    a.abs16(0x8D, ST_ACC_LO)
-    a.abs16(0xAD, ST_BELOW_CLS); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "em_h_top")
-    a.abs16(0xEE, ST_ACC_LO); a.abs16(0xEE, ST_ACC_LO)
-    a.label("em_h_top")
-    a.abs16(0xAD, ST_ACC_LO); a.rel8(0x80, "em_lookup")
-    a.label("em_g_in")
-    a.abs16(0xAD, ST_BELOW_CLS); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "em_use_raw")
-    a.imm8(0xA9, 10); a.rel8(0x80, "em_lookup")
-    a.label("em_chk_pl")
-    a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "em_chk_pr")
-    a.abs16(0xAD, ST_BELOW_CLS); a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "em_use_raw")
-    a.imm8(0xA9, 11); a.rel8(0x80, "em_lookup")
-    a.label("em_chk_pr")
-    a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xD0, "em_use_raw")
-    a.abs16(0xAD, ST_BELOW_CLS); a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xD0, "em_use_raw")
-    a.imm8(0xA9, 12); a.rel8(0x80, "em_lookup")
-    a.label("em_use_raw")
-    a.abs16(0xAD, ST_TMP)
-    a.label("em_lookup")
-    a.abs16(0x20, "sub_a_to_x")
-    a.long24(0xBF, "tbl_tile_lo"); a.op(0xDA); a.op(0xBB); a.long24(0x9F, spec.SMW_MAP16_LO_BASE)
-    a.op(0xFA); a.long24(0xBF, "tbl_tile_hi"); a.op(0xBB); a.long24(0x9F, spec.SMW_MAP16_HI_BASE)
-
-    a.abs16(0xAD, ST_TMP); a.abs16(0x8D, ST_BELOW_CLS)
-    a.imm8(0xC2, 0x20); a.abs16(0xEE, ST_GRID_IDX_LO)
-    a.op(0x98); a.op(0x18); a.imm16(0x69, 16); a.op(0xA8); a.imm8(0xE2, 0x20)
-
-    a.abs16(0xEE, ST_ROW); a.abs16(0xAD, ST_ROW)
-    a.imm8(0xC9, spec.SMW_FORGE_PLAY_ROWS); a.rel8(0xF0, "em_fill_dirt")
-    a.rel16(0x82, "em_row_lp")
-
-    a.label("em_fill_dirt")
-    a.abs16(0xAD, ST_BELOW_CLS); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xF0, "em_dirt_ok")
-    a.imm8(0xA9, spec.TILE_SKY & 0xFF); a.rel8(0x80, "em_wr_2526")
-    a.label("em_dirt_ok"); a.imm8(0xA9, spec.TILE_DIRT_FILL & 0xFF)
-    a.label("em_wr_2526")
-    a.op(0xBB)
-    a.long24(0x9F, spec.SMW_MAP16_LO_BASE); a.long24(0x9F, spec.SMW_MAP16_LO_BASE + 16)
-    a.imm8(0xA9, 0x00)
-    a.long24(0x9F, spec.SMW_MAP16_HI_BASE); a.long24(0x9F, spec.SMW_MAP16_HI_BASE + 16)
-
-    a.abs16(0xAD, ST_EN_CD); a.rel8(0xF0, "em_cd_dn")
-    a.abs16(0xCE, ST_EN_CD)
-    a.label("em_cd_dn")
-
-    a.abs16(0xEE, ST_COL)
-    a.abs16(0xEE, ST_SUB_COL); a.abs16(0xAD, ST_SUB_COL)
-    a.imm8(0xC9, 16); a.rel8(0xF0, "em_next_scr")
-    a.imm8(0xC2, 0x20); a.abs16(0xEE, ST_MAP_OFF_LO); a.imm8(0xE2, 0x20)
-    a.rel16(0x82, "em_col_lp")
-
-    a.label("em_next_scr")
-    a.abs16(0x9C, ST_SUB_COL); a.abs16(0x9C, ST_SCR_EN)
-    a.abs16(0xEE, ST_SCR_IDX); a.abs16(0xAD, ST_SCR_IDX)
-    a.imm8(0xC9, spec.SMW_GOAL_SCREEN); a.rel8(0xF0, "build_goal_and_handover")
-    a.imm8(0xC2, 0x20); a.op(0x18); a.abs16(0xAD, ST_MAP_OFF_LO)
-    a.imm16(0x69, spec.SMW_SCREEN_STRIDE - 15); a.abs16(0x8D, ST_MAP_OFF_LO); a.imm8(0xE2, 0x20)
-    a.rel16(0x82, "em_col_lp")
-
-    # Compact Goal Gate & Runway builder (Screens 13..14, clears rows 0..23 + row 24 grass + 25..26 dirt!)
-    a.label("build_goal_and_handover")
-    a.imm16(0xA2, spec.SMW_GOAL_SCREEN * spec.SMW_SCREEN_STRIDE)
-    a.imm8(0xA9, 2); a.abs16(0x8D, ST_TMP)
-    a.label("goal_scr_lp")
-    a.imm16(0xA0, 24 * 16); a.abs16(0x20, "sub_fill_sky")
-    a.imm16(0xA0, 16); a.imm8(0xA9, (spec.TILE_GRASS_TOP >> 8) & 0xFF); a.abs16(0x8D, ST_ROW); a.imm8(0xA9, spec.TILE_GRASS_TOP & 0xFF); a.abs16(0x20, "sub_fill_m16")
-    a.imm16(0xA0, 32); a.abs16(0x9C, ST_ROW); a.imm8(0xA9, spec.TILE_DIRT_FILL & 0xFF); a.abs16(0x20, "sub_fill_m16")
-    a.abs16(0xCE, ST_TMP); a.rel8(0xD0, "goal_scr_lp")
-
-    # Stamp Giant Goal Gate posts on Screen 13 (col 13 & col 15)
-    g8_r15 = spec.SMW_GOAL_SCREEN * spec.SMW_SCREEN_STRIDE + 15 * 16
-    a.imm8(0xA9, spec.TILE_GOAL_LT & 0xFF); a.long24(0x8F, spec.SMW_MAP16_LO_BASE + g8_r15 + 13)
-    a.imm8(0xA9, spec.TILE_GOAL_RT & 0xFF); a.long24(0x8F, spec.SMW_MAP16_LO_BASE + g8_r15 + 15)
-    a.imm16(0xA2, g8_r15 + 16); a.imm16(0xA0, 8)
-    a.label("goal_post_lp")
-    a.imm8(0xA9, spec.TILE_GOAL_LB & 0xFF); a.long24(0x9F, spec.SMW_MAP16_LO_BASE + 13)
-    a.imm8(0xA9, spec.TILE_GOAL_RB & 0xFF); a.long24(0x9F, spec.SMW_MAP16_LO_BASE + 15)
-    a.imm8(0xA9, 16); a.abs16(0x20, "sub_x_add_a")
-    a.op(0x88); a.rel8(0xD0, "goal_post_lp")
-
-    # Append Goal Tape ($7B) + $FF terminator (16-bit writes save 4 B!)
-    a.imm8(0xE2, 0x10)
-    a.abs16(0xAE, ST_SPR_IDX)
-    a.imm8(0xC2, 0x20)
-    a.imm16(0xA9, ((0xE0 | spec.SMW_GOAL_SCREEN) << 8) | 0x71); a.abs16(0x9D, ST_SPR_BUF)
-    a.imm16(0xA9, 0xFF00 | spec.SPR_GOAL_TAPE); a.abs16(0x9D, ST_SPR_BUF + 2)
-    a.imm8(0xE2, 0x20)
-
-    # Switch DBR=$7E for compact 2/3-byte writes to SMW WRAM (ghost sprites, ptr, mosaic/fade, HUD, worlds)!
-    a.op(0x8B); a.imm8(0xA9, 0x7E); a.op(0x48); a.op(0xAB)
-    a.imm8(0xA2, 11)
-    a.label("clr_spr1"); a.abs16(0x9E, 0x14C8); a.op(0xCA); a.rel8(0x10, "clr_spr1")
-    a.imm8(0xA2, 127)
-    a.label("clr_spr2"); a.abs16(0x9E, 0x1938); a.op(0xCA); a.rel8(0x10, "clr_spr2")
-
-    # Set sprite pointer ($00CE..$00D0) AND reset exact stock GM$12 fade/mosaic regs ($0DAE..$0DB1)!
-    # Guarantees GM$13 un-mosaics cleanly to $0DB0=$00 / $0DAE=$0F on Stages 2, 3, 4+!
-    a.imm8(0xC2, 0x20)
-    a.imm16(0xA9, ST_SPR_BUF); a.imm8(0x85, spec.SMW_SPRITE_PTR_LO)
-    a.imm8(0xE2, 0x20)
-    a.imm8(0xA9, 0x7F); a.imm8(0x85, spec.SMW_SPRITE_PTR_LO + 2)
-
-    a.imm8(0xA9, spec.SMW_TOTAL_PLAY_SCREENS); a.imm8(0x85, spec.SMW_NUM_SCREENS)
-    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT); a.op(0x48)
-    a.imm8(0xC9, 100); a.rel8(0x90, "st_stars")
-    a.imm8(0xA9, 99)
-    a.label("st_stars")
-    a.abs16(0x8D, spec.SMW_BONUS_STARS)
-    a.imm8(0xA9, 0x05); a.abs16(0x8D, spec.SMW_SFX_1DFC)
-
-    # Giovanni-style 4-Stages-per-World pacing: world = ((stage_cnt - 1) >> 2) & 3 (ALWAYS fg=$00!)
-    #   World 1 (1-4): Emerald Forest | World 2 (5-8): Azure Sky | World 3 (9-12): Highlands | World 4 (13-16): Storm
-    a.op(0x68)
-    a.op(0x3A); a.op(0x4A); a.op(0x4A); a.imm8(0x29, 0x03); a.op(0xAA)  # X = world (0..3)
-    a.long24(0xBF, "tbl_biome_bg");  a.abs16(0x8D, 0x192E)
-    a.abs16(0x9C, 0x192F)
-    a.long24(0xBF, "tbl_biome_sky"); a.abs16(0x8D, 0x1930)
-    a.long24(0xBF, "tbl_biome_mus")
-    a.abs16(0x8D, spec.SMW_MUSIC_PORT); a.abs16(0x8D, spec.SMW_MUSIC_BACKUP)
-    a.op(0xAB)                    # PLB (restore DBR=$7F)
-
-    # Show 100% original 65C816 SMW-Style Splash Screen + Pixel-Bot Giovanni Easter Egg once per session!
-    a.abs16(0xAD, ST_SPLASH_DONE); a.rel8(0xD0, "restore_nmi")
-    a.abs16(0xEE, ST_SPLASH_DONE)
-    a.abs16(0x20, "show_neural_splash")
-
-    a.label("restore_nmi")
-    a.long24(0xAF, 0x004210)
-    a.imm8(0xA9, 0x81); a.long24(0x8F, 0x004200)
-
-    a.label("exit_done")
-    a.imm8(0xC2, 0x30)
-    a.op(0x7A); a.op(0xFA); a.op(0x68); a.op(0xAB); a.op(0x28); a.op(0x6B)
-
-    # ==================================================================
-    # NATIVE 65C816 TRUE ENDLESS HOOK (Shared by GM $0B Death & GM $0C Goal Tape!)
-    # Normal stages: reloads Level $0106 (YI2) -> 12-screen Neural Forge!
-    # Every 4th stage (x-4, when ST_STAGE_CNT & 3 == 3): warps straight into a
-    # REAL 1990 SMW Boss Room! ($0195 Reznor -> $00CC Morton -> $0193 Wendy -> $01C7 Bowser)
-    # Fixes: $1F11/$1F12 high-bit (Morton $00CC + 2P Luigi), $0DAE..$0DB1 1x1 mosaic in Boss Rooms,
-    #        0xFF->0x10 wrap guard, $0DC1/$187A Yoshi clear, $0F31-$0F33 clean 400 timer, $13BF==$2A reset guard.
-    # ==================================================================
-    a.label("endless_gm0b_hook")
-    a.imm8(0xE2, 0x30)
-    a.abs16(0x20, "sub_chk_magic"); a.rel8(0xD0, "gm0b_normal")
-    a.long24(0xAF, 0x7E13BF); a.imm8(0xC9, 0x2A); a.rel8(0xD0, "gm0b_normal")
-    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT); a.op(0xA8); a.rel8(0xD0, "gm0b_go")
-    a.label("gm0b_normal")
-    a.imm8(0xA9, 0x00); a.op(0x6B)
-    a.label("gm0b_go")
-    a.op(0x8B)                                         # PHB
-    a.imm8(0xA9, 0x7E); a.op(0x48); a.op(0xAB)         # DBR = $7E
-    a.imm8(0x64, 0x95); a.imm8(0x64, 0x97)             # STZ $95; STZ $97 (always screen 0!)
-    a.imm8(0xA9, 0x01); a.abs16(0x8D, 0x141A)          # Bypass $7E:D000
-    a.abs16(0x9C, 0x19D8)                              # Secondary exit = 0 on screen 0
-    # Distinguish Bowser Ending (GM $18 -> advance to W5-1!), Goal/Boss clear ($0DD5 in 1..$7F), vs Death!
-    a.abs16(0xAD, 0x0100); a.imm8(0xC9, 0x18); a.rel8(0xF0, "gm0b_neural")
-    a.abs16(0xAD, 0x0DD5); a.rel8(0xF0, "gm0b_died"); a.rel8(0x30, "gm0b_died")
-    # Cleared! If (Y & 3) == 3 -> advance cnt (wrap 0xFF->0x10) & warp to real x-4 SMW Boss Room!
-    a.op(0x98); a.imm8(0x29, 0x03); a.imm8(0xC9, 0x03); a.rel8(0xD0, "gm0b_neural")
-    a.op(0x98); a.op(0x1A); a.rel8(0xD0, "gm0b_ncnt")
-    a.imm8(0xA9, 0x10)
-    a.label("gm0b_ncnt")
-    a.long24(0x8F, 0x7F0000 | ST_STAGE_CNT)
-    a.rel8(0x80, "gm0b_boss")
-    a.label("gm0b_died")
-    # Died! If (Y & 3) == 0 -> died inside Boss Room -> DEY & retry same Boss Room!
-    a.op(0x98); a.imm8(0x29, 0x03); a.rel8(0xD0, "gm0b_died_n")
-    a.op(0x88); a.rel8(0x80, "gm0b_boss")
-    a.label("gm0b_died_n")
-    # Died on neural stage (x-1..x-3) -> dec cnt so forge retries same stage (never skips to Boss!)
-    a.op(0x98); a.op(0x3A); a.long24(0x8F, 0x7F0000 | ST_STAGE_CNT)
-    a.label("gm0b_neural")
-    a.imm8(0xA0, 0x06); a.imm8(0xA9, 0x01)             # Level $0106 (Yoshi's Island 2)
-    a.rel8(0x80, "gm0b_common")
-    a.label("gm0b_boss")
-    a.op(0x98); a.op(0x4A); a.op(0x4A); a.imm8(0x29, 0x03); a.op(0xAA)  # X = boss_idx (0..3)
-    a.abs16(0x9C, 0x0DC1); a.abs16(0x9C, 0x187A)       # Clear Yoshi carry-over before Boss Room!
-    a.long24(0xBF, "tbl_boss_lo"); a.op(0xA8)          # Y = level_lo
-    a.long24(0xBF, "tbl_boss_hi")                      # A = level_hi
-    a.label("gm0b_common")
-    a.abs16(0x8D, 0x1F11); a.abs16(0x8D, 0x1F12); a.abs16(0x8C, 0x19B8)
-    a.imm8(0x64, 0x71)                                 # STZ $0071 (player animation)
-    for zreg in (0x1B93, 0x1425, 0x13CE, 0x1493, 0x0DD5, 0x13C6, 0x0F32, 0x0F33):
-        a.abs16(0x9C, zreg)
-    a.imm8(0xA9, 0x2A); a.abs16(0x8D, 0x13BF)          # translevel = $2A
-    a.imm8(0xA9, 0x04); a.abs16(0x8D, 0x0DBE); a.abs16(0x8D, 0x0F31)  # 5 lives + clean 400 timer!
-    a.imm8(0xA9, 0x10); a.abs16(0x8D, 0x0100)          # GM $10 -> Load Level!
-    a.op(0xAB)                                         # PLB
-    a.imm8(0xA9, 0x01); a.op(0x6B)
-
-    # Carry=1 if A is solid obstacle (1..5, 7, 8), Carry=0 otherwise
-    a.label("sub_is_sol")
-    a.imm8(0xC9, 1); a.rel8(0x90, "sis_no")
-    a.imm8(0xC9, spec.CLS_COIN); a.rel8(0xF0, "sis_no")
-    a.imm8(0xC9, spec.CLS_ENEMY); a.rel8(0xB0, "sis_no")
-    a.op(0x38); a.op(0x60)
-    a.label("sis_no")
-    a.op(0x18); a.op(0x60)
-
-    # Compact helper subroutines (DBR=$7F)
-    a.label("sub_boss_pw")
-    a.abs16(0x20, "sub_boss_pp")
-    a.imm8(0xA9, spec.CLS_Q_PWR); a.abs16(0x9D, ST_GRID + 5)
-    a.abs16(0x9E, ST_GRID + 8); a.op(0x60)
-
-    a.label("sub_boss_en")
-    a.abs16(0x20, "sub_boss_pp")
-    a.imm8(0xA9, spec.CLS_ENEMY); a.abs16(0x9D, ST_GRID + 8); a.op(0x60)
-
-    # Clear r=4,6,7 on Boss bay col AND clear any PIPE_L in col-1 & col+1
-    a.label("sub_boss_pp")
-    a.abs16(0x9E, ST_GRID + 4); a.abs16(0x9E, ST_GRID + 6); a.abs16(0x9E, ST_GRID + 7)
-    a.op(0xDA)
-    a.abs16(0x20, "sub_x_sub_10"); a.abs16(0x20, "sub_clr_col_pl")
-    a.op(0xFA); a.op(0xDA)
-    a.imm8(0xA9, 10); a.abs16(0x20, "sub_x_add_a"); a.abs16(0x20, "sub_clr_col_pl")
-    a.op(0xFA); a.op(0x60)
-
-    a.label("sub_clr_col_pl")
-    a.imm16(0xA0, 9)
-    a.label("scpl_lp")
-    a.abs16(0xBD, ST_GRID); a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "scpl_nx")
-    a.abs16(0x9E, ST_GRID)
-    a.label("scpl_nx"); a.op(0xE8); a.op(0x88); a.rel8(0xD0, "scpl_lp")
+    a.imm8(0xE2, 0x10)                            # Restore SEP #$30!
+    a.abs16(0xCE, ST_GEN_ROW); a.rel8(0x10, "fst_ret")
+    # Column finished (9 -> 0)! Reset row=9, commit previous col to Map16, advance ST_GEN_COL!
+    a.imm8(0xA9, 9); a.abs16(0x8D, ST_GEN_ROW)
+    a.abs16(0xAD, ST_GEN_COL); a.rel8(0xF0, "fst_inc_c")
+    a.op(0x3A); a.abs16(0x20, "sub_commit_col")   # Commit (ST_GEN_COL - 1) so right-neighbor pipe pairing works!
+    a.label("fst_inc_c")
+    a.abs16(0xEE, ST_GEN_COL)
+    a.label("fst_ret")
     a.op(0x60)
 
+    # Modular Streaming Engine (GM $14), Cyber-Buster Easter Egg Boss & Splash Screen!
+    emit_streaming_65816(a)
+    emit_cyber_buster_upload_65816(a)
+    emit_cyber_buster_ai_65816(a)
+
+    # Minimal shared helpers (DBR=$7F)
     a.label("sub_x_sub_10")
     a.imm8(0xC2, 0x20); a.op(0x8A); a.op(0x38); a.imm16(0xE9, 10); a.op(0xAA); a.imm8(0xE2, 0x20); a.op(0x60)
 
@@ -1023,83 +690,51 @@ def build_smw_65816_payload(
     a.label("sub_x_add_a")
     a.imm8(0xC2, 0x20); a.imm16(0x29, 0x00FF); a.op(0x48); a.op(0x8A); a.op(0x18); a.imm8(0x63, 0x01); a.op(0xAA); a.op(0x68); a.imm8(0xE2, 0x20); a.op(0x60)
 
-    a.label("sub_clr2cols")
-    a.imm16(0xA0, 9)
-    a.label("sc2_lp")
-    a.abs16(0x9E, ST_GRID); a.abs16(0x9E, ST_GRID + 10)
-    a.op(0xE8); a.op(0x88); a.rel8(0xD0, "sc2_lp")
-    a.op(0x60)
-
-    a.label("sub_clr_col_hr")
-    a.op(0xDA)                    # PHX (preserve X for caller!)
-    a.op(0xCA); a.abs16(0x20, "sub_clr_blk")
-    a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 2); a.rel8(0x90, "scch_dn")
-    a.op(0xCA); a.abs16(0x20, "sub_clr_blk")
-    a.label("scch_dn"); a.op(0xFA); a.op(0x60)
-
-    a.label("sub_clr_blk")
-    a.abs16(0xBD, ST_GRID)
-    a.rel8(0xF0, "scb_dn")
-    a.imm8(0xC9, spec.CLS_COIN); a.rel8(0xF0, "scb_dn")
-    a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "scb_dn")
-    a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xF0, "scb_dn")
-    a.abs16(0x9E, ST_GRID)
-    a.label("scb_dn"); a.op(0x60)
-
     a.label("sub_j_to_x")
     a.abs16(0xAD, ST_OUT_J)
     a.label("sub_a_to_x")
     a.imm8(0xC2, 0x20); a.imm16(0x29, 0x00FF); a.op(0xAA); a.imm8(0xE2, 0x20); a.op(0x60)
 
-    a.label("sub_fill_sky")
-    a.abs16(0x9C, ST_ROW); a.imm8(0xA9, spec.TILE_SKY & 0xFF)
-    a.label("sub_fill_m16")
-    a.abs16(0x8D, ST_COL)
-    a.label("sfm_lp")
-    a.abs16(0xAD, ST_COL); a.long24(0x9F, spec.SMW_MAP16_LO_BASE)
-    a.abs16(0xAD, ST_ROW); a.long24(0x9F, spec.SMW_MAP16_HI_BASE)
-    a.op(0xE8); a.op(0x88); a.rel8(0xD0, "sfm_lp")
-    a.op(0x60)
-
     splash_data = build_splash_data()
     emit_splash_65816(a, splash_data)
 
-    # Embedded Quantized Phase-Free Per-Tile Weights (658 B; w1 transposed (16,24) for i-outer FC1, w2 (10,24) for D=$4200 FC2!)
+    # Embedded Quantized Phase-Free Per-Tile Weights (658 B), Solid LUT, Cyber-Buster CHR (160 B) & Splash Art
     a.label("tbl_w1"); a.raw(np.ascontiguousarray(w1.T).astype(np.uint8).tobytes())
     a.label("tbl_b1"); a.raw(b1.astype(np.uint8).tobytes())
     a.label("tbl_w2"); a.raw(w2.astype(np.uint8).tobytes())
     a.label("tbl_b2"); a.raw(b2.astype(np.uint8).tobytes())
     a.label("tbl_tile_lo"); a.raw([t & 0xFF for t in TILE_LUT_16])
     a.label("tbl_tile_hi"); a.raw([(t >> 8) & 0xFF for t in TILE_LUT_16])
-    # Exact SMW sprite Y bytes for r=0..8 (smw_row = 15 + r -> 15..23, ground=$71!)
-    a.label("tbl_en_y"); a.raw([(((15 + r) & 0x0F) << 4) | (((15 + r) >> 4) & 0x01) for r in range(9)])
-    # Verified 100% clean-GFX regular enemies (0..7) & all 6 3-HP Boss Chucks at reachable indices {1,2,3,5,6,7}
     a.label("tbl_enemies"); a.raw([
         spec.SPR_GREEN_KOOPA, spec.SPR_RED_KOOPA, spec.SPR_BLUE_KOOPA, spec.SPR_YELLOW_KOOPA,
         spec.SPR_FLYING_PARA, spec.SPR_BOUNCING_PARA, spec.SPR_GOOMBA, spec.SPR_SLIDING_KOOPA,
-        spec.SPR_PUNTIN_CHUCK, spec.SPR_PUNTIN_CHUCK, spec.SPR_CHARGIN_CHUCK, spec.SPR_SPLITTIN_CHUCK,
-        spec.SPR_CHARGIN_CHUCK, spec.SPR_BOUNCIN_CHUCK, spec.SPR_CLAPIN_CHUCK, spec.SPR_PITCHIN_CHUCK,
+        spec.SPR_PUNTIN_CHUCK, spec.SPR_CHARGIN_CHUCK, spec.SPR_BOUNCIN_CHUCK, spec.SPR_PUNTIN_CHUCK,
     ])
-    # Verified safe World palettes ($192F=0 always!) & World Music ($12 Boss Music overrides every x-4 stage)
     a.label("tbl_biome_bg");  a.raw([0, 1, 2, 5])
     a.label("tbl_biome_sky"); a.raw([7, 1, 2, 5])
     a.label("tbl_biome_mus"); a.raw([0x02, 0x01, 0x08, 0x06])
-    # Real 1990 SMW Boss Rooms (rotated every x-4 stage): $0195 Reznor, $00CC Morton, $0193 Wendy, $01C7 Bowser!
-    a.label("tbl_boss_lo");   a.raw([0x95, 0xCC, 0x93, 0xC7])
-    a.label("tbl_boss_hi");   a.raw([0x01, 0x00, 0x01, 0x01])
-    a.label("tbl_sp_cgram"); a.raw(splash_data["cgram"])  # type: ignore[arg-type]
-    a.label("tbl_sp_font"); a.raw(splash_data["font_1bpp"])  # type: ignore[arg-type]
+    a.label("tbl_cb_chr");    a.raw(build_cyber_buster_chr_2bpp())
+    a.label("tbl_sp_cgram");  a.raw(splash_data["cgram"])  # type: ignore[arg-type]
+    a.label("tbl_sp_font");   a.raw(splash_data["font_1bpp"])  # type: ignore[arg-type]
     a.label("tbl_sp_emblem"); a.raw(splash_data["emblem_2bpp"])  # type: ignore[arg-type]
-    a.label("tbl_sp_cmds"); a.raw(splash_data["cmds"])  # type: ignore[arg-type]
+    a.label("tbl_sp_cmds");   a.raw(splash_data["cmds"])  # type: ignore[arg-type]
 
     raw_bytes, labels, relocs_16, relocs_24 = a.assemble()
+    data_split_off = labels["tbl_w1"] - (origin_24 & 0xFFFF)
+    code_len = data_split_off
+    data_len = len(raw_bytes) - data_split_off
     if (origin_24 & 0xFFFF) + len(raw_bytes) > 0x10000:
         raise ValueError(
             f"65C816 payload at ${origin_24:06X} ({len(raw_bytes)} B) crosses 64 KiB bank boundary!"
         )
-    max_bank0e = 3856
-    if len(raw_bytes) > max_bank0e:
-        raise ValueError(f"65C816 payload ({len(raw_bytes)} B) exceeds Bank $0E cave limit ({max_bank0e} B)")
+    if code_len > 3856:
+        raise ValueError(f"65C816 code ({code_len} B) exceeds Bank $0E cave limit (3,856 B)")
+    if data_len > 2048:
+        raise ValueError(f"65C816 data ({data_len} B) exceeds Bank $07/$06 cave limit (2,048 B)")
+    if (origin_24 >> 16) == 0x7F and ((origin_24 & 0xFFFF) + len(raw_bytes)) > 0xB000:
+        raise ValueError(
+            f"65C816 WRAM payload at ${origin_24:06X} ({len(raw_bytes)} B) overlaps $7F:B000 state!"
+        )
     return SMW65816Payload(
         origin_24=origin_24,
         code_and_data=raw_bytes,
