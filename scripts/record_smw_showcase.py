@@ -963,6 +963,8 @@ local chained = {{false, false, false, false}}
 local chain_reason = {{0, 0, 0, 0, 0}}  -- 1=goal tape, 2=direct GM $0C demo cut
 local jump_hold, spin_jump, prev_j = 0, false, false
 local stuck_mx, stuck_f, backoff_f = 0, 0, 0
+local bot_deaths = 0
+local death_frame_seen = -999
 local last_mask = 0
 local last_cnt = 0
 
@@ -1071,11 +1073,11 @@ emu.addEventCallback(function()
       if end_t == 0 and p_anim == 0 then
         local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
         local my = emu.read(0x0096, W) + emu.read(0x0097, W) * 256
+        local vx = emu.read(0x007B, W); if vx >= 128 then vx = vx - 256 end
         local vy = emu.read(0x007D, W); if vy >= 128 then vy = vy - 256 end
         local on_ground = (emu.read(0x0077, W) & 0x04) ~= 0
         local col = math.floor((mx + 8) / 16)
         local foot_row = math.max(4, math.min(26, math.floor((my + 32) / 16)))
-        if (not on_ground) and vy > 0 then jump_hold = 0 end
 
         local wall_ahead = is_solid(read_tile(col + 1, foot_row - 1))
                         or is_solid(read_tile(col + 1, foot_row - 2))
@@ -1086,50 +1088,73 @@ emu.addEventCallback(function()
         local drop_ahead = (foot_row < 24) and ((not is_solid(read_tile(col + 1, foot_row))) or (not is_solid(read_tile(col + 2, foot_row))))
         local pwr_above  = (read_tile(col, foot_row - 4) == 0x011F) or (read_tile(col + 1, foot_row - 4) == 0x011F)
         local enemy_ahead = false
+        local enemy_close = false
+        local enemy_air_block = false
+        local enemy_behind = false
         local boss_ahead = false
         local stomp_below = false
         for s = 0, 11 do
           local st = emu.read(0x14C8 + s, W)
           local sid = emu.read(0x009E + s, W)
-          if st >= 8 and sid ~= 0x7B and sid ~= 0x74 and sid ~= 0x75 then
+          if st >= 8 and st <= 10 and sid ~= 0x7B and sid ~= 0x74 and sid ~= 0x75 and sid ~= 0x76 and sid ~= 0x77 and sid ~= 0x21 then
             local ex = emu.read(0x00E4 + s, W) + emu.read(0x14E0 + s, W) * 256
             local ey = emu.read(0x00D8 + s, W) + emu.read(0x14D4 + s, W) * 256
             local dx = ex - mx
-            local is_fast = (sid >= 0x91 and sid <= 0x98) or sid == 0xBD or sid == 0x08 or sid == 0x09
-            local look = is_fast and 96 or 72
-            if dx > -8 and dx < look and math.abs(ey - my) < 76 then
+            local dy = ey - my
+            local is_boss_s = (sid >= 0x91 and sid <= 0x98)
+            local is_fast = is_boss_s or sid == 0xBD or sid == 0x08 or sid == 0x09
+            local look = is_boss_s and 136 or (is_fast and 112 or 78)
+            if dx > -12 and dx < look and dy > -72 and dy < 56 then
               enemy_ahead = true
-              if sid >= 0x91 and sid <= 0x98 then boss_ahead = true end
+              if is_boss_s then boss_ahead = true end
             end
-            if (not on_ground) and vy > 0 and dx > -16 and dx < 24 and (ey - my) > 0 and (ey - my) < 40 then
-              stomp_below = true
+            if dx > -8 and dx < 52 and dy > -40 and dy < 36 then enemy_close = true end
+            if (not on_ground) and (not is_boss_s) and dx > -4 and dx < 56 and dy >= -36 and dy <= 28 then enemy_air_block = true end
+            if dx >= -32 and dx <= -4 and math.abs(dy) < 36 then enemy_behind = true end
+            if (not on_ground) and vy > 0 and dx > -12 and dx < 16 and dy >= 28 and dy <= 52 then stomp_below = true end
+          end
+        end
+        for e = 0, 9 do
+          local eid = emu.read(0x170B + e, W)
+          if eid == 0x0D or eid == 0x09 then
+            local ex = emu.read(0x171F + e, W) + emu.read(0x1733 + e, W) * 256
+            local ey = emu.read(0x1715 + e, W) + emu.read(0x1729 + e, W) * 256
+            local dx = ex - mx
+            local dy = ey - my
+            if dx > -8 and dx < 88 and dy > -44 and dy < 40 then
+              enemy_ahead = true
+              boss_ahead = true
             end
           end
         end
+        if (not on_ground) and vy > 4 and (not stomp_below) then jump_hold = 0 end
+        local safe_brake = is_solid(read_tile(col, 24)) and (vx > 4 or is_solid(read_tile(col - 1, 24)))
         if math.abs(mx - stuck_mx) < 4 then
           stuck_f = stuck_f + 1
-          if stuck_f >= 60 then backoff_f = 20; stuck_f = 0 end
+          if stuck_f >= 75 then backoff_f = 22; stuck_f = 0 end
         else
           stuck_mx = mx; stuck_f = 0
         end
         if backoff_f > 0 then
           backoff_f = backoff_f - 1
           inp.left = true
+        elseif enemy_air_block and (not wall_ahead) and safe_brake and (not enemy_behind) then
+          inp.left = true
+        elseif on_ground and prev_j and enemy_close and safe_brake and (not enemy_behind) and (not boss_ahead) then
+          inp.left = true
         else
           inp.right = true
-          inp.y = true
+          if pit_ahead or drop_ahead or wall_ahead or boss_ahead or (jump_hold > 0) or (col >= 176) then inp.y = true end
         end
         if backoff_f == 0 and on_ground and (not prev_j) then
           if wall_ahead or pit_ahead or drop_ahead or enemy_ahead or pwr_above then
-            jump_hold = boss_ahead and 30 or 28
-            spin_jump = false
+            jump_hold = boss_ahead and 32 or 28
+            spin_jump = (col >= 176) or boss_ahead or (enemy_ahead and (not wall_ahead))
           end
         end
-        if jump_hold > 0 then
-          if spin_jump then inp.a = true else inp.b = true end
-          jump_hold = jump_hold - 1
-        elseif stomp_below then
-          inp.b = true
+        if jump_hold > 0 or stomp_below or (boss_ahead and (not on_ground) and vy > 0) then
+          if spin_jump or boss_ahead then inp.a = true else inp.b = true end
+          if jump_hold > 0 then jump_hold = jump_hold - 1 end
         end
       end
     end
@@ -1176,30 +1201,45 @@ emu.addEventCallback(function()
   if cnt >= 1 and cnt <= 5 and gm == 0x14 and stg_start_f[cnt] == 0 then stg_start_f[cnt] = f end
   if cnt >= 1 and cnt <= 4 and gm == 0x14 and end_t > 0 and goal_f[cnt] == 0 then goal_f[cnt] = f end
 
-  -- Showcase 12-screen World pacing: W1-1 (9.5s) -> silent GM$0C advance through W1-2/W1-3 -> W1-4 Boss (11.0s) -> W2-1 Azure Sky (6.5s)
-  -- Every stage transition triggers REAL GM $0C -> our 65C816 endless_gm0b_hook -> ~53f direct reload!
-  local cut_limits = {{570, 20, 20, 660}}
+  -- Track any visible bot death (strictly forbidden in the final showcase cut!)
+  if (cnt == 1 or cnt == 4 or cnt == 5) and gm == 0x14 and emu.read(0x0071, W) == 0x09 and (f - death_frame_seen) > 120 then
+    death_frame_seen = f
+    bot_deaths = bot_deaths + 1
+    local mx_d = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
+    print(string.format("BOT_DEATH cnt=%d f=%d mx=%d col=%d", cnt, f, mx_d, math.floor((mx_d + 8) / 16)))
+  end
+
+  -- Showcase FULL 12-screen W1-1 playthrough to REAL Screen-12 Mini-Boss & REAL Goal Tape -> GM $0C!
+  -- Then silent GM $0C advance through W1-2/W1-3 -> W1-4 Boss Gauntlet (7.5s, 0 deaths) -> W2-1 Azure Sky (6.0s)!
+  local cut_limits = {{3600, 15, 15, 450}}
   for s_i = 1, 4 do
     if cnt == s_i and (not chained[s_i]) and (
-      (goal_f[s_i] > 0 and (f - goal_f[s_i]) >= 45) or
+      (goal_f[s_i] > 0 and (f - goal_f[s_i]) >= 60) or
       (stg_start_f[s_i] > 0 and (f - stg_start_f[s_i]) >= cut_limits[s_i])
     ) then
       chained[s_i] = true
       chain_reason[s_i + 1] = (goal_f[s_i] > 0) and 1 or 2
+      if s_i == 1 and goal_f[1] > 0 then
+        print(string.format("W1_GOAL_CLEARED f=%d", goal_f[1]))
+      end
       emu.write(0x1493, 0x00, W)
       emu.write(0x0100, 0x0C, W)
     end
   end
 
-  -- Clean, honest speed pacing: Act 1 = 3x SPEED (step=6) -> 1x REAL-TIME (step=2) before glitch & forever after!
+  -- Clean, honest speed pacing:
+  --   Act 1: 4x SPEED (step=8) -> 1x REAL-TIME (step=2) approaching glitch
+  --   Act 3: 1x REAL-TIME SMW Splash + Giovanni
+  --   Act 4 W1-1: 1x REAL-TIME (Screens 0..3) -> 3x SPEED (Screens 4..10) -> 1x REAL-TIME (Screens 11..13 Mini-Boss + Goal Tape!)
+  --   Act 4 W1-4 Boss & W2-1 Azure Sky: 1x REAL-TIME!
   local step = 2
   local spd = "1X"
   if f < 220 then
     step = 0
   elseif not in_yi2_ace then
-    step = 6; spd = "3X"
+    step = 8; spd = "4X"
   elseif not ace_done then
-    if f < 3160 then step = 6; spd = "3X"
+    if f < 3180 then step = 8; spd = "4X"
     else step = 2; spd = "1X" end
   elseif in_splash then
     step = 2; spd = "1X"
@@ -1207,6 +1247,13 @@ emu.addEventCallback(function()
     step = 0
   elseif gm == 0x10 or gm == 0x11 or gm == 0x12 or gm == 0x13 or gm == 0x0B or gm == 0x0C then
     step = 0
+  elseif cnt == 1 then
+    local mx_c = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
+    if mx_c >= 1024 and mx_c < 2688 then
+      step = 6; spd = "3X"
+    else
+      step = 2; spd = "1X"
+    end
   else
     step = 2; spd = "1X"
   end
@@ -1244,8 +1291,8 @@ emu.addEventCallback(function()
     end
   end
 
-  if stg_start_f[5] > 0 and (f - stg_start_f[5]) >= 390 then emu.stop(0) end
-  if f >= 11000 then emu.stop(0) end
+  if stg_start_f[5] > 0 and (f - stg_start_f[5]) >= 360 then emu.stop(0) end
+  if f >= 14000 then emu.stop(0) end
 end, emu.eventType.endFrame)
 """
         lua_path = tdir / "capture_snes.lua"
@@ -1304,9 +1351,17 @@ end, emu.eventType.endFrame)
         glitch_freeze_frames = 0
         stage_frames: dict[int, int] = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}
 
+        last_bright_snes = None
+        bot_deaths_seen = 0
+        w1_goal_cleared = False
+
         for line in proc.stdout:
-            if line.startswith(("ACE_EVT ", "FORGE_EVT ")):
+            if line.startswith(("ACE_EVT ", "FORGE_EVT ", "BOT_DEATH ", "W1_GOAL_CLEARED ")):
                 print(line.strip())
+                if line.startswith("BOT_DEATH "):
+                    bot_deaths_seen += 1
+                elif line.startswith("W1_GOAL_CLEARED "):
+                    w1_goal_cleared = True
             elif line.startswith("VFRAME "):
                 parts = line.split(" ", 19)
                 cnt = int(parts[3])
@@ -1327,6 +1382,10 @@ end, emu.eventType.endFrame)
                 min_luma = 32.0 if (not in_yi2_ace) else 14.0
                 if not is_ace_freeze and float(snes_arr.mean()) < min_luma:
                     continue
+                if is_ace_freeze and float(snes_arr.mean()) < 30.0 and last_bright_snes is not None:
+                    snes_arr = last_bright_snes
+                elif float(snes_arr.mean()) >= 30.0:
+                    last_bright_snes = snes_arr.copy()
                 # Crop/center cleanly to 224 scanlines if 239-line overscan buffer returned
                 if h > SNES_H:
                     snes_arr = snes_arr[:SNES_H, :, :]
@@ -1395,6 +1454,14 @@ end, emu.eventType.endFrame)
             ff.stdin.close()
             ff.wait()
             raise SystemExit(f"Expected >= 65 visible live splash frames (H1, >=2.17s), got {splash_frames}")
+        if bot_deaths_seen > 0:
+            ff.stdin.close()
+            ff.wait()
+            raise SystemExit(f"Showcase bot died {bot_deaths_seen} time(s); 0 deaths required!")
+        if not w1_goal_cleared:
+            ff.stdin.close()
+            ff.wait()
+            raise SystemExit("Showcase bot did not clear W1-1 12-screen Goal Tape!")
 
         # Act 4: Joyful SMW-styled Endless End-Card (4.5s = 135 frames @ 30 FPS)
         end_frames = 135
