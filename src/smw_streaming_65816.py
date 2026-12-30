@@ -122,7 +122,8 @@ def emit_streaming_65816(a) -> None:
     a.label("sc_p_lp")
     a.abs16(0xBD, ST_GRID)
     a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "sc_p_chk_r")
-    # PIPE_L: if prev col has PIPE_L at r=8, or col == 173 (arena boundary), or col >= 253 -> clear; else pair right & extend down!
+    # PIPE_L: cap max pipe height to 4 tiles (r >= 5), reject col == 173 (arena) or col >= 253 -> clear; else pair right & extend down!
+    a.imm16(0xC0, 5); a.rel8(0x90, "sc_p_clr")
     a.abs16(0xAD, ST_COL); a.imm8(0xC9, 173); a.rel8(0xF0, "sc_p_clr")
     a.imm8(0xC9, 253); a.rel8(0xB0, "sc_p_clr")
     a.abs16(0xAD, ST_COL); a.rel8(0xF0, "sc_p_ok")
