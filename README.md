@@ -92,6 +92,14 @@ mkdir -p roms
 # Copy your legally dumped USA ROM to: roms/Super Mario World (USA).sfc
 ```
 
+### Verification & Neural Evaluation Snapshot
+
+Full per-class precision/recall/F1, controlled baseline ablations, and the 4-independent-post-ACE-run pairwise audit live in [docs/VERIFICATION.md](docs/VERIFICATION.md):
+
+- **Held-out accuracy & Macro-F1 (`38,400` unseen tiles):** **`90.86%`** accuracy / **`78.01%`** Macro-F1 vs. Row-Majority Prior `77.93%` / `16.40%` (`+12.93 pp` acc, `+61.61 pp` Macro-F1).
+- **Controlled 32-seed comparison (identical Pass-2 guardrail):** **`100.0%`** repaired BFS playability & **`2.73%`** guardrail edits (`-71.2%` fewer edits than Row-Wise IID Noise at `9.49%` edits and only `65.6%` repaired playability), **`384/384`** unique screens, **`0/384`** aligned or stride-1 training overlap.
+- **4 Independent Post-ACE Glitch Runs (all 4 biomes, unmodified 1990 USA ROM):** **`31.1%–35.5%`** neural tile diffs and **`69.7%–85.7%`** visual pixel diffs across all 6 pairs (`Emerald Forest`, `Azure Sky`, `Misty Highlands`, `Twilight Storm`, incl. `24×24` Cyber-Buster Boss).
+
 ### Run & Verify
 
 ```bash
