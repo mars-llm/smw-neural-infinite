@@ -11,10 +11,10 @@ in both headerless .sfc (524,288 B) and SMC-headered .smc (524,800 B) formats.
 Instead of hardcoding a single SHA-1 or region-specific offsets, this patcher:
   1. Validates the SNES LoROM header title ("SUPER MARIOWORLD     ") and checksum.
   2. Scans Bank $00 for the unique GameMode dispatcher (`LDA $0100; JSL ExecutePtr`:
-     `AD 00 01 22 ?? ?? 00`) to resolve the exact GM $0B and GM $12 table entries.
-  3. Dynamically locates unused $FF caves in Bank $00 (>= 17 B) and Banks $0F..$06
+     `AD 00 01 22 ?? ?? 00`) to resolve the exact GM $0B, GM $0C, and GM $12 table entries.
+  3. Dynamically locates unused $FF caves in Bank $00 (>= 26 B) and Banks $0F..$06
      (>= payload length) and relocates the 65C816 Per-Tile Neural Engine cleanly.
-  4. Patches 4 bytes in the GameMode table, writes the 17-byte dual trampoline,
+  4. Patches 6 bytes in the GameMode table, writes the 26-byte triple trampoline,
      and recomputes the standard SNES LoROM checksum.
 
 Zero copyrighted Nintendo ROM bytes are stored in this repository.
@@ -39,7 +39,7 @@ REGION_NAMES: dict[int, str] = {
     0x01: "USA (NTSC-U)",
     0x02: "Europe (PAL)",
 }
-PREFERRED_BANK0_TRAMP_ADDR: int = 0xBA4D
+PREFERRED_BANK0_TRAMP_ADDR: int = 0xF9F5
 BASE_BUNDLE_ORIGIN_24: int = 0x0FEF90
 
 
@@ -50,6 +50,8 @@ class SMWRomLayout:
     revision: int
     gm0b_ptr_off: int
     gm0b_orig_handler: int
+    gm0c_ptr_off: int
+    gm0c_orig_handler: int
     gm12_ptr_off: int
     gm12_orig_handler: int
     bank0_tramp_off: int
@@ -126,25 +128,29 @@ def discover_smw_layout(rom: bytes, payload_len: int) -> SMWRomLayout:
 
     gm_table_off = matches[0] + 7
     gm0b_ptr_off = gm_table_off + 0x0B * 2
+    gm0c_ptr_off = gm_table_off + 0x0C * 2
     gm12_ptr_off = gm_table_off + 0x12 * 2
     gm0b_orig = struct.unpack_from("<H", rom, gm0b_ptr_off)[0]
+    gm0c_orig = struct.unpack_from("<H", rom, gm0c_ptr_off)[0]
     gm12_orig = struct.unpack_from("<H", rom, gm12_ptr_off)[0]
-    if gm0b_orig < 0x8000 or gm12_orig < 0x8000:
-        raise ValueError(f"Invalid GameMode pointers: GM$0B=${gm0b_orig:04X}, GM$12=${gm12_orig:04X}")
+    if gm0b_orig < 0x8000 or gm0c_orig < 0x8000 or gm12_orig < 0x8000:
+        raise ValueError(
+            f"Invalid GameMode pointers: GM$0B=${gm0b_orig:04X}, GM$0C=${gm0c_orig:04X}, GM$12=${gm12_orig:04X}"
+        )
     # Reject already-patched ROMs (GM$12 pointing to our JSL $06..$0F:xxxx; JMP trampoline)
     gm12_target_off = gm12_orig - 0x8000
     if gm12_target_off + 7 <= 0x8000 and bank0[gm12_target_off] == 0x22 and bank0[gm12_target_off + 4] == 0x4C:
         if 0x06 <= bank0[gm12_target_off + 3] <= 0x0F:
             raise ValueError("Input ROM is already patched (GM$12 points to a Bank $06-$0F trampoline). Supply an unmodified stock ROM.")
 
-    # Find >= 17 B $FF cave in Bank $00 (prefer $00:BA4D if free)
+    # Find >= 26 B $FF cave in Bank $00 for triple GM$12/GM$0B/GM$0C trampoline (prefer $00:F9F5 if free)
     pref_off = PREFERRED_BANK0_TRAMP_ADDR - 0x8000
-    if bank0[pref_off : pref_off + 17] == b"\xFF" * 17:
+    if bank0[pref_off : pref_off + 26] == b"\xFF" * 26:
         tramp_off = pref_off
     else:
-        found = find_ff_cave(bank0, 0x0000, 0x7FB0, 17)
+        found = find_ff_cave(bank0, 0x0000, 0x7FB0, 26)
         if found is None:
-            raise ValueError("No >= 17 B unused $FF cave found in Bank $00")
+            raise ValueError("No >= 26 B unused $FF cave found in Bank $00")
         tramp_off = found
 
     # Find >= payload_len $FF cave scanning from Bank $0F down to Bank $06
@@ -166,6 +172,8 @@ def discover_smw_layout(rom: bytes, payload_len: int) -> SMWRomLayout:
         revision=revision,
         gm0b_ptr_off=gm0b_ptr_off,
         gm0b_orig_handler=gm0b_orig,
+        gm0c_ptr_off=gm0c_ptr_off,
+        gm0c_orig_handler=gm0c_orig,
         gm12_ptr_off=gm12_ptr_off,
         gm12_orig_handler=gm12_orig,
         bank0_tramp_off=tramp_off,
@@ -231,7 +239,7 @@ def patch_smw_rom(base_rom_raw: bytes, weights_path: Path | None = None) -> byte
     gm0b_hook_24 = (layout.code_bank << 16) | ((layout.code_addr16 + gm0b_rel_off) & 0xFFFF)
 
     tramp = bytes([
-        # GM $12 trampoline (7 B): JSL code_addr24; JMP gm12_orig_handler
+        # +0: GM $12 trampoline (7 B): JSL code_addr24; JMP gm12_orig_handler
         0x22,
         layout.code_addr24 & 0xFF,
         (layout.code_addr24 >> 8) & 0xFF,
@@ -239,48 +247,42 @@ def patch_smw_rom(base_rom_raw: bytes, weights_path: Path | None = None) -> byte
         0x4C,
         layout.gm12_orig_handler & 0xFF,
         (layout.gm12_orig_handler >> 8) & 0xFF,
-        # GM $0B true-endless trampoline (10 B): JSL gm0b_hook_24; BNE +3; JMP gm0b_orig; RTS
+        # +7: GM $0B (Death/Exit) true-endless trampoline (9 B): JSL hook; BNE +12 (to +25 RTS); JMP gm0b_orig
+        0x22,
+        gm0b_hook_24 & 0xFF,
+        (gm0b_hook_24 >> 8) & 0xFF,
+        (gm0b_hook_24 >> 16) & 0xFF,
+        0xD0, 0x0C,
+        0x4C,
+        layout.gm0b_orig_handler & 0xFF,
+        (layout.gm0b_orig_handler >> 8) & 0xFF,
+        # +16: GM $0C (Goal Tape Clear) true-endless trampoline (10 B): JSL hook; BNE +3 (to +25 RTS); JMP gm0c_orig; RTS
         0x22,
         gm0b_hook_24 & 0xFF,
         (gm0b_hook_24 >> 8) & 0xFF,
         (gm0b_hook_24 >> 16) & 0xFF,
         0xD0, 0x03,
         0x4C,
-        layout.gm0b_orig_handler & 0xFF,
-        (layout.gm0b_orig_handler >> 8) & 0xFF,
+        layout.gm0c_orig_handler & 0xFF,
+        (layout.gm0c_orig_handler >> 8) & 0xFF,
         0x60,
     ])
 
     out = bytearray(base_rom)
     out[layout.code_file_off : layout.code_file_off + code_len] = relocated_code
     out[layout.bank0_tramp_off : layout.bank0_tramp_off + len(tramp)] = tramp
-    # 3. Point GM $12 & GM $0B to Bank $00 dual trampoline
+    # 3. Point GM $12, GM $0B, and GM $0C to Bank $00 triple trampoline (26 B)
     struct.pack_into("<H", out, layout.gm12_ptr_off, layout.bank0_tramp_addr)
     struct.pack_into("<H", out, layout.gm0b_ptr_off, layout.bank0_tramp_addr + 7)
-    # 4. Stamp permanent "ENDLESS" into the 7 unused blank tiles after "MARIO" in SMW's static Layer-3 status bar
-    mario_sig = bytes.fromhex("30283128322833283428")
-    sb_matches: list[int] = []
-    pos = 0
-    while True:
-        idx = out.find(mario_sig, pos, 0x4000)
-        if idx == -1:
-            break
-        sb_matches.append(idx)
-        pos = idx + 1
-    if len(sb_matches) == 1 and sb_matches[0] + 24 <= 0x4000 and all(out[sb_matches[0] + 10 + 2 * k] == 0xFC for k in range(7)):
-        sb_idx = sb_matches[0]
-        endless_static = bytes([
-            0x0E, 0x38, 0x17, 0x38, 0x0D, 0x38, 0x15, 0x38, 0x0E, 0x38, 0x1C, 0x38, 0x1C, 0x38
-        ])
-        out[sb_idx + 10 : sb_idx + 24] = endless_static
-    else:
-        print(f"[WARN] Skipped static status-bar ENDLESS stamp (matches={len(sb_matches)})")
+    struct.pack_into("<H", out, layout.gm0c_ptr_off, layout.bank0_tramp_addr + 16)
     comp, csum = update_snes_lorom_checksum(out)
     hdr_note = " (stripped 512 B SMC header)" if stripped else ""
     print(
         f"[OK] Patched SMW {layout.region_name} Rev {layout.revision}{hdr_note} -> 524,288 B LoROM "
         f"(GM$12@${layout.gm12_ptr_off+0x8000:04X}, GM$0B@${layout.gm0b_ptr_off+0x8000:04X}, "
-        f"tramp@${layout.bank0_tramp_addr:04X}, engine@${layout.code_addr24:06X} [{code_len:,} B], "
+        f"GM$0C@${layout.gm0c_ptr_off+0x8000:04X}, "
+        f"tramp@${layout.bank0_tramp_addr:04X} [{len(tramp)} B], "
+        f"engine@${layout.code_addr24:06X} [{code_len:,} B], "
         f"checksum=0x{csum:04X}/0x{comp:04X})"
     )
     return bytes(out)
@@ -340,8 +342,8 @@ def self_test_multi_region_relocation(usa_rom: bytes) -> None:
     jp_rom = bytearray(usa_rom)
     jp_rom[0x7FD9] = 0x00  # Japan
     jp_rom[0x7EF90:0x80000] = b"\x00" * (0x80000 - 0x7EF90)  # Block Bank $0F cave -> uses REAL untouched Bank $0E!
-    jp_rom[0x3A4D : 0x3A4D + 19] = b"\x00" * 19              # Block $00:BA4D -> must find another Bank $00 cave!
-    jp_rom[0x7900:0x7914] = b"\xFF" * 20                     # Synthetic Bank $00 cave at $00:F900
+    jp_rom[0x79F5 : 0x79F5 + 27] = b"\x00" * 27              # Block $00:F9F5 -> must find another Bank $00 cave!
+    jp_rom[0x7900:0x791C] = b"\xFF" * 28                     # Synthetic Bank $00 cave at $00:F900
     update_snes_lorom_checksum(jp_rom)
     patched_jp = patch_smw_rom(bytes(jp_rom))
     layout_jp = discover_smw_layout(bytes(jp_rom), len(build_smw_65816_payload().code_and_data))

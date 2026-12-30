@@ -539,15 +539,15 @@
       </h1>
 
       <p class="lead">
-        Play new <strong>Super Mario World</strong> levels and enemy placements generated on a 1990 SNES CPU
-        by a <strong>658-byte neural network</strong> (inside a 3,851 B 65C816 payload with a custom pixel-art splash and 4 palette/music biomes).
+        Play new <strong>Super Mario World</strong> levels, 4 rotating biomes, and dedicated <strong>Stage-4 Boss Arenas</strong> generated on a 1990 SNES CPU
+        by a <strong>658-byte neural network</strong> (inside a 3,852 B 65C816 payload with a vibrant SMW-style splash screen &amp; 16×16 Pixel-Bot Giovanni Easter Egg).
         Drop your legally dumped <code>.sfc</code> or <code>.smc</code> ROM below to patch locally, or use the 0-byte Mesen 2 ACE script.
       </p>
 
       <div class="spec-strip" aria-label="65C816 payload specifications">
         <div class="spec-tile">
           <span>65C816 Payload</span>
-          <strong>3,851 B Total</strong>
+          <strong>3,852 B Total</strong>
         </div>
         <div class="spec-tile">
           <span>Neural Weights</span>
@@ -558,36 +558,36 @@
           <strong style="color:var(--green);">0 B (Per-Tile)</strong>
         </div>
         <div class="spec-tile">
-          <span>ROM Support</span>
-          <strong style="color:var(--cyan);">USA Verified*</strong>
+          <span>Endless &amp; Bosses</span>
+          <strong style="color:var(--cyan);">4 Biomes · Stg 4</strong>
         </div>
       </div>
     </header>
 
     <section class="card" aria-labelledby="preview-heading">
       <div class="card-head">
-        <h2 id="preview-heading">1. Live Preview: 65C816 Pixel-Art Logo &amp; 4 Endless Neural Biomes</h2>
+        <h2 id="preview-heading">1. Live Preview: SMW-Style 65C816 Splash &amp; 4 Biomes (+ Boss Stage)</h2>
         <span class="step-tag">EXACT 658 B INT8 WEIGHTS</span>
       </div>
 
       <div class="preview-grid">
         <div>
           <div class="crt-frame">
-            <canvas id="splash-canvas" class="pixel-crt" width="256" height="224" aria-label="65C816 Pixel-Art Splash Logo preview"></canvas>
+            <canvas id="splash-canvas" class="pixel-crt" width="256" height="224" aria-label="SMW-Style 65C816 Splash Screen and Pixel-Bot Giovanni Easter Egg preview"></canvas>
           </div>
           <p class="crt-caption">
-            Browser illustration of the 65C816 Mode-0 SNES PPU splash screen rendered on Yoshi's Island 2 entry before gameplay starts.
+            Browser illustration of our vibrant SMW-style Mode-0 SNES PPU splash screen + 16×16 Pixel-Bot Giovanni Easter Egg rendered live before Stage 1 starts.
           </p>
         </div>
         <div>
           <div class="crt-frame">
-            <canvas id="biome-canvas" class="pixel-crt" width="256" height="224" aria-label="4-Biome Neural Stage Preview"></canvas>
+            <canvas id="biome-canvas" class="pixel-crt" width="256" height="224" aria-label="4-Biome and Boss Arena Neural Stage Preview"></canvas>
           </div>
           <div class="biome-bar" role="group" aria-label="Select neural biome">
             <button type="button" class="pill active" data-biome="0">1. Emerald</button>
-            <button type="button" class="pill" data-biome="1">2. Highlands</button>
-            <button type="button" class="pill" data-biome="2">3. Azure Sky</button>
-            <button type="button" class="pill" data-biome="3">4. Starlight</button>
+            <button type="button" class="pill" data-biome="1">2. Azure Sky</button>
+            <button type="button" class="pill" data-biome="2">3. Highlands</button>
+            <button type="button" class="pill" data-biome="3">4. Boss Arena</button>
             <button type="button" class="pill pill-forge" id="reroll-btn">⚡ Forge New Seed</button>
           </div>
           <div class="legend" aria-label="Neural tile class legend">
@@ -651,14 +651,14 @@
           <h3>A) 0-Byte Unmodified ROM ACE (Mesen 2 Bridge)</h3>
           <p>
             Run <code>./scripts/play.sh --ace</code> or load your unmodified USA ROM + <code>smw_auto_ace_mesen.lua</code> in Mesen 2.
-            Controller inputs reach the 1990 Yoshi's Island 2 ACE glitch (<code>$00:4A15</code>); Mesen Lua then loads and hooks the 3,851 B payload in WRAM, displays the splash screen, and hands control to you on <code>START</code>.
+            Controller inputs reach the 1990 Yoshi's Island 2 ACE glitch (<code>$00:4A15</code>); Mesen Lua loads the 3,852 B payload into WRAM, launches the SMW-style splash directly, hands 100% live control to you on <code>START</code>, and chains stages endlessly (0 Overworld bounce, Boss Arena every 4th stage).
           </p>
         </div>
         <div class="mode-card cart">
           <h3>B) Standalone Patched 512 KiB ROM (Zero Lua)</h3>
           <p>
             Drop your stock ROM above to play in Snes9x WASM or download <code>smw_neural_infinite.sfc</code> for Mesen 2, bsnes, or a flash cart (real SNES hardware testing is still pending).
-            Enter Yoshi's Island 2 → press <code>START</code> → play 4 rotating palette/music biomes (<code>ENDLESS ★ × N</code>).
+            Enter Yoshi's Island 2 → press <code>START</code> → clear Goal Tapes to chain directly into 4 biomes &amp; Stage-4 Boss Arenas (0 Overworld bounce!).
           </p>
         </div>
       </div>
@@ -674,60 +674,70 @@
     (() => {
       const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-      // --- 1. Render our 100% original 65C816 NEURAL SMW Pixel-Art Splash Logo preview ---
+      // --- 1. Render our 100% original SMW-Style 65C816 Splash + Pixel-Bot Giovanni preview ---
       const spCanvas = document.getElementById("splash-canvas");
       const sctx = spCanvas.getContext("2d");
       let pulseTick = 0;
 
+      const GIO_ART = [
+        ".......33.......", "......1221......", "....11222211....", "...1222332221...",
+        "..111111111111..", "...1333333331...", "..131133331131..", "..131333331331..",
+        "...1333223331...", "...1311111131...", "..112213312211..", ".12222132122221.",
+        ".13122133122131.", "..112221122211..", "...1111..1111...", "..12221..12221..",
+      ];
+      const STAR_ART = [
+        "...11...", "..1331..", "11333311", "13322331",
+        ".133331.", ".131131.", "131..131", "11....11",
+      ];
+
+      function drawSprite(ctx, x0, y0, art, pal) {
+        for (let r = 0; r < art.length; r++) {
+          for (let c = 0; c < art[r].length; c++) {
+            const col = pal[art[r][c]];
+            if (col) { ctx.fillStyle = col; ctx.fillRect(x0 + c, y0 + r, 1, 1); }
+          }
+        }
+      }
+
+      function drawOutlined(ctx, text, x, y, fill, outline = "#182040") {
+        ctx.fillStyle = outline;
+        ctx.fillText(text, x + 1, y + 1);
+        ctx.fillText(text, x + 1, y);
+        ctx.fillStyle = fill;
+        ctx.fillText(text, x, y);
+      }
+
       function drawSplashPreview() {
-        sctx.fillStyle = "#0a101c";
+        // Authentic vibrant SMW Sky Blue backdrop (matches src/smw_splash_65816.py!)
+        sctx.fillStyle = "#58a8f8";
         sctx.fillRect(0, 0, 256, 224);
 
-        // Top & bottom cyan circuit bars
-        sctx.fillStyle = "#38bdf8";
-        sctx.fillRect(16, 18, 224, 3);
-        sctx.fillRect(16, 162, 224, 3);
-        sctx.fillStyle = "#10b981";
-        sctx.fillRect(16, 98, 224, 2);
-
-        // 24x24 Pixel-Art Neural Chip Emblem (centered at x=116, y=30)
-        const ex = 116, ey = 30;
-        sctx.fillStyle = "#10b981";
-        for (let i = 0; i < 6; i++) {
-          sctx.fillRect(ex + 3 + i * 3, ey - 3, 1, 3);
-          sctx.fillRect(ex + 3 + i * 3, ey + 24, 1, 3);
-          sctx.fillRect(ex - 3, ey + 3 + i * 3, 3, 1);
-          sctx.fillRect(ex + 24, ey + 3 + i * 3, 3, 1);
+        // 3 SMW riveted horizontal rails (emerald / gold / emerald)
+        for (const [ry, hi, mid, dark] of [[16, "#e0ffb0", "#28b038", "#104018"], [88, "#fffcf0", "#f8d020", "#182040"], [152, "#e0ffb0", "#28b038", "#104018"]]) {
+          sctx.fillStyle = dark; sctx.fillRect(16, ry, 224, 6);
+          sctx.fillStyle = hi;   sctx.fillRect(16, ry + 1, 224, 1);
+          sctx.fillStyle = mid;  sctx.fillRect(16, ry + 2, 224, 3);
         }
-        sctx.strokeStyle = "#38bdf8";
-        sctx.lineWidth = 2;
-        sctx.strokeRect(ex + 1, ey + 1, 22, 22);
-        sctx.fillStyle = "#f8fafc";
-        sctx.fillRect(ex + 6, ey + 6, 3, 3);
-        sctx.fillRect(ex + 15, ey + 6, 3, 3);
-        sctx.fillRect(ex + 10, ey + 10, 4, 4);
-        sctx.fillRect(ex + 6, ey + 15, 3, 3);
-        sctx.fillRect(ex + 15, ey + 15, 3, 3);
+
+        // Sparkling SMW Stars + 16x16 Pixel-Bot Giovanni Easter Egg
+        const starPal = { "1": "#182040", "2": "#e83820", "3": "#ffe830" };
+        const gioPal = { "1": "#141c34", "2": "#e83028", "3": "#fff8e0" };
+        drawSprite(sctx, 96, 32, STAR_ART, starPal);
+        drawSprite(sctx, 120, 32, GIO_ART, gioPal);
+        drawSprite(sctx, 152, 32, STAR_ART, starPal);
 
         sctx.textAlign = "center";
         sctx.font = "bold 11px ui-monospace, Menlo, monospace";
-        sctx.fillStyle = "#f8fafc";
-        sctx.fillText("NEURAL SMW", 128, 72);
-        sctx.fillStyle = "#facc15";
-        sctx.fillText("65C816 NEURAL LIVE!", 128, 88);
+        drawOutlined(sctx, "SUPER MARIO WORLD", 128, 66, "#fffcf0");
+        drawOutlined(sctx, "NEURAL ENDLESS", 128, 82, "#ffe830");
 
         sctx.font = "bold 10px ui-monospace, Menlo, monospace";
-        sctx.fillStyle = "#4ade80";
-        sctx.fillText("1990 SNES PER-TILE NN", 128, 118);
-        sctx.fillStyle = "#38bdf8";
-        sctx.fillText("16-24-10 ON 5A22 CPU", 128, 134);
-        sctx.fillStyle = "#f8fafc";
-        sctx.fillText("4 BIOMES · ENDLESS", 128, 150);
+        drawOutlined(sctx, "65816 AI LIVE!", 128, 112, "#e0ffb0", "#104018");
+        drawOutlined(sctx, "4 BIOMES AND BOSSES", 128, 128, "#fffcf0");
+        drawOutlined(sctx, "GIOVANNI INSIDE!", 128, 144, "#e0ffb0", "#104018");
 
-        sctx.fillStyle = (reducedMotion || Math.floor(pulseTick / 18) % 2 === 0) ? "#fef08a" : "#d97706";
-        sctx.fillText("> PRESS START TO PLAY <", 128, 184);
-        sctx.fillStyle = "#4ade80";
-        sctx.fillText("NEW 65C816 CODE LIVE!", 128, 202);
+        const pulseCol = (reducedMotion || Math.floor(pulseTick / 16) % 2 === 0) ? "#fffce0" : "#f8c010";
+        drawOutlined(sctx, "PRESS START!", 128, 184, pulseCol);
         if (!reducedMotion) {
           pulseTick++;
           requestAnimationFrame(drawSplashPreview);
@@ -735,19 +745,19 @@
       }
       drawSplashPreview();
 
-      // --- 2. Live 4-Biome Per-Tile Neural Preview (runs the EXACT 658 B 65C816 weights!) ---
+      // --- 2. Live 4-Biome & Boss Arena Per-Tile Neural Preview (runs the EXACT 658 B 65C816 weights!) ---
       const bCanvas = document.getElementById("biome-canvas");
       const bctx = bCanvas.getContext("2d");
       const BIOMES = [
         { name: "STAGE #1 · EMERALD FOREST",   sky: "#1b5e20", hill: "#2e7d32", grass: "#22c55e", dirt: "#c29258" },
-        { name: "STAGE #2 · MISTY HIGHLANDS",  sky: "#c2bfa6", hill: "#a8a48b", grass: "#22c55e", dirt: "#c29258" },
-        { name: "STAGE #3 · AZURE SKY-ISLAND", sky: "#5d99b8", hill: "#3f7596", grass: "#22c55e", dirt: "#c29258" },
-        { name: "STAGE #4 · STARLIGHT TWILIGHT", sky: "#6670a6", hill: "#4c468f", grass: "#22c55e", dirt: "#c29258" },
+        { name: "STAGE #2 · AZURE SKY",        sky: "#58a8f8", hill: "#3b82d6", grass: "#22c55e", dirt: "#c29258" },
+        { name: "STAGE #3 · MISTY HIGHLANDS",  sky: "#c2bfa6", hill: "#a8a48b", grass: "#22c55e", dirt: "#c29258" },
+        { name: "STAGE #4 · BOSS ARENA!",      sky: "#312456", hill: "#4c367c", grass: "#22c55e", dirt: "#c29258" },
       ];
       let curBiome = 0;
       let curSeed = 0x1939;
 
-      function runExactPerTileNeuralStage(seedU16, weights) {
+      function runExactPerTileNeuralStage(seedU16, weights, isBoss = false) {
         const { w1, b1, w2, b2 } = weights;
         let lfsr = (seedU16 & 0xffff) || 0x1990;
         let zMicro = 0;
@@ -799,6 +809,23 @@
         for (const col of [0, 1, cols - 2, cols - 1]) {
           for (let r = 0; r < 9; r++) grid[r][col] = 0;
         }
+        // Step 1b: Boss Arena overlay (Stage 4, 8, 12...): Power-Up bays + Boss spawn bays
+        if (isBoss) {
+          const bossPwr = [4, 36, 68];
+          const bossSpw = [11, 31, 51, 71, 91];
+          for (const col of [...bossPwr, ...bossSpw]) {
+            for (const nc of [col - 1, col + 1]) {
+              for (let r = 0; r < 9; r++) if (grid[r][nc] === 7) grid[r][nc] = 0;
+            }
+            for (const r of [4, 6, 7]) grid[r][col] = 0;
+            if (bossPwr.includes(col)) {
+              grid[5][col] = 4;
+              grid[8][col] = 0;
+            } else {
+              grid[8][col] = 9;
+            }
+          }
+        }
         for (let col = 0; col < cols; col++) {
           const prevHasPipe = col > 0 && grid[8][col - 1] === 7;
           for (let r = 0; r < 9; r++) {
@@ -840,9 +867,27 @@
           }
           if (isSolid(grid[4][col]) && isSolid(grid[5][col])) grid[4][col] = 0;
         }
+        // Step 3b: Ground elevated CLS_GROUND (r in 6..8) down to r=9 & convert 1-col pillars to CLS_CEMENT
+        for (let col = 2; col < cols - 2; col++) {
+          const hasPipe = grid[8][col] === 7 || grid[8][col] === 8;
+          for (let r = 0; r < 9; r++) {
+            if (grid[r][col] === 1) {
+              if (hasPipe || r <= 5) grid[r][col] = 0;
+              else grid[r + 1][col] = 1;
+            }
+          }
+        }
+        for (let col = 2; col < cols - 2; col++) {
+          for (let r = 6; r < 9; r++) {
+            if (grid[r][col] === 1 && grid[r][col - 1] !== 1 && grid[r][col + 1] !== 1) {
+              grid[r][col] = 5;
+            }
+          }
+        }
         let pitRun = 0;
         for (let col = 0; col < cols; col++) {
           const mustSolid =
+            isBoss ||
             col < 2 || col >= cols - 2 ||
             grid[8][col] === 7 || grid[8][col] === 8 ||
             pitRun >= 2;
@@ -866,7 +911,7 @@
           bctx.fill();
         }
         if (bundle && bundle.weights) {
-          const grid = runExactPerTileNeuralStage(curSeed, bundle.weights);
+          const grid = runExactPerTileNeuralStage(curSeed, bundle.weights, curBiome === 3);
           const tilePx = 16;
           const yBase = 36;
           for (let col = 0; col < 16; col++) {
@@ -1058,11 +1103,13 @@
         }
         const gmTableOff = matches[0] + 7;
         const gm0bPtrOff = gmTableOff + 0x0b * 2;
+        const gm0cPtrOff = gmTableOff + 0x0c * 2;
         const gm12PtrOff = gmTableOff + 0x12 * 2;
         const gm0bOrig = rv.getUint16(gm0bPtrOff, true);
+        const gm0cOrig = rv.getUint16(gm0cPtrOff, true);
         const gm12Orig = rv.getUint16(gm12PtrOff, true);
-        if (gm0bOrig < 0x8000 || gm12Orig < 0x8000) {
-          throw new Error(`Invalid GameMode pointers: GM$0B=$${gm0bOrig.toString(16)}, GM$12=$${gm12Orig.toString(16)}.`);
+        if (gm0bOrig < 0x8000 || gm0cOrig < 0x8000 || gm12Orig < 0x8000) {
+          throw new Error(`Invalid GameMode pointers: GM$0B=$${gm0bOrig.toString(16)}, GM$0C=$${gm0cOrig.toString(16)}, GM$12=$${gm12Orig.toString(16)}.`);
         }
         const gm12TargetOff = gm12Orig - 0x8000;
         if (gm12TargetOff + 7 <= 0x8000 && raw[gm12TargetOff] === 0x22 && raw[gm12TargetOff + 4] === 0x4c) {
@@ -1071,12 +1118,12 @@
           }
         }
 
-        let trampOff = 0xba4d - 0x8000;
+        let trampOff = 0xf9f5 - 0x8000;
         let prefOk = true;
-        for (let k = 0; k < 17; k++) if (raw[trampOff + k] !== 0xff) { prefOk = false; break; }
+        for (let k = 0; k < 26; k++) if (raw[trampOff + k] !== 0xff) { prefOk = false; break; }
         if (!prefOk) {
-          trampOff = findFfCave(raw, 0x0000, 0x7fb0, 17);
-          if (trampOff < 0) throw new Error("No >= 17 B unused $FF cave found in Bank $00.");
+          trampOff = findFfCave(raw, 0x0000, 0x7fb0, 26);
+          if (trampOff < 0) throw new Error("No >= 26 B unused $FF cave found in Bank $00.");
         }
 
         let codeBank = -1, codeFileOff = -1;
@@ -1088,7 +1135,7 @@
         if (codeBank < 0) throw new Error(`No >= ${payloadLen} B unused $FF cave found in Banks $0F..$06.`);
         const codeAddr16 = 0x8000 + (codeFileOff - codeBank * 0x8000);
         return {
-          regionName, revision, gm0bPtrOff, gm0bOrig, gm12PtrOff, gm12Orig,
+          regionName, revision, gm0bPtrOff, gm0bOrig, gm0cPtrOff, gm0cOrig, gm12PtrOff, gm12Orig,
           trampOff, trampAddr: 0x8000 + trampOff, codeBank, codeAddr16, codeFileOff,
           codeAddr24: (codeBank << 16) | codeAddr16,
         };
@@ -1127,8 +1174,11 @@
           0x22, layout.codeAddr24 & 0xff, (layout.codeAddr24 >> 8) & 0xff, (layout.codeAddr24 >> 16) & 0xff,
           0x4c, layout.gm12Orig & 0xff, (layout.gm12Orig >> 8) & 0xff,
           0x22, gm0bHook24 & 0xff, (gm0bHook24 >> 8) & 0xff, (gm0bHook24 >> 16) & 0xff,
-          0xd0, 0x03,
+          0xd0, 0x0c,
           0x4c, layout.gm0bOrig & 0xff, (layout.gm0bOrig >> 8) & 0xff,
+          0x22, gm0bHook24 & 0xff, (gm0bHook24 >> 8) & 0xff, (gm0bHook24 >> 16) & 0xff,
+          0xd0, 0x03,
+          0x4c, layout.gm0cOrig & 0xff, (layout.gm0cOrig >> 8) & 0xff,
           0x60,
         ]);
 
@@ -1138,31 +1188,14 @@
         out.set(tramp, layout.trampOff);
         view.setUint16(layout.gm12PtrOff, layout.trampAddr, true);
         view.setUint16(layout.gm0bPtrOff, layout.trampAddr + 7, true);
-        // Stamp permanent "ENDLESS" only if unique MARIO signature in $0000..$3FFF followed by 7 unused 0xFC tiles
-        const marioSig = [0x30, 0x28, 0x31, 0x28, 0x32, 0x28, 0x33, 0x28, 0x34, 0x28];
-        const sbMatches = [];
-        for (let i = 0; i <= 0x4000 - 10; i++) {
-          let ok = true;
-          for (let k = 0; k < 10; k++) if (out[i + k] !== marioSig[k]) { ok = false; break; }
-          if (ok) sbMatches.push(i);
-        }
-        let stampedEndless = false;
-        if (sbMatches.length === 1 && sbMatches[0] + 24 <= 0x4000) {
-          const idx = sbMatches[0];
-          let blanksOk = true;
-          for (let k = 0; k < 7; k++) if (out[idx + 10 + 2 * k] !== 0xfc) { blanksOk = false; break; }
-          if (blanksOk) {
-            out.set([0x0e, 0x38, 0x17, 0x38, 0x0d, 0x38, 0x15, 0x38, 0x0e, 0x38, 0x1c, 0x38, 0x1c, 0x38], idx + 10);
-            stampedEndless = true;
-          }
-        }
+        view.setUint16(layout.gm0cPtrOff, layout.trampAddr + 16, true);
         out[0x7fdc] = 0xff; out[0x7fdd] = 0xff; out[0x7fde] = 0x00; out[0x7fdf] = 0x00;
         let sum = 0;
         for (let i = 0; i < out.length; i++) sum = (sum + out[i]) & 0xffff;
         const comp = sum ^ 0xffff;
         view.setUint16(0x7fdc, comp, true);
         view.setUint16(0x7fde, sum, true);
-        return { out, layout, relocLen: relocCode.length, sum, comp, strippedHeader, stampedEndless };
+        return { out, layout, relocLen: relocCode.length, sum, comp, strippedHeader };
       }
 
       async function loadBundle() {
@@ -1190,7 +1223,7 @@
         try {
           const raw = new Uint8Array(await file.arrayBuffer());
           if (myGen !== uploadGen) return;
-          const { out, layout, relocLen, sum, comp, strippedHeader, stampedEndless } = patchSmwBytes(bundle, raw);
+          const { out, layout, relocLen, sum, comp, strippedHeader } = patchSmwBytes(bundle, raw);
           if (myGen !== uploadGen) return;
           lastBlobUrl = URL.createObjectURL(new Blob([out], { type: "application/octet-stream" }));
           patchedRomBytes = out;
@@ -1200,7 +1233,7 @@
 
           const dt = (performance.now() - t0).toFixed(1);
           const hdr = strippedHeader ? " (auto-stripped 512 B SMC copier header)" : "";
-          const sbNote = stampedEndless ? " | ENDLESS badge stamped" : " | [WARN] ENDLESS badge skipped (signature mismatch)";
+          const sbNote = " | True Endless GM$0C/$0B direct chain active";
           setStatus(
             `SUCCESS in ${dt} ms — Detected ${layout.regionName} Rev ${layout.revision}${hdr}!\n` +
             `Relocated ${relocLen.toLocaleString()} B Per-Tile Neural Engine @ $${layout.codeAddr24.toString(16).toUpperCase().padStart(6, "0")} | Tramp @ $${layout.trampAddr.toString(16).toUpperCase()}${sbNote}\n` +

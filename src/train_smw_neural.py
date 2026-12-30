@@ -385,16 +385,21 @@ class SMWPerTileQATNet(nn.Module):
         return w1, b1, w2, b2
 
 
-def apply_minimal_guardrail(raw_grid: np.ndarray) -> tuple[np.ndarray, int]:
+def apply_minimal_guardrail(raw_grid: np.ndarray, is_boss: bool = False) -> tuple[np.ndarray, int]:
     """Minimal 65C816-exact safety guardrail (bit-exact with assembly).
 
     Enforces:
       1. Clear entry/exit corridors (cols 0..1 and 110..111, rows 0..8 -> SKY).
+      1b. (Boss stages 4, 8, 12... only): Carve guaranteed Power-Up ?-block bays
+          (cols 4, 36, 68) and 5 Boss Arena spawn bays (cols 11, 31, 51, 71, 91)
+          before pipe/ground integrity passes so zero pipes or hills ever split.
       2. Pair every PIPE_L with PIPE_R on the right, ground to row 9, and clear
-         pipe-top headroom (p_top-1 at col & col-1) so no block pins a pipe.
-      3. Cap solid columns at rows 0..5 to prevent unjumpable >=4-tile sheer walls
-         when rows 6..8 are already solid (guarantees 2-tile Big-Mario clearance).
-      4. Solid floor on cols 0..1, 110..111, under pipes, and max 2-tile pits.
+         pipe-top headroom (p_top-1, p_top-2 at col-1..col+1) so no block pins a pipe.
+      3. Cap solid columns at rows 4..5 to prevent unjumpable >=4-tile sheer walls
+         when rows 7..8 are already solid (guarantees 2-tile Big-Mario clearance).
+      3b. Ground every elevated CLS_GROUND (r in 6..8) down to r=9, disallow elevated
+          ground on pipe cols or r<=5, and convert 1-col elevated ground to CLS_CEMENT.
+      4. Solid floor on cols 0..1, 110..111, under pipes, max 2-tile pits (0 pits on Boss).
     """
     grid = raw_grid.copy()
     edits = 0
@@ -406,6 +411,32 @@ def apply_minimal_guardrail(raw_grid: np.ndarray) -> tuple[np.ndarray, int]:
             if int(grid[r, col]) != spec.CLS_SKY:
                 grid[r, col] = spec.CLS_SKY
                 edits += 1
+
+    # 1b. Boss Arena overlay (Stage 4, 8, 12...): Power-Up ?-blocks & Boss spawn bays
+    #     Clears r=4 overhead (prevents Big-Mario jump pin) and clears any PIPE_L in col-1 & col+1
+    #     so Pass 2.2 never splits a pipe or erases (r=5, col) Power-Ups via dc=-1 headroom!
+    if is_boss:
+        for col in (*spec.SMW_BOSS_POWERUP_COLS, *spec.SMW_BOSS_SPAWN_COLS):
+            for nc in (col - 1, col + 1):
+                for r in range(rows - 1):
+                    if int(grid[r, nc]) == spec.CLS_PIPE_L:
+                        grid[r, nc] = spec.CLS_SKY
+                        edits += 1
+            for r in (4, 6, 7):
+                if int(grid[r, col]) != spec.CLS_SKY:
+                    grid[r, col] = spec.CLS_SKY
+                    edits += 1
+            if col in spec.SMW_BOSS_POWERUP_COLS:
+                if int(grid[5, col]) != spec.CLS_Q_PWR:
+                    grid[5, col] = spec.CLS_Q_PWR
+                    edits += 1
+                if int(grid[8, col]) != spec.CLS_SKY:
+                    grid[8, col] = spec.CLS_SKY
+                    edits += 1
+            else:
+                if int(grid[8, col]) != spec.CLS_ENEMY:
+                    grid[8, col] = spec.CLS_ENEMY
+                    edits += 1
 
     # 2. Pipe pairing, grounding & pipe-top headroom pass (prevents overlapping pipes!)
     for col in range(cols):
@@ -456,11 +487,36 @@ def apply_minimal_guardrail(raw_grid: np.ndarray) -> tuple[np.ndarray, int]:
             grid[4, col] = spec.CLS_SKY
             edits += 1
 
-    # 4. Floor & max-2-pit guardrail on row 9
+    # 3b. Grounding & anti-1-col-pillar pass for elevated CLS_GROUND (cols 2..109):
+    #     - No elevated CLS_GROUND on pipe columns or at r <= 5 (prevents unjumpable sheer walls).
+    #     - Every elevated CLS_GROUND (r in 6..8) fills solid CLS_GROUND down to r = 9 (zero hollow pockets!).
+    #     - Isolated 1-col elevated CLS_GROUND becomes 4-side-solid CLS_CEMENT ($0130).
+    for col in range(2, cols - 2):
+        has_pipe = int(grid[8, col]) in (spec.CLS_PIPE_L, spec.CLS_PIPE_R)
+        for r in range(rows - 1):
+            if int(grid[r, col]) == spec.CLS_GROUND:
+                if has_pipe or r <= 5:
+                    grid[r, col] = spec.CLS_SKY
+                    edits += 1
+                elif int(grid[r + 1, col]) != spec.CLS_GROUND:
+                    grid[r + 1, col] = spec.CLS_GROUND
+                    edits += 1
+    for col in range(2, cols - 2):
+        for r in range(6, rows - 1):
+            if (
+                int(grid[r, col]) == spec.CLS_GROUND
+                and int(grid[r, col - 1]) != spec.CLS_GROUND
+                and int(grid[r, col + 1]) != spec.CLS_GROUND
+            ):
+                grid[r, col] = spec.CLS_CEMENT
+                edits += 1
+
+    # 4. Floor & max-2-pit guardrail on row 9 (100% solid arena floor on Boss stages!)
     pit_run = 0
     for col in range(cols):
         must_be_solid = (
-            col < 2
+            is_boss
+            or col < 2
             or col >= cols - 2
             or int(grid[8, col]) in (spec.CLS_PIPE_L, spec.CLS_PIPE_R)
             or pit_run >= 2
@@ -635,6 +691,8 @@ def rollout_stage_exact(
     b1: np.ndarray,
     w2: np.ndarray,
     b2: np.ndarray,
+    *,
+    is_boss: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, int, int]:
     """Run exact phase-free closed-loop 1,120-tile autoregressive rollout matching 65C816."""
     lfsr = seed_u16 & 0xFFFF
@@ -669,7 +727,7 @@ def rollout_stage_exact(
             cls_id, _, _ = smw_tile_nn_forward_exact(x, w1, b1, w2, b2)
             raw[r, col] = cls_id
 
-    repaired, edits = apply_minimal_guardrail(raw)
+    repaired, edits = apply_minimal_guardrail(raw, is_boss=is_boss)
     return raw, repaired, edits, lfsr
 
 

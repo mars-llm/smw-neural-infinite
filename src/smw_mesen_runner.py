@@ -62,9 +62,8 @@ def extract_forged_region_from_wram_hex(lo_hex: str, hi_hex: str) -> tuple[bytes
     return bytes.fromhex(lo_hex), bytes.fromhex(hi_hex)
 
 
-def generate_mesen_smw_lua(payload_bytes: bytes, origin_24: int, max_frames: int = 3200) -> str:
+def generate_mesen_smw_lua(payload_bytes: bytes, origin_24: int, max_frames: int = 5400) -> str:
     wram_off = origin_24 - 0x7E0000
-    exit_24 = origin_24 + len(payload_bytes)
     byte_list = ",".join(str(b) for b in payload_bytes)
     return f"""-- Auto-generated Mesen 2 Unmodified-ROM 65C816 In-WRAM Neural Verifier
 local W = emu.memType.snesWorkRam
@@ -81,9 +80,7 @@ local in_forge = false
 local forge_start_cyc = 0
 local last_forge_cyc = 0
 local stages = 0
-local stage1_f = 0
-local stage2_f = 0
-local triggered_reload = false
+local last_stage_f = 0
 local armed_for_gm12 = true
 
 local function dump_forged_map16()
@@ -101,6 +98,38 @@ local function dump_forged_map16()
   return table.concat(lo_t, ""), table.concat(hi_t, "")
 end
 
+local function check_stray_tiles()
+  local stray = 0
+  for scr = 1, 9 do
+    for r = 0, 14 do
+      for c = 0, 15 do
+        local off = scr * 0x1B0 + r * 16 + c
+        local t = emu.read(0x1C800 + off, W) * 256 + emu.read(0xC800 + off, W)
+        if t ~= 0x0025 then stray = stray + 1 end
+      end
+    end
+  end
+  return stray
+end
+
+local function trigger_yi2_reload()
+  local scr = emu.read(0x0095, W) & 0x1F
+  emu.write(0x1F11, 0x01, W)
+  emu.write(0x19B8 + scr, 0x06, W)
+  emu.write(0x19D8 + scr, 0x00, W)
+  emu.write(0x141A, 0x01, W)
+  emu.write(0x1B93, 0x00, W)
+  emu.write(0x0109, 0x00, W)
+  emu.write(0x1425, 0x00, W)
+  emu.write(0x13BF, 0x2A, W)
+  emu.write(0x13CE, 0x00, W)
+  emu.write(0x1493, 0x00, W)
+  emu.write(0x0DD5, 0x00, W)
+  emu.write(0x0071, 0x00, W)
+  emu.write(0x0DBE, 0x04, W)
+  emu.write(0x0100, 0x10, W)
+end
+
 emu.addEventCallback(function()
   local gm = emu.read(0x0100, W)
   local inp = {{}}
@@ -113,7 +142,6 @@ emu.addEventCallback(function()
     if dt >= 20 and dt < 65 then inp.right = true
     elseif dt >= 90 and (dt % 16) < 4 then inp.a = true; inp.b = true end
   elseif gm == 0x14 and stages >= 1 then
-    -- Run right & jump across the live forged SMW stage!
     inp.right = true
     inp.y = true
     if (f % 48) < 14 then inp.b = true end
@@ -121,7 +149,7 @@ emu.addEventCallback(function()
   emu.setInput(inp, 0)
 end, emu.eventType.inputPolled)
 
--- Hook GameMode $12 entry ($00:A59C) on UNMODIFIED ROM via JSL into WRAM $7F9000!
+-- Hook GameMode $12 entry ($00:A59C) on UNMODIFIED ROM via JSL into WRAM $7F:A000!
 emu.addMemoryCallback(function()
   local nscr = emu.read(0x005D, W)
   if armed_for_gm12 and not in_forge and ow_f > 0 and nscr >= 10 then
@@ -136,7 +164,6 @@ emu.addMemoryCallback(function()
     in_forge = true
     local st = emu.getState()
     forge_start_cyc = st["cpu.cycleCount"] or 0
-    -- Simulate JSL $7F9000 from $00:A59C: push K=$00, PC-1=$A59B onto 65C816 stack
     local sp = st["cpu.sp"]
     emu.write(sp, 0x00, W); sp = sp - 1
     emu.write(sp, 0xA5, W); sp = sp - 1
@@ -146,21 +173,23 @@ emu.addMemoryCallback(function()
     st["cpu.pc"] = ORIGIN_PC
     emu.setState(st)
   elseif in_forge then
-    -- Returned cleanly via RTL to $00:A59C!
     in_forge = false
     local st = emu.getState()
     last_forge_cyc = (st["cpu.cycleCount"] or 0) - forge_start_cyc
     stages = stages + 1
-    if stages == 1 then stage1_f = f else stage2_f = f end
+    last_stage_f = f
     local seed_lo = emu.read(0x10000 + 0x{ST_LAST_SEED_LO:04X}, W)
     local seed_hi = emu.read(0x10000 + 0x{ST_LAST_SEED_HI:04X}, W)
     local lfsr_lo = emu.read(0x10000 + 0x{ST_LFSR_LO:04X}, W)
     local lfsr_hi = emu.read(0x10000 + 0x{ST_LFSR_HI:04X}, W)
     local stg_cnt = emu.read(0x10000 + 0x{ST_STAGE_CNT:04X}, W)
+    local mus = emu.read(0x1DFB, W)
+    local fg_pal = emu.read(0x192F, W)
+    local stray = check_stray_tiles()
     local lo_hex, hi_hex = dump_forged_map16()
     print(string.format(
-      "SMW_FORGE stage=%d f=%d cycles=%d seed=$%02X%02X lfsr_end=$%02X%02X cnt=%d lo=%s hi=%s",
-      stages, f, last_forge_cyc, seed_hi, seed_lo, lfsr_hi, lfsr_lo, stg_cnt, lo_hex, hi_hex
+      "SMW_FORGE stage=%d f=%d cycles=%d seed=$%02X%02X lfsr_end=$%02X%02X cnt=%d mus=$%02X fg=$%02X stray=%d lo=%s hi=%s",
+      stages, f, last_forge_cyc, seed_hi, seed_lo, lfsr_hi, lfsr_lo, stg_cnt, mus, fg_pal, stray, lo_hex, hi_hex
     ))
   end
 end, emu.callbackType.exec, 0x00A59C)
@@ -175,13 +204,17 @@ emu.addEventCallback(function()
     armed_for_gm12 = true
   end
 
-  -- After running 300 frames on Stage 1, trigger level reload (GM=$10) to forge Stage 2!
-  if stages == 1 and stage1_f > 0 and (f - stage1_f) == 300 and not triggered_reload then
-    triggered_reload = true
-    emu.write(0x0100, 0x10, W)
+  -- Check mosaic register $0DB0 == 0 & brightness $0DAE == $0F in live GM $14 (regression guard for C1!)
+  if stages >= 1 and last_stage_f > 0 and (f - last_stage_f) == 100 and gm == 0x14 then
+    print(string.format("SMW_MOSAIC stage=%d db0=$%02X dae=$%02X", stages, emu.read(0x0DB0, W), emu.read(0x0DAE, W)))
   end
 
-  if stages >= 2 and stage2_f > 0 and (f - stage2_f) >= 180 then
+  -- Chain through Stages 1 -> 2 -> 3 -> 4 (Boss Arena!) to verify ALL 4 biomes & Boss parity!
+  if stages >= 1 and stages < 4 and last_stage_f > 0 and (f - last_stage_f) == 120 and gm == 0x14 then
+    trigger_yi2_reload()
+  end
+
+  if stages >= 4 and last_stage_f > 0 and (f - last_stage_f) >= 120 then
     print(string.format("SMW_SUMMARY status=PASS stages=%d last_cycles=%d frames=%d", stages, last_forge_cyc, f))
     emu.stop(0)
   end
@@ -216,43 +249,66 @@ def main() -> None:
             check=False,
         )
         forged_stages: list[tuple[bytes, bytes]] = []
+        mosaic_checked = 0
         for ln in proc.stdout.splitlines():
-            if ln.startswith("SMW_FORGE "):
+            if ln.startswith("SMW_MOSAIC "):
                 parts = dict(tok.split("=", 1) for tok in ln.split()[1:] if "=" in tok)
+                db0 = int(parts["db0"].lstrip("$"), 16)
+                dae = int(parts["dae"].lstrip("$"), 16)
+                if db0 != 0x00 or dae != 0x0F:
+                    raise SystemExit(
+                        f"MOSAIC/FADE FAIL stage {parts['stage']}: $0DB0=0x{db0:02X} (exp 0x00), $0DAE=0x{dae:02X} (exp 0x0F)!"
+                    )
+                mosaic_checked += 1
+            elif ln.startswith("SMW_FORGE "):
+                parts = dict(tok.split("=", 1) for tok in ln.split()[1:] if "=" in tok)
+                cnt = int(parts["cnt"])
                 seed_u16 = int(parts["seed"].lstrip("$"), 16)
                 lfsr_end = int(parts["lfsr_end"].lstrip("$"), 16)
                 cycles = int(parts["cycles"])
+                mus = int(parts["mus"].lstrip("$"), 16)
+                fg_pal = int(parts["fg"].lstrip("$"), 16)
+                stray = int(parts["stray"])
                 lo_bytes, hi_bytes = extract_forged_region_from_wram_hex(parts["lo"], parts["hi"])
 
-                exp_lo, exp_hi, grid, edits, exp_lfsr = simulate_smw_stage_python(seed_u16, payload)
+                exp_lo, exp_hi, grid, edits, exp_lfsr = simulate_smw_stage_python(seed_u16, payload, stage_cnt=cnt)
                 if lo_bytes != exp_lo or hi_bytes != exp_hi or lfsr_end != exp_lfsr:
                     first_diff = next((i for i in range(len(lo_bytes)) if lo_bytes[i] != exp_lo[i] or hi_bytes[i] != exp_hi[i]), -1)
                     raise SystemExit(
-                        f"EXACT-SEED PARITY FAIL stage {parts['stage']}: "
+                        f"EXACT-SEED PARITY FAIL stage {cnt}: "
                         f"seed=0x{seed_u16:04X} lfsr_end=0x{lfsr_end:04X} (exp 0x{exp_lfsr:04X}) "
                         f"first_diff={first_diff}"
                     )
+                if stray != 0:
+                    raise SystemExit(f"STRAY TILES FAIL stage {cnt}: found {stray} non-sky tiles in rows 0..14!")
+                if fg_pal != 0:
+                    raise SystemExit(f"FG PALETTE FAIL stage {cnt}: $192F=0x{fg_pal:02X} != 0x00!")
+                if (cnt & 3) == 0 and mus != spec.SMW_MUSIC_BOSS:
+                    raise SystemExit(f"BOSS MUSIC FAIL stage {cnt}: mus=0x{mus:02X} != 0x{spec.SMW_MUSIC_BOSS:02X}!")
                 forged_stages.append((lo_bytes, hi_bytes))
                 ms = cycles / 21_477.272  # SNES NTSC master clock = 21.477272 MHz
                 n_pits = int((grid[9, :] == spec.CLS_SKY).sum())
                 n_pipes = int((grid == spec.CLS_PIPE_L).sum())
                 n_pwr = int((grid == spec.CLS_Q_PWR).sum())
+                tag = " [BOSS ARENA]" if (cnt & 3) == 0 else ""
                 print(
-                    f"  -> SMW Stage {parts['stage']} PER-TILE EXACT-SEED PARITY PASS "
+                    f"  -> SMW Stage {cnt}{tag} PER-TILE EXACT-SEED PARITY PASS "
                     f"({len(lo_bytes):,}/{len(lo_bytes):,} Map16 tiles = {len(lo_bytes)*2:,} B, seed=0x{seed_u16:04X}, "
-                    f"lfsr_end=0x{lfsr_end:04X}, {cycles:,} cyc = {ms:.2f} ms, "
-                    f"guardrail_edits={edits}/1120, pipe_tiles={n_pipes}, powerups={n_pwr}, pit_cols={n_pits})"
+                    f"lfsr_end=0x{lfsr_end:04X}, {cycles:,} cyc = {ms:.2f} ms, mus=$%02X, stray=0, "
+                    f"edits={edits}/1120, pipes={n_pipes}, powerups={n_pwr}, pits={n_pits})" % mus
                 )
             elif ln.startswith(("SMW_WRAM_LOAD", "SMW_SUMMARY")):
                 print(ln)
 
         if proc.stderr.strip():
             print(proc.stderr)
-        if len(forged_stages) < 2:
-            raise SystemExit(f"Expected >= 2 forged stages, got {len(forged_stages)}")
-        if forged_stages[0] == forged_stages[1]:
-            raise SystemExit("Expected Stage 1 != Stage 2!")
-        print(f"UNIQUENESS PASS: Stage 1 != Stage 2 ({len(forged_stages)} distinct 7-screen + Goal Gate SMW neural stages!)")
+        if len(forged_stages) < 4:
+            raise SystemExit(f"Expected >= 4 forged stages (incl. Boss Stage 4), got {len(forged_stages)}")
+        if len(set(forged_stages)) < 4:
+            raise SystemExit("Expected all 4 stages to be unique!")
+        if mosaic_checked < 4:
+            raise SystemExit(f"Expected 4 GM$14 mosaic checks ($0DB0==0), got {mosaic_checked}!")
+        print(f"UNIQUENESS, MOSAIC ($0DB0=0 x4) & BOSS ARENA PASS: {len(forged_stages)} distinct stages verified (Stages 1..3 + Boss Stage 4, 0 stray tiles, FG=$00)!")
         if proc.returncode != 0:
             raise SystemExit(proc.returncode)
     finally:

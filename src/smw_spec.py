@@ -31,8 +31,9 @@ SMW_GAME_MODE: int = 0x0100           # $7E:0100 ($0B=LoadOW, $0E=OW, $11=LoadLv
 SMW_MUSIC_BACKUP: int = 0x0DDA        # $7E:0DDA (SMW current music track ID)
 SMW_BONUS_STARS: int = 0x0F48         # $7E:0F48 (Status bar Star counter -> live Neural Stage #)
 SMW_TRANSLEVEL: int = 0x13BF          # $7E:13BF (overworld translevel number; $2A = Yoshi's Island 2)
-SMW_MUSIC_PORT: int = 0x1DFB          # $7E:1DFB (APU music command: $02=Overworld, $01=Athletic, $08=Bonus/Sky, $05=Cave)
+SMW_MUSIC_PORT: int = 0x1DFB          # $7E:1DFB (APU music: $02=OW, $01=Athletic, $08=Bonus, $06=Cave, $12=Boss)
 SMW_SFX_1DFC: int = 0x1DFC            # $7E:1DFC (APU SFX channel 3: $05 = 1-UP / Ready chime)
+SMW_MUSIC_BOSS: int = 0x12            # Verified in-bank SMW Boss Battle music (Koopaling/Reznor/Big Boo)
 
 # SMW Horizontal Level Map16 WRAM Buffers (27 rows x 16 cols = 0x1B0 bytes per screen)
 SMW_MAP16_LO_BASE: int = 0x7EC800     # Low bytes of Map16 tiles
@@ -73,28 +74,43 @@ SMW_WRAM_LAST_SEED_HI: int = 0x7FB006
 
 # Empirically verified SMW Overworld / Yoshi's Island 2 Map16 Tile IDs (16-bit: hi<<8 | lo)
 TILE_SKY: int = 0x0025                # Empty air / pit
-TILE_GRASS_TOP: int = 0x0100          # Solid flat grass ground top
-TILE_DIRT_FILL: int = 0x003F          # Solid dirt ground fill
-TILE_COIN: int = 0x002B               # Collectible coin
+TILE_GRASS_TOP: int = 0x0100          # Top-solid flat grass ground top (ALWAYS used on Row 24)
+TILE_DIRT_FILL: int = 0x003F          # Passable dirt fill (ONLY interior of sealed hills & Rows 25..26)
+TILE_HILL_TL: int = 0x0145            # 4-side-solid foreground hill top-left corner
+TILE_HILL_TR: int = 0x0148            # 4-side-solid foreground hill top-right corner
+TILE_HILL_L: int = 0x014B             # 4-side-solid foreground hill left wall
+TILE_HILL_R: int = 0x014C             # 4-side-solid foreground hill right wall
+TILE_COIN: int = 0x002B               # Verified stock YI2 collectible gold coin
 TILE_TURN_BLOCK: int = 0x011E         # Rotating turn block
-TILE_Q_POWERUP: int = 0x0126          # ?-Block (Super Mushroom / Fire Flower)
+TILE_Q_POWERUP: int = 0x011F          # Power-Up Block (Super Mushroom / Fire Flower; $0126 is Yoshi Egg!)
 TILE_Q_COIN: int = 0x0124             # ?-Block (Coin)
-TILE_CEMENT: int = 0x0130             # Solid cement block ($012F is Muncher!)
-TILE_PIPE_TL: int = 0x0133            # Green vertical pipe top-left
-TILE_PIPE_TR: int = 0x0134            # Green vertical pipe top-right
-TILE_PIPE_BL: int = 0x0135            # Green vertical pipe body-left
-TILE_PIPE_BR: int = 0x0136            # Green vertical pipe body-right
+TILE_CEMENT: int = 0x0130             # 4-side-solid cement block ($012F is Muncher!)
+TILE_PIPE_TL: int = 0x0133            # Vertical pipe top-left
+TILE_PIPE_TR: int = 0x0134            # Vertical pipe top-right
+TILE_PIPE_BL: int = 0x0135            # Vertical pipe body-left
+TILE_PIPE_BR: int = 0x0136            # Vertical pipe body-right
 TILE_GOAL_LT: int = 0x0039            # Giant Goal Gate left post top (row 15, col 13)
 TILE_GOAL_LB: int = 0x003A            # Giant Goal Gate left post body (rows 16..23, col 13)
 TILE_GOAL_RT: int = 0x003C            # Giant Goal Gate right post top (row 15, col 15)
 TILE_GOAL_RB: int = 0x003D            # Giant Goal Gate right post body (rows 16..23, col 15)
 
-# Authentic SMW Sprite IDs for neural enemy & goal spawning
+# Authentic SMW Sprite IDs verified 100% clean GFX in stock Yoshi's Island 2 ($1931=$00)
 SPR_GREEN_KOOPA: int = 0x04
 SPR_RED_KOOPA: int = 0x05
+SPR_BLUE_KOOPA: int = 0x06
+SPR_BOUNCING_PARA: int = 0x09
 SPR_GOOMBA: int = 0x0F
 SPR_GOAL_TAPE: int = 0x7B
-SPR_REX: int = 0xAB
+# Verified 100% clean 3-HP SMW Mini-Boss / Boss sprites in stock YI2 ($1931=$00)
+SPR_CHARGIN_CHUCK: int = 0x91
+SPR_SPLITTIN_CHUCK: int = 0x92
+SPR_BOUNCIN_CHUCK: int = 0x93
+SPR_PITCHIN_CHUCK: int = 0x97
+
+# Dedicated Boss Stage cadence (every 4th stage: Stage 4, 8, 12...)
+SMW_BOSS_INTERVAL: int = 4
+SMW_BOSS_POWERUP_COLS: tuple[int, ...] = (4, 36, 68)
+SMW_BOSS_SPAWN_COLS: tuple[int, ...] = (11, 31, 51, 71, 91)
 
 # 10 Direct Per-Tile Neural Output Classes (ZERO column templates, ZERO col_phase!)
 TILE_CLASS_NAMES: tuple[str, ...] = (
@@ -102,7 +118,7 @@ TILE_CLASS_NAMES: tuple[str, ...] = (
     "ground",      # 1: $0100 Grass Top (if above != ground) else $003F Dirt Fill
     "turn_block",  # 2: $011E Rotating Turn Block
     "q_coin",      # 3: $0124 Coin ?-Block
-    "q_powerup",   # 4: $0126 Power-Up ?-Block (Mushroom / Fire Flower)
+    "q_powerup",   # 4: $011F Power-Up Block (Super Mushroom / Fire Flower)
     "cement",      # 5: $0130 Solid Cement Block (variable stairs / plinths)
     "coin",        # 6: $002B Collectible Gold Coin
     "pipe_l",      # 7: $0133 Pipe Top-Left (if above != pipe_l) else $0135 Pipe Body-Left

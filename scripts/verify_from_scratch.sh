@@ -230,8 +230,8 @@ emu.addEventCallback(function()
         end
       end
     end
-    print(string.format("PATCHED_FORGE cnt=%d seed=$%02X%02X lfsr_end=$%02X%02X lo=%s hi=%s",
-      cnt, seed_hi, seed_lo, lfsr_hi, lfsr_lo, table.concat(lo_t), table.concat(hi_t)))
+    print(string.format("PATCHED_FORGE cnt=%d seed=$%02X%02X lfsr_end=$%02X%02X db0=$%02X dae=$%02X lo=%s hi=%s",
+      cnt, seed_hi, seed_lo, lfsr_hi, lfsr_lo, emu.read(0x0DB0, W), emu.read(0x0DAE, W), table.concat(lo_t), table.concat(hi_t)))
   end
   if last_cnt == 1 and gm == 0x14 and emu.read(0x1493, W) > 0 and not goal_touched then
     goal_touched = true
@@ -279,17 +279,21 @@ try:
             cnt = int(parts["cnt"])
             seed = int(parts["seed"].lstrip("$"), 16)
             lfsr_end = int(parts["lfsr_end"].lstrip("$"), 16)
+            db0 = int(parts["db0"].lstrip("$"), 16)
+            dae = int(parts["dae"].lstrip("$"), 16)
             lo_b, hi_b = bytes.fromhex(parts["lo"]), bytes.fromhex(parts["hi"])
-            exp_lo, exp_hi, _, edits, exp_lfsr = simulate_smw_stage_python(seed, payload)
+            exp_lo, exp_hi, _, edits, exp_lfsr = simulate_smw_stage_python(seed, payload, stage_cnt=cnt)
             if not (lo_b == exp_lo and hi_b == exp_hi and lfsr_end == exp_lfsr):
                 raise RuntimeError(f"Mode 2 Stage {cnt} parity mismatch!")
+            if db0 != 0x00 or dae != 0x0F:
+                raise RuntimeError(f"Mode 2 Stage {cnt} mosaic/fade stuck: $0DB0=0x{db0:02X}, $0DAE=0x{dae:02X}!")
             seeds.append(seed)
-            print(f"PASS: Mode 2 Stage {cnt} per-tile parity verified ({len(lo_b):,}/{len(lo_b):,} Map16 tiles, edits={edits}/1120, seed=0x{seed:04X})!")
-    if not (goal_ok and ow_kicked and gm10_ok and len(seeds) >= 2 and seeds[0] != seeds[1]):
+            print(f"PASS: Mode 2 Stage {cnt} per-tile parity & crisp 1x1 mosaic verified ({len(lo_b):,}/{len(lo_b):,} Map16 tiles, $0DB0=0, edits={edits}/1120, seed=0x{seed:04X})!")
+    if not (goal_ok and (not ow_kicked) and gm10_ok and len(seeds) >= 2 and seeds[0] != seeds[1]):
         raise RuntimeError(
-            f"Mode 2 Stage 1 Goal -> Overworld -> Stage 2 start failed: goal={goal_ok}, ow={ow_kicked}, gm10={gm10_ok}, trace={gm_trace_str}, seeds={seeds}"
+            f"Mode 2 True Endless Stage 1 Goal -> Direct Stage 2 failed: goal={goal_ok}, ow={ow_kicked}, gm10={gm10_ok}, trace={gm_trace_str}, seeds={seeds}"
         )
-    print(f"PASS: Unassisted Mode 2 Stage 1 Goal Tape -> Overworld re-entry -> Stage 2 start verified (trace={gm_trace_str}, 0x{seeds[0]:04X} -> 0x{seeds[1]:04X}, 0 Lua memory writes)!")
+    print(f"PASS: Unassisted Mode 2 True Endless Goal Tape -> Direct Stage 2 verified (0 Overworld bounce! trace={gm_trace_str}, 0x{seeds[0]:04X} -> 0x{seeds[1]:04X}, 0 Lua memory writes)!")
 finally:
     tf.unlink(missing_ok=True)
 PY
