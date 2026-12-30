@@ -35,6 +35,8 @@ try:
 except ImportError:
     import smw_spec as spec
 
+TRAIN_NUM_STAGES: int = 140
+
 SOLID_CLASSES = frozenset({
     spec.CLS_GROUND,
     spec.CLS_TURN,
@@ -195,8 +197,10 @@ def generate_continuous_training_stage(
                 grid[7:9, c] = spec.CLS_PIPE_L
                 grid[7:9, c + 1] = spec.CLS_PIPE_R
                 grid[5, c : c + 2] = spec.CLS_COIN
-                z_macro[c : c + 2] = mood
-                z_micro[c : c + 2] = 3
+                z_macro[c] = mood
+                z_micro[c] = 3
+                z_macro[c + 1] = int(rng.integers(0, 4)) if rng.random() < 0.25 else mood
+                z_micro[c + 1] = int(rng.integers(0, 4)) if rng.random() < 0.50 else 3
                 pipe_cooldown = 4
                 c += 2
                 mood_rem -= 2
@@ -232,8 +236,10 @@ def generate_continuous_training_stage(
                 grid[6:9, c] = spec.CLS_PIPE_L
                 grid[6:9, c + 1] = spec.CLS_PIPE_R
                 grid[4, c : c + 2] = spec.CLS_COIN
-                z_macro[c : c + 2] = mood
-                z_micro[c : c + 2] = 3
+                z_macro[c] = mood
+                z_micro[c] = 3
+                z_macro[c + 1] = int(rng.integers(0, 4)) if rng.random() < 0.25 else mood
+                z_micro[c + 1] = int(rng.integers(0, 4)) if rng.random() < 0.50 else 3
                 pipe_cooldown = 5
                 c += 2
                 mood_rem -= 2
@@ -278,8 +284,10 @@ def generate_continuous_training_stage(
                 grid[p_top:9, c] = spec.CLS_PIPE_L
                 grid[p_top:9, c + 1] = spec.CLS_PIPE_R
                 grid[p_top - 2, c : c + 2] = spec.CLS_COIN
-                z_macro[c : c + 2] = mood
-                z_micro[c : c + 2] = 1
+                z_macro[c] = mood
+                z_micro[c] = 1
+                z_macro[c + 1] = int(rng.integers(0, 4)) if rng.random() < 0.25 else mood
+                z_micro[c + 1] = int(rng.integers(0, 4)) if rng.random() < 0.50 else 1
                 pipe_cooldown = 4
                 c += 2
                 mood_rem -= 2
@@ -522,8 +530,7 @@ def apply_minimal_guardrail(raw_grid: np.ndarray, is_boss: bool = False) -> tupl
     pit_run = 0
     for col in range(cols):
         must_be_solid = (
-            is_boss
-            or col < 2
+            col < 2
             or col >= spec.SMW_MINIBOSS_FLOOR_COL
             or int(grid[8, col]) in (spec.CLS_PIPE_L, spec.CLS_PIPE_R)
             or (col > 0 and _is_sol(int(grid[8, col - 1])))
@@ -752,7 +759,7 @@ def train_and_save(
     torch.manual_seed(seed)
     np.random.seed(seed)
 
-    xs_np, ys_np, rows_np, _ = build_corpus(num_stages=140, seed=seed)
+    xs_np, ys_np, rows_np, _ = build_corpus(num_stages=TRAIN_NUM_STAGES, seed=seed)
     xs = torch.from_numpy(xs_np)
     ys = torch.from_numpy(ys_np)
 
@@ -764,9 +771,9 @@ def train_and_save(
     cls_weights[spec.CLS_ENEMY] *= 1.50
 
     # Per-sample structural diversity boost so the 658 B MLP NEVER collapses to a flat floor:
-    #   - Real canyon pits on row 9 (r==9 & y==SKY): 7.0x weight
-    #   - Elevated rolling hills & mesas (r in 6..8 & y==GROUND): 5.0x weight
-    #   - High sky bridges & canopies (r <= 5 & y != SKY): 1.6x weight
+    #   - Real canyon pits on row 9 (r==9 & y==SKY): 1.25x weight
+    #   - Elevated rolling hills & mesas (r in 6..8 & y==GROUND): 4.8x weight
+    #   - High sky bridges & canopies (r <= 5 & y != SKY): 1.3x weight
     sample_w_np = np.ones(len(ys_np), dtype=np.float32)
     sample_w_np[(rows_np == 9) & (ys_np == spec.CLS_SKY)] = 1.25
     sample_w_np[(rows_np >= 6) & (rows_np <= 8) & (ys_np == spec.CLS_GROUND)] = 4.8
@@ -818,7 +825,7 @@ def evaluate_quantized_weights(
     assert_thresholds: bool = False,
 ) -> dict[str, float]:
     """Evaluate quantized 658-byte weights on the canonical held-out split and 32-seed closed-loop suite."""
-    _, train_y, train_rows, train_windows = build_corpus(num_stages=120, seed=seed)
+    _, train_y, train_rows, train_windows = build_corpus(num_stages=TRAIN_NUM_STAGES, seed=seed)
     row_maj_cls = np.zeros(spec.SMW_FORGE_PLAY_ROWS, dtype=np.int32)
     for r in range(spec.SMW_FORGE_PLAY_ROWS):
         counts = np.bincount(train_y[train_rows == r], minlength=spec.NUM_TILE_CLASSES)
@@ -827,7 +834,7 @@ def evaluate_quantized_weights(
     train_sliding: set[bytes] = set()
     train_sliding_vecs: list[np.ndarray] = []
     rng_tr = np.random.default_rng(seed)
-    for _ in range(120):
+    for _ in range(TRAIN_NUM_STAGES):
         stg, _, _ = generate_continuous_training_stage(rng_tr)
         for c0 in range(spec.SMW_FORGE_COLS - 15):
             win = stg[:, c0 : c0 + 16].astype(np.uint8)

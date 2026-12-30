@@ -539,15 +539,15 @@
       </h1>
 
       <p class="lead">
-        Play new 12-screen <strong>Super Mario World</strong> stages across 4 Worlds (4 stages/world), with a Screen-12 <strong>Mini-Boss</strong> every stage and 5-Boss <strong>World Boss Gauntlets</strong> every 4th stage — generated live on a 1990 SNES CPU
-        by a <strong>658-byte neural network</strong> (inside a 3,814 B 65C816 payload with a vibrant SMW-style splash screen &amp; 16×16 Pixel-Bot Giovanni Easter Egg).
+        Play new 12-screen <strong>Super Mario World</strong> stages across 4 Worlds (4 stages/world), with a Screen-12 <strong>Mini-Boss</strong> every stage and <strong>real 1990 SMW Boss Rooms</strong> (Reznor, Morton Koopa Jr., Wendy, Bowser) every 4th stage — generated live on a 1990 SNES CPU
+        by a <strong>658-byte neural network</strong> (inside a 3,854 B 65C816 payload with a vibrant SMW-style splash screen &amp; 16×16 Pixel-Bot Giovanni Easter Egg).
         Drop your legally dumped <code>.sfc</code> or <code>.smc</code> ROM below to patch locally, or use the 0-byte Mesen 2 ACE script.
       </p>
 
       <div class="spec-strip" aria-label="65C816 payload specifications">
         <div class="spec-tile">
           <span>65C816 Payload</span>
-          <strong>3,814 B Total</strong>
+          <strong>3,854 B Total</strong>
         </div>
         <div class="spec-tile">
           <span>Neural Weights</span>
@@ -559,21 +559,21 @@
         </div>
         <div class="spec-tile">
           <span>Worlds &amp; Bosses</span>
-          <strong style="color:var(--cyan);">4 Worlds · 6 Chucks</strong>
+          <strong style="color:var(--cyan);">4 Worlds · 4 Bosses</strong>
         </div>
       </div>
     </header>
 
     <section class="card" aria-labelledby="preview-heading">
       <div class="card-head">
-        <h2 id="preview-heading">1. Live Preview: SMW-Style 65C816 Splash &amp; 4 Worlds (+ Boss Gauntlet)</h2>
+        <h2 id="preview-heading">1. Live Preview: SMW-Style 65C816 Splash &amp; 4 Neural Worlds</h2>
         <span class="step-tag">EXACT 658 B INT8 WEIGHTS</span>
       </div>
 
       <div class="preview-grid">
         <div>
           <div class="crt-frame">
-            <canvas id="splash-canvas" class="pixel-crt" width="256" height="224" aria-label="SMW-Style 65C816 Splash Screen and Pixel-Bot Giovanni Easter Egg preview"></canvas>
+            <canvas id="splash-canvas" class="pixel-crt" width="256" height="224" role="img" aria-label="SMW-Style 65C816 Splash Screen and Pixel-Bot Giovanni Easter Egg preview">SMW-Style 65C816 Splash Screen preview</canvas>
           </div>
           <p class="crt-caption">
             Browser illustration of our vibrant SMW-style Mode-0 SNES PPU splash screen + 16×16 Pixel-Bot Giovanni Easter Egg rendered live before Stage 1 starts.
@@ -581,18 +581,19 @@
         </div>
         <div>
           <div class="crt-frame">
-            <canvas id="biome-canvas" class="pixel-crt" width="256" height="224" aria-label="4-World and Boss Gauntlet Neural Stage Preview"></canvas>
+            <canvas id="biome-canvas" class="pixel-crt" width="256" height="224" role="img" aria-label="4-World Neural Stage Preview">4-World Neural Stage preview</canvas>
           </div>
           <div class="biome-bar" role="group" aria-label="Select neural world">
-            <button type="button" class="pill active" data-biome="0">W1 Emerald</button>
-            <button type="button" class="pill" data-biome="1">W2 Azure Sky</button>
-            <button type="button" class="pill" data-biome="2">W3 Highlands</button>
-            <button type="button" class="pill" data-biome="3">W4 Storm Boss</button>
+            <button type="button" class="pill active" data-biome="0" aria-pressed="true">W1 Emerald</button>
+            <button type="button" class="pill" data-biome="1" aria-pressed="false">W2 Azure Sky</button>
+            <button type="button" class="pill" data-biome="2" aria-pressed="false">W3 Highlands</button>
+            <button type="button" class="pill" data-biome="3" aria-pressed="false">W4 Storm</button>
             <button type="button" class="pill pill-forge" id="reroll-btn">⚡ Forge New Seed</button>
           </div>
           <div class="legend" aria-label="Neural tile class legend">
             <span class="legend-item"><span class="swatch" style="background:#22c55e;"></span>Ground</span>
             <span class="legend-item"><span class="swatch" style="background:#f59e0b;"></span>Turn</span>
+            <span class="legend-item"><span class="swatch" style="background:#fde047;"></span>Coin</span>
             <span class="legend-item"><span class="swatch" style="background:#facc15;"></span>?Coin</span>
             <span class="legend-item"><span class="swatch" style="background:#f97316;"></span>?Power</span>
             <span class="legend-item"><span class="swatch" style="background:#cbd5e1;"></span>Cement</span>
@@ -667,6 +668,7 @@
     <footer>
       <span>MIT License · Copyright (c) 2026 Marsmensch</span>
       <span>100% clean-room 65C816 payload · User-supplied ROM required</span>
+      <span>Not affiliated with or endorsed by Nintendo. Super Mario World™ &amp; SNES™ are trademarks of Nintendo Co., Ltd.</span>
     </footer>
   </main>
 
@@ -887,7 +889,6 @@
         let pitRun = 0;
         for (let col = 0; col < cols; col++) {
           const mustSolid =
-            isBoss ||
             col < 2 || col >= 178 ||
             grid[8][col] === 7 || grid[8][col] === 8 ||
             (col > 0 && isSol(grid[8][col - 1])) ||
@@ -1112,6 +1113,9 @@
         const gm0bPtrOff = gmTableOff + 0x0b * 2;
         const gm0cPtrOff = gmTableOff + 0x0c * 2;
         const gm12PtrOff = gmTableOff + 0x12 * 2;
+        if (gm12PtrOff + 2 > 0x7fb0) {
+          throw new Error("GameMode table offset overlaps SNES internal header.");
+        }
         const gm0bOrig = rv.getUint16(gm0bPtrOff, true);
         const gm0cOrig = rv.getUint16(gm0cPtrOff, true);
         const gm12Orig = rv.getUint16(gm12PtrOff, true);
@@ -1220,7 +1224,15 @@
       }
 
       async function handleFile(file) {
-        if (!file || !bundle) return;
+        if (!file) return;
+        if (!bundle) {
+          setStatus("Error: smw_patch_payload.bin is not loaded yet. Serve via ./scripts/play.sh --web and retry.", "err");
+          return;
+        }
+        if (file.size !== 524288 && file.size !== 524800) {
+          setStatus(`Error: Expected 524,288 B (.sfc) or 524,800 B (.smc) SMW ROM, got ${file.size.toLocaleString()} B.`, "err");
+          return;
+        }
         const myGen = ++uploadGen;
         patchedRomBytes = null;
         downloadRomBtn.hidden = true;
@@ -1253,7 +1265,10 @@
         }
       }
 
-      fileInput.addEventListener("change", () => { if (fileInput.files?.[0]) handleFile(fileInput.files[0]); });
+      fileInput.addEventListener("change", () => {
+        if (fileInput.files?.[0]) handleFile(fileInput.files[0]);
+        fileInput.value = "";
+      });
       dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
       dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
       dropzone.addEventListener("drop", (e) => {
@@ -1277,12 +1292,14 @@
         });
       }
 
+      let launchingBrowser = false;
       playBrowserBtn.addEventListener("click", async () => {
         const romBytes = patchedRomBytes;
-        if (!romBytes) return;
+        if (!romBytes || launchingBrowser) return;
+        launchingBrowser = true;
+        playBrowserBtn.disabled = true;
         const wrap = document.getElementById("browser-snes-wrap");
         const canvas = document.getElementById("browser-snes-canvas");
-        wrap.hidden = false;
         setStatus("Loading SRI-pinned nostalgist@0.17.1 JS wrapper from jsDelivr CDN (which fetches Snes9x WASM core on Play)...", "ok");
         try {
           const Nostalgist = await loadScriptOnce(
@@ -1290,6 +1307,7 @@
             "sha384-EwoeqCvYjtJXi8PG6v5PzJ2MX3VriluVPdByWemquUb+3IFAxrJC78XbDJUFLbgK"
           );
           if (nostalgistInstance) await nostalgistInstance.exit({ removeCanvas: false });
+          wrap.hidden = false;
           const romFile = new File([romBytes], "smw_neural_infinite.sfc", { type: "application/octet-stream" });
           nostalgistInstance = await Nostalgist.launch({
             core: "snes9x",
@@ -1298,7 +1316,11 @@
           });
           setStatus("LIVE IN-BROWSER SNES RUNNING! Enter Yoshi's Island 2 -> NEURAL SMW Splash Logo -> press Enter (START)!", "ok");
         } catch (err) {
+          wrap.hidden = true;
           setStatus(`In-browser SNES launch failed (${err.message}). Use the Download .sfc button to play offline in Mesen 2.`, "err");
+        } finally {
+          launchingBrowser = false;
+          playBrowserBtn.disabled = false;
         }
       });
 

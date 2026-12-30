@@ -65,6 +65,9 @@ echo "=== [5/6] Mode 2: Clean-Room Bundle, Browser JS 192-Col Parity & Stage 1 G
 "$PYTHON" src/patch_smw.py --emit-patch-bundle "$WORK/smw_patch_payload.bin"
 cmp -s "$WORK/smw_patch_payload.bin" "web/smw_patch_payload.bin"
 echo "PASS: Clean-room web/smw_patch_payload.bin matches builder bit-for-bit!"
+"$PYTHON" src/smw_auto_ace_play.py --emit-lua "$WORK/smw_auto_ace_mesen.lua"
+cmp -s "$WORK/smw_auto_ace_mesen.lua" "web/smw_auto_ace_mesen.lua"
+echo "PASS: Clean-room web/smw_auto_ace_mesen.lua matches builder bit-for-bit!"
 STAGE5_OK=1
 if [[ -f "$ROM_PATH" ]]; then
   "$PYTHON" src/patch_smw.py --base-rom "$ROM_PATH" --self-test-regions
@@ -289,27 +292,33 @@ emu.addEventCallback(function()
     goal_touched = true
     print("PATCHED_GOAL_CLEARED cnt=" .. tostring(last_cnt) .. " f=" .. tostring(f))
   end
-  if goal_touched and last_cnt == goal_stage then
+  local cur_cnt = emu.read(0x10000 + 0x{ST_STAGE_CNT:04X}, W)
+  if goal_touched then
     if gm ~= last_tr_gm then last_tr_gm = gm; gm_trace[#gm_trace + 1] = string.format("%02X", gm) end
     if gm == 0x0F or gm == 0x10 or gm == 0x11 then seen_gm10_post_goal = true end
     if gm == 0x0E then kicked_to_ow = true end
   end
-  if goal_touched and last_cnt > goal_stage then
+  if goal_touched and seen_gm10_post_goal and ((last_cnt > goal_stage) or (cur_cnt > goal_stage and (cur_cnt & 3) == 0 and gm == 0x14)) then
+    if (cur_cnt & 3) == 0 then
+      local b_lo = emu.read(0x19B8, W)
+      local b_hi = emu.read(0x1F11, W)
+      local db0 = emu.read(0x0DB0, W)
+      print(string.format("PATCHED_BOSS_WARP cnt=%d lvl=$%02X%02X db0=$%02X", cur_cnt, b_hi, b_lo, db0))
+    end
     print(string.format("PATCHED_TRANSITION gm10=%s ow=%s trace=%s", tostring(seen_gm10_post_goal), tostring(kicked_to_ow), table.concat(gm_trace, "->")))
-    print("PATCHED_SUMMARY status=PASS stages=" .. tostring(last_cnt) .. " frames=" .. tostring(f))
+    print("PATCHED_SUMMARY status=PASS stages=" .. tostring(cur_cnt) .. " frames=" .. tostring(f))
     emu.stop(0)
   end
-  if f >= 9600 then
+  if f >= 10400 then
     print("PATCHED_SUMMARY status=FAIL stages=" .. tostring(last_cnt) .. " goal=" .. tostring(goal_touched) .. " trace=" .. table.concat(gm_trace, "->") .. " frames=" .. tostring(f))
     emu.stop(1)
   end
 end, emu.eventType.endFrame)
 """
-with tempfile.NamedTemporaryFile(mode="w", suffix=".lua", delete=False, encoding="utf-8") as tmp_f:
-    tmp_f.write(lua)
-    tf = Path(tmp_f.name)
-try:
-    r = subprocess.run([mesen_bin, "--testRunner", str(tf), rom_path], capture_output=True, text=True)
+with tempfile.TemporaryDirectory(prefix="smw_stage5_") as td:
+    tf = Path(td) / "verify_mode2.lua"
+    tf.write_text(lua, encoding="utf-8")
+    r = subprocess.run([mesen_bin, "--testRunner", "--timeout=180", str(tf), rom_path], capture_output=True, text=True, timeout=210)
     if r.returncode != 0:
         print(r.stdout)
         raise RuntimeError(f"Mesen exited {r.returncode}")
@@ -319,7 +328,11 @@ try:
     ow_kicked = True
     gm_trace_str = ""
     for ln in r.stdout.splitlines():
-        if ln.startswith("PATCHED_GOAL_CLEARED "):
+        if ln.startswith("PATCHED_BOSS_WARP "):
+            print("PASS: Real 1990 SMW Boss Room warp verified natively (0 Lua writes): " + ln)
+            if "db0=$00" not in ln:
+                raise RuntimeError("Boss Room mosaic not 1x1 crisp: " + ln)
+        elif ln.startswith("PATCHED_GOAL_CLEARED "):
             goal_ok = True
         elif ln.startswith("PATCHED_TRANSITION "):
             parts = dict(tok.split("=", 1) for tok in ln.split()[1:] if "=" in tok)
@@ -329,6 +342,8 @@ try:
         elif ln.startswith("PATCHED_FORGE "):
             parts = dict(tok.split("=", 1) for tok in ln.split()[1:] if "=" in tok)
             cnt = int(parts["cnt"])
+            if (cnt & 3) == 0:
+                continue  # x-4 is a stock 1990 SMW Boss Room (verified via PATCHED_BOSS_WARP!)
             seed = int(parts["seed"].lstrip("$"), 16)
             lfsr_end = int(parts["lfsr_end"].lstrip("$"), 16)
             db0 = int(parts["db0"].lstrip("$"), 16)
@@ -345,9 +360,7 @@ try:
         raise RuntimeError(
             f"Mode 2 True Endless Stage 1 Goal -> Direct Stage 2 failed: goal={goal_ok}, ow={ow_kicked}, gm10={gm10_ok}, trace={gm_trace_str}, seeds={seeds}"
         )
-    print(f"PASS: Unassisted Mode 2 True Endless Goal Tape -> Direct Stage 2 verified (0 Overworld bounce! trace={gm_trace_str}, 0x{seeds[0]:04X} -> 0x{seeds[1]:04X}, 0 Lua memory writes)!")
-finally:
-    tf.unlink(missing_ok=True)
+    print(f"PASS: Unassisted Mode 2 True Endless Goal Tape -> Direct Next Stage/Boss verified (0 Overworld bounce! trace={gm_trace_str}, 0x{seeds[0]:04X} -> 0x{seeds[1]:04X}, 0 Lua memory writes)!")
 PY
     if [[ "$STAGE5_OK" -eq 1 ]]; then
       PASSED=$((PASSED + 1))

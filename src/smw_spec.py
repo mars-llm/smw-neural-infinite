@@ -114,18 +114,19 @@ SPR_PITCHIN_CHUCK: int = 0x97
 SPR_PUNTIN_CHUCK: int = 0x98
 
 # World cadence (4 stages per world) & Boss encounters:
-#   - Every stage: guaranteed solid Screen-12 approach (cols 178..191), Power-Up (col 179),
-#     and clean 1v1 rotating 3-HP Mini-Boss Chuck (col 184) right before Screen-13 Goal Gate.
-#   - Every 4th stage (x-4 World Boss): adds 3 extra Power-Ups + 4 extra Boss bays (5 Bosses total),
-#     100% solid arena floor, and SMW Boss Battle music ($12).
+#   - Every neural stage (x-1..x-3): guaranteed solid Screen-12 approach (cols 178..191),
+#     Power-Up (col 179), and rotating 3-HP Mini-Boss Chuck (col 184) before Screen-13 Goal Gate.
+#   - Every 4th stage (x-4): endless_gm0b_hook warps natively into REAL 1990 SMW Boss Rooms!
 SMW_BOSS_INTERVAL: int = 4
 SMW_MINIBOSS_FLOOR_COL: int = 178
 SMW_MINIBOSS_POWERUP_COL: int = 179
 SMW_MINIBOSS_SPAWN_COL: int = 184
-SMW_BOSS_EXTRA_POWERUP_COLS: tuple[int, ...] = (11, 67, 123)
-SMW_BOSS_EXTRA_SPAWN_COLS: tuple[int, ...] = (36, 73, 110, 147)
-SMW_BOSS_POWERUP_COLS: tuple[int, ...] = (11, 67, 123, 179)
-SMW_BOSS_SPAWN_COLS: tuple[int, ...] = (36, 73, 110, 147, 184)
+SMW_REAL_BOSS_ROOMS: tuple[tuple[int, int, str], ...] = (
+    (0x95, 0x01, "Reznor Fortress ($0195)"),
+    (0xCC, 0x00, "Morton Koopa Jr. ($00CC)"),
+    (0x93, 0x01, "Wendy / Lemmy Koopa ($0193)"),
+    (0xC7, 0x01, "Bowser's Rooftop ($01C7)"),
+)
 
 # 10 Direct Per-Tile Neural Output Classes (ZERO column templates, ZERO col_phase!)
 TILE_CLASS_NAMES: tuple[str, ...] = (

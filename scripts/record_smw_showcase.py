@@ -149,6 +149,9 @@ def load_font(size: int, bold: bool = False) -> ImageFont.ImageFont:
         ("/System/Library/Fonts/Supplemental/Menlo.ttc", 1 if bold else 0),
         ("/System/Library/Fonts/Menlo.ttc", 1 if bold else 0),
         ("/System/Library/Fonts/Monaco.ttf", 0),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 0),
+        ("/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf", 0),
+        ("C:/Windows/Fonts/consolab.ttf" if bold else "C:/Windows/Fonts/consola.ttf", 0),
     )
     for p, idx in candidates:
         if Path(p).exists():
@@ -598,7 +601,7 @@ def draw_live_stage_panel(
         else (88, 44, 138)
     )
     d.rounded_rectangle([x0 + 18, y0 + 14, x0 + w - 18, y0 + 50], radius=7, fill=ribbon_bg, outline=SMW_INK, width=2)
-    hdr_txt = f"WORLD {w_idx + 1}-4 · BOSS GAUNTLET!" if is_boss else f"WORLD {w_idx + 1}-{s_in_w} · {w_name}"
+    hdr_txt = f"WORLD {w_idx + 1}-4 · 1990 SMW BOSS!" if is_boss else f"WORLD {w_idx + 1}-{s_in_w} · {w_name}"
     draw_outlined_text(d, (x0 + 28, y0 + 21), hdr_txt, SMW_GOLD_LIGHT if is_boss else SMW_WHITE, fbig)
     if is_boss:
         draw_pixel_sprite(d, x0 + w - 44, y0 + 20, STAR_ART, STAR_PAL, px=2)
@@ -624,6 +627,30 @@ def draw_live_stage_panel(
         sub2 = f"0 OW bounce · Seed ${seed_u16:04X} · Screen-12 Boss."
     d.text((x0 + 22, y0 + 60), sub1, fill=SMW_WHITE, font=fh)
     d.text((x0 + 22, y0 + 82), sub2, fill=SMW_SKY_LIGHT, font=fs)
+
+    if is_boss:
+        # Dedicated 1990 SMW Stock Boss Room Card (never displays fake neural minimap on stock Nintendo rooms!)
+        d.text((x0 + 22, y0 + 112), "4-WORLD REAL 1990 SMW BOSS ROTATION", fill=SMW_GOLD, font=fxs)
+        boss_rows = [
+            ("W1-4", "REZNOR FORTRESS", "$0195", 0),
+            ("W2-4", "MORTON KOOPA JR.", "$00CC", 1),
+            ("W3-4", "WENDY / LEMMY KOOPA", "$0193", 2),
+            ("W4-4", "BOWSER'S ROOFTOP", "$01C7", 3),
+        ]
+        for idx, (wk, bname, bid, bi) in enumerate(boss_rows):
+            ry = y0 + 136 + idx * 42
+            active = (w_idx & 3) == bi
+            rbg = (153, 27, 27) if active else SMW_NAVY_DEEP
+            rbd = SMW_GOLD if active else (51, 65, 85)
+            d.rounded_rectangle([x0 + 20, ry, x0 + w - 20, ry + 34], radius=7, fill=rbg, outline=rbd, width=2 if active else 1)
+            d.text((x0 + 32, ry + 9), f"{'> ' if active else '  '}{wk}  {bname}", fill=SMW_GOLD_LIGHT if active else SMW_WHITE, font=fs)
+            d.text((x0 + w - 82, ry + 9), bid, fill=SMW_GOLD if active else SMW_SKY_LIGHT, font=fs)
+        d.rounded_rectangle([x0 + 20, y0 + 312, x0 + w - 20, y0 + 356], radius=7, fill=(14, 56, 36), outline=SMW_EMERALD_LIGHT, width=1)
+        d.text((x0 + 32, y0 + 318), "STOCK 1990 BOSS ROOM · 0 NEURAL OVERWRITE", fill=SMW_EMERALD_LIGHT, font=fxs)
+        d.text((x0 + 32, y0 + 336), "Beat boss -> GM $0C loops into next Neural World!", fill=SMW_WHITE, font=fxs)
+        d.rounded_rectangle([x0 + 18, y0 + h_box - 42, x0 + w - 18, y0 + h_box - 14], radius=6, fill=SMW_NAVY_DEEP, outline=accent, width=1)
+        d.text((x0 + 28, y0 + h_box - 35), "Native 65C816 GM $0C warp · 1x1 crisp mosaic ($0DB0=0)", fill=SMW_GOLD_LIGHT, font=fxs)
+        return
 
     # 2. Crisp 12-Screen (192-col) Minimap (tw=2 -> 384px + 12px Goal Gate = 396px centered!)
     d.text((x0 + 22, y0 + 105), f"12-SCREEN NEURAL MAP (192 COLS · SEED ${seed_u16:04X})", fill=SMW_GOLD, font=fxs)
@@ -701,6 +728,7 @@ def draw_viewport_bezels(
     mx: int,
     end_t: int,
     spd_label: str,
+    tot_b: int,
     fh,
     fs,
     fxs,
@@ -741,7 +769,13 @@ def draw_viewport_bezels(
     w_idx = ((s_safe - 1) >> 2) & 3
     s_in_w = ((s_safe - 1) & 3) + 1
     if stage_cnt >= 4 and (stage_cnt & 3) == 0:
-        b_txt = f"WORLD {w_idx + 1}-4 ({WORLD_NAMES[w_idx]}) BOSS GAUNTLET · 5 DISTINCT 3-HP CHUCKS · BOSS MUSIC ($12)"
+        b_lbls = [
+            "WORLD 1-4 MID-BOSS · REZNOR FORTRESS ($0195) · NATIVE 65C816 WARP",
+            "WORLD 2-4 CASTLE BOSS · MORTON KOOPA JR. ($00CC) · NATIVE 65C816 WARP",
+            "WORLD 3-4 PIPE BOSS · WENDY / LEMMY KOOPA ($0193) · NATIVE 65C816 WARP",
+            "WORLD 4-4 FINAL BOSS · BOWSER'S ROOFTOP ($01C7) · ENDLESS LOOP",
+        ]
+        b_txt = b_lbls[w_idx & 3]
         b_col = SMW_GOLD_LIGHT
     elif act == 3:
         b_txt = "REAL 1990 SNES PPU MODE-0 SPLASH · 16x16 PIXEL-BOT GIOVANNI · 4 WORLDS AND BOSSES"
@@ -762,7 +796,7 @@ def draw_viewport_bezels(
         ov_bg = SMW_RED if pulse else (185, 28, 28)
         ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
         ov_title = "GLITCH HIT! PC=$00:4A15  ·  INJECTING 658 B NEURAL NET"
-        ov_sub = "0 ROM bytes patched! Loading 3,814 B 65C816 AI Engine into SNES WRAM $7F:A000"
+        ov_sub = f"0 ROM bytes patched! Loading {tot_b:,} B 65C816 AI Engine into SNES WRAM $7F:A000"
     elif act in (1, 2):
         if "6X" in spd_label or "4X" in spd_label:
             ov_bg, ov_bd, ov_fg = SMW_NAVY, SMW_GOLD, SMW_GOLD_LIGHT
@@ -1001,7 +1035,7 @@ def render_end_card(
         # Big SMW Rainbow Headline (mathematically centered!)
         title_s = "ENDLESS NEURAL MARIO WORLD!"
         draw_rainbow_title(d, (OUT_W - len(title_s) * 32) // 2, 146, title_s, f_xl, step=32)
-        sub_s = "12 SCREENS/STAGE · BOSS EVERY 12 SCREENS · 4 WORLDS!"
+        sub_s = "12 SCREENS/STAGE · MINI-BOSS + REAL 1990 WORLD BOSSES · 4 WORLDS!"
         sb = d.textbbox((0, 0), sub_s, font=f_lg)
         draw_outlined_text(
             d,
@@ -1166,10 +1200,10 @@ emu.addMemoryCallback(function(addr)
 end, emu.callbackType.exec, 0x004A15, 0x004A15)
 
 -- 2. Invoke $7F:A000 65C816 Neural Engine + SMW Splash at GameMode $12 ($00:A59C)
-local forge_done_f = -999
+local armed_for_gm12 = true
 emu.addMemoryCallback(function(addr)
-  if neural_active and (f - forge_done_f) > 12 then
-    forge_done_f = f
+  if neural_active and armed_for_gm12 then
+    armed_for_gm12 = false
     local st = emu.getState()
     local sp = st["cpu.sp"]
     emu.write(sp,     0x00, W)
@@ -1222,9 +1256,9 @@ emu.addEventCallback(function()
         -- Safe, lively Boss-Arena showcase control for real 1990 SMW Bosses (Reznor, Morton, Bowser)!
         local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
         if cur_c == 4 then
-          -- Reznor Fortress ($0195): sprint right onto safe center bridge immediately & dodge fireballs!
-          if mx < 84 then inp.right = true; inp.y = true elseif mx > 108 then inp.left = true end
-          if mx >= 60 and (f % 48) < 16 then inp.b = true end
+          -- Reznor Fortress ($0195): stay safe on left-center bridge & hop cleanly as Reznor wheel spins!
+          if mx < 36 then inp.right = true elseif mx > 60 then inp.left = true end
+          if (f % 54) < 16 then inp.b = true end
         elseif cur_c == 8 then
           -- Morton Koopa Castle ($00CC): stay nimble on left half & spin-jump whenever Morton approaches!
           if mx < 36 then inp.right = true elseif mx > 76 then inp.left = true else inp.left = ((f % 90) < 45); inp.right = not inp.left end
@@ -1337,6 +1371,7 @@ end, emu.eventType.inputPolled)
 emu.addEventCallback(function()
   f = f + 1
   local gm = emu.read(0x0100, W)
+  if gm == 0x10 or gm == 0x11 then armed_for_gm12 = true end
   local tl = emu.read(0x13BF, W)
   if gm == 0x0E and ow_f == 0 then ow_f = f end
   if (not in_yi2_ace) and ow_f > 0 and gm == 0x14 and tl == 0x2A then in_yi2_ace = true end
@@ -1393,7 +1428,7 @@ emu.addEventCallback(function()
     emu.write(0x0DC1, 0x00, W) -- Clear YI2 Yoshi carry-over before entering Reznor Boss Room!
     emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 3, W) -- endless_gm0b_hook sees 3 -> warps to REAL REZNOR ($0195, cnt=4)!
     emu.write(0x0100, 0x0C, W)
-  elseif cnt == 4 and (not chained[4]) and s_st > 0 and (f - s_st) >= 240 then
+  elseif cnt == 4 and (not chained[4]) and s_st > 0 and (f - s_st) >= 180 then
     chained[4] = true
     chain_reason[5] = 2
     emu.write(0x0100, 0x0C, W) -- endless_gm0b_hook natively returns from Reznor to W2-1 Azure Sky (cnt=5)!
@@ -1512,7 +1547,7 @@ end, emu.eventType.endFrame)
             raise RuntimeError("ffmpeg stdin pipe unavailable")
 
         proc = subprocess.Popen(
-            [str(args.mesen), "--testRunner", "--timeout=180", str(lua_path), str(args.base_rom)],
+            [str(args.mesen), "--testRunner", "--timeout=240", str(lua_path), str(args.base_rom)],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -1559,10 +1594,10 @@ end, emu.eventType.endFrame)
                 (21, 128, 61),
             ),
             "stg4": (
-                "CHAPTER 3 · WORLD 1-4 MID-BOSS",
+                "CHAPTER 3 · WORLD 1-4 MID-BOSS (DEMO JUMP)",
                 "REZNOR FORTRESS ($0195) — REAL 1990 BOSS!",
                 "Native 65C816 GM $0C hook chains every 4th stage into a real SMW Boss Room",
-                "4 fire-breathing Reznor dinosaurs on the rotating wheel over boiling lava!",
+                "Demo montage jump: 4 fire-breathing Reznors on the rotating lava wheel!",
                 SMW_RED,
             ),
             "stg5": (
@@ -1573,10 +1608,10 @@ end, emu.eventType.endFrame)
                 (3, 105, 161),
             ),
             "stg8": (
-                "CHAPTER 5 · WORLD 2-4 CASTLE BOSS",
+                "CHAPTER 5 · WORLD 2-4 CASTLE BOSS (DEMO JUMP)",
                 "MORTON KOOPA JR. ($00CC) — REAL 1990 BOSS!",
                 "Boss rotation advances natively: Reznor -> Morton -> Wendy -> Bowser",
-                "Wall-climbing Koopaling battle running natively on the 1990 SNES engine!",
+                "Demo montage jump: wall-climbing Koopaling battle on 1990 SNES silicon!",
                 SMW_RED,
             ),
             "stg9": (
@@ -1587,10 +1622,10 @@ end, emu.eventType.endFrame)
                 (146, 64, 14),
             ),
             "stg16": (
-                "CHAPTER 7 · WORLD 4-4 FINAL BOSS",
+                "CHAPTER 7 · WORLD 4-4 FINAL BOSS (DEMO JUMP)",
                 "BOWSER'S ROOFTOP ($01C7) — ENDLESS LOOP!",
                 "Real 1990 Bowser descending in his Clown Car on Bowser's Rooftop",
-                "Beat Bowser -> loop seamlessly into World 5+ forever!",
+                "Demo montage jump: beat Bowser -> loop seamlessly into World 5+ forever!",
                 SMW_RED,
             ),
         }
@@ -1685,7 +1720,7 @@ end, emu.eventType.endFrame)
                     canvas[:, :VIEW_W, :] = SMW_BLUE_BAR
                     y_off = (OUT_H - scaled.shape[0]) // 2
                     canvas[y_off : y_off + scaled.shape[0], :VIEW_W, :] = scaled
-                    draw_viewport_bezels(canvas, vid_idx, act, is_ace_freeze, cnt, mx, end_t, spd, fh, fs, fxs)
+                    draw_viewport_bezels(canvas, vid_idx, act, is_ace_freeze, cnt, mx, end_t, spd, sum(seg_bytes), fh, fs, fxs)
 
                     hud = render_hud(
                         vid_idx, act, in_yi2_ace, is_ace_freeze, ace_prog, cnt, seed_u16, chain_reason,

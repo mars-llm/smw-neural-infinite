@@ -130,6 +130,8 @@ def discover_smw_layout(rom: bytes, payload_len: int) -> SMWRomLayout:
     gm0b_ptr_off = gm_table_off + 0x0B * 2
     gm0c_ptr_off = gm_table_off + 0x0C * 2
     gm12_ptr_off = gm_table_off + 0x12 * 2
+    if gm12_ptr_off + 2 > 0x7FB0:
+        raise ValueError(f"GameMode table offset 0x{gm12_ptr_off:04X} overlaps SNES internal header!")
     gm0b_orig = struct.unpack_from("<H", rom, gm0b_ptr_off)[0]
     gm0c_orig = struct.unpack_from("<H", rom, gm0c_ptr_off)[0]
     gm12_orig = struct.unpack_from("<H", rom, gm12_ptr_off)[0]

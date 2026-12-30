@@ -36,22 +36,24 @@ from smw_inram_65816 import build_smw_65816_payload  # noqa: E402
 
 def normalize_stock_smw_rom(rom_path: Path, out_clean_path: Path | None = None) -> Path:
     """Accept both 524,288 B (.sfc) and 524,800 B SMC-headered (.smc) stock SMW (USA) ROMs."""
-    raw = rom_path.read_bytes()
-    if len(raw) == spec.SMW_ROM_SIZE + 512:
-        raw = raw[512:]
-        if out_clean_path is not None:
-            out_clean_path.parent.mkdir(parents=True, exist_ok=True)
-            out_clean_path.write_bytes(raw)
-            rom_path = out_clean_path
-    if len(raw) != spec.SMW_ROM_SIZE:
+    st_sz = rom_path.stat().st_size
+    if st_sz not in (spec.SMW_ROM_SIZE, spec.SMW_ROM_SIZE + 512):
         raise ValueError(
-            f"Expected 524,288 B (.sfc) or 524,800 B (.smc) SMW (USA) ROM, got {len(raw):,} B."
+            f"Expected 524,288 B (.sfc) or 524,800 B (.smc) SMW (USA) ROM, got {st_sz:,} B."
         )
+    raw = rom_path.read_bytes()
+    had_smc = len(raw) == spec.SMW_ROM_SIZE + 512
+    if had_smc:
+        raw = raw[512:]
     sha1 = hashlib.sha1(raw).hexdigest()
     if sha1 != spec.SMW_USA_SHA1:
         raise ValueError(
             f"ROM SHA-1 mismatch ({sha1}). Expected stock Super Mario World (USA Rev 0): {spec.SMW_USA_SHA1}"
         )
+    if had_smc and out_clean_path is not None:
+        out_clean_path.parent.mkdir(parents=True, exist_ok=True)
+        out_clean_path.write_bytes(raw)
+        rom_path = out_clean_path
     return rom_path
 
 
@@ -67,6 +69,8 @@ def generate_auto_ace_lua() -> str:
 
     return f"""-- Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com>
 -- SPDX-License-Identifier: MIT
+-- Includes 3,721-poll Yoshi's Island 2 ACE prefix from tewtal/snes-pcm-streaming
+-- (Copyright (c) 2023 Thomas Backmark, MIT License — see THIRD_PARTY_NOTICES.md).
 -- Autonomous Glitch -> SMW-Style 65C816 Splash -> True Endless Human Play (Mesen 2 SNES)
 -- Runs on 100% UNMODIFIED Super Mario World (USA).sfc (0 / 524,288 B ROM patched!)
 
@@ -126,10 +130,10 @@ emu.addMemoryCallback(function(addr)
 end, emu.callbackType.exec, 0x004A15, 0x004A15)
 
 -- 2. Invoke $7F:A000 65C816 Neural Engine + SMW-Style Splash + 4 Biomes/Bosses at GameMode $12 ($00:A59C)
-local forge_done_f = -999
+local armed_for_gm12 = true
 emu.addMemoryCallback(function(addr)
-  if neural_active and (f - forge_done_f) > 12 then
-    forge_done_f = f
+  if neural_active and armed_for_gm12 then
+    armed_for_gm12 = false
     local st = emu.getState()
     local sp = st["cpu.sp"]
     emu.write(sp,     0x00, W)
@@ -164,6 +168,7 @@ emu.addEventCallback(function()
     return -- 100% HUMAN PLAYER CONTROL!
   end
   local gm = emu.read(0x0100, W)
+  if gm == 0x10 or gm == 0x11 then armed_for_gm12 = true end
   local inp = {{}}
   if in_yi2_ace and not ace_done then
     poll_idx = poll_idx + 1
@@ -185,6 +190,7 @@ end, emu.eventType.inputPolled)
 emu.addEventCallback(function()
   f = f + 1
   local gm = emu.read(0x0100, W)
+  if gm == 0x10 or gm == 0x11 then armed_for_gm12 = true end
   local tl = emu.read(0x13BF, W)
   if gm == 0x0E and ow_f == 0 then ow_f = f end
   if (not in_yi2_ace) and ow_f > 0 and gm == 0x14 and tl == 0x2A then
@@ -214,7 +220,10 @@ def main() -> None:
         parser.error("Provide --rom or --emit-lua.")
 
     clean_rom = normalize_stock_smw_rom(args.rom, REPO_ROOT / "roms" / "smw_headerless_clean.sfc")
+    if not args.mesen.exists():
+        raise SystemExit(f"ERROR: Mesen 2 binary not found at {args.mesen} (pass --mesen /path/to/Mesen).")
     lua_path = REPO_ROOT / "roms" / "smw_auto_ace_mesen.lua"
+    lua_path.parent.mkdir(parents=True, exist_ok=True)
     lua_path.write_text(lua_src, encoding="utf-8")
     print(f"[INFO] Launching unmodified {clean_rom.name} in Mesen 2...")
     print("[INFO] Watch autonomous Yoshi's Island 2 ACE -> SMW-Style Splash -> press START to play endless biomes & Boss Stages!")

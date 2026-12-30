@@ -276,9 +276,12 @@ def build_smw_65816_payload(
     a.op(0x8B)                    # PHB
     a.imm8(0xC2, 0x30)            # REP #$30
     a.op(0x48); a.op(0xDA); a.op(0x5A)
+    # Reset PPU mosaic/brightness ($0DAE..$0DB1) on EVERY GM $12 load (neural stages + all 4 Boss Rooms!)
+    a.abs16(0x9C, 0x0DAE)                  # $0DAE=$00, $0DAF=$00
+    a.imm16(0xA9, 0x01F0); a.abs16(0x8D, 0x0DB0)  # $0DB0=$F0, $0DB1=$01
     a.imm8(0xE2, 0x30)            # SEP #$30
 
-    # Guard: only forge horizontal levels with >= 15 screens (skip Yoshi House / Intro!)
+    # Guard: only forge horizontal levels with >= 15 screens (skip Yoshi House / Intro / Boss Rooms!)
     a.imm8(0xA5, spec.SMW_NUM_SCREENS)
     a.imm8(0xC9, spec.SMW_TOTAL_PLAY_SCREENS)
     a.rel8(0xB0, "do_forge")
@@ -288,7 +291,7 @@ def build_smw_65816_payload(
     a.imm8(0xA9, 0x7F); a.op(0x48); a.op(0xAB)  # DBR = $7F
 
     # Cold-boot 4-byte magic check ('S','M','W','3') via shared sub_chk_magic!
-    a.abs16(0x20, "sub_chk_magic"); a.rel8(0xF0, "check_debounce")
+    a.abs16(0x20, "sub_chk_magic"); a.rel8(0xF0, "seed_mix")
 
     a.label("init_state")
     a.imm8(0xC2, 0x20)
@@ -297,19 +300,11 @@ def build_smw_65816_payload(
     a.imm16(0xA9, 0x1990); a.abs16(0x8D, ST_LFSR_LO)   # $90,$19
     a.imm8(0xE2, 0x20)
     a.abs16(0x9C, ST_STAGE_CNT); a.abs16(0x9C, ST_SPLASH_DONE)
-    a.rel8(0x80, "seed_mix")
-
-    a.label("check_debounce")
-    a.imm8(0xA5, spec.SMW_FRAME_COUNTER)
-    a.op(0x38); a.abs16(0xED, ST_LAST_F)
-    a.imm8(0xC9, 8); a.rel8(0xB0, "seed_mix")
-    a.rel16(0x82, "exit_done")
 
     a.label("seed_mix")
     a.op(0x78)
     a.imm8(0xA9, 0x00); a.long24(0x8F, 0x004200)  # NMI OFF during atomic forge
     a.imm8(0xA5, spec.SMW_FRAME_COUNTER)
-    a.abs16(0x8D, ST_LAST_F)
     a.abs16(0x4D, ST_LFSR_LO)
     a.imm8(0x09, 0x01)
     a.abs16(0x8D, ST_LFSR_LO); a.abs16(0x8D, ST_LAST_SEED_LO)
@@ -318,10 +313,11 @@ def build_smw_65816_payload(
     a.abs16(0x4D, ST_STAGE_CNT)
     a.abs16(0x4D, ST_LFSR_HI)
     a.abs16(0x8D, ST_LFSR_HI); a.abs16(0x8D, ST_LAST_SEED_HI)
-    # Saturating stage counter (caps at 255 -> never wraps to 0!)
-    a.abs16(0xAD, ST_STAGE_CNT); a.imm8(0xC9, 0xFF); a.rel8(0xF0, "stg_sat")
+    # Wrap stage counter cleanly (never 0xFF->0; after 255 wrap to 17 = W1-1)
+    a.abs16(0xAD, ST_STAGE_CNT); a.imm8(0xC9, 0xFF); a.rel8(0xD0, "stg_inc")
+    a.imm8(0xA9, 0x10); a.abs16(0x8D, ST_STAGE_CNT)
+    a.label("stg_inc")
     a.abs16(0xEE, ST_STAGE_CNT)
-    a.label("stg_sat")
 
     # ==================================================================
     # PASS 1: PHASE-FREE GRAVITY-ALIGNED BOTTOM-TO-TOP 65C816 NEURAL FORGE
@@ -747,9 +743,8 @@ def build_smw_65816_payload(
     a.op(0x0A); a.op(0x0A); a.op(0x0A); a.op(0x0A)
     a.abs16(0x0D, ST_SCR_IDX)
     a.abs16(0x9D, ST_SPR_BUF); a.op(0xE8)
-    # Shared 8 regular (0..7) + 6 rotating 3-HP Boss Chuck (8..15) sprite lookup!
+    # Shared 8 regular (0..7) + 6 rotating 3-HP Mini-Boss Chuck (8..15) sprite lookup!
     a.abs16(0xAD, ST_COL); a.abs16(0x4D, ST_STAGE_CNT); a.imm8(0x29, 0x07); a.op(0x48)
-    a.abs16(0xAD, ST_STAGE_CNT); a.imm8(0x29, 0x03); a.rel8(0xF0, "en_is_boss")
     a.abs16(0xAD, ST_COL); a.imm8(0xC9, spec.SMW_MINIBOSS_SPAWN_COL); a.rel8(0xF0, "en_is_boss")
     a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 8); a.rel8(0xB0, "en_use_a")
     a.op(0x68); a.imm8(0xA9, spec.SPR_RED_KOOPA); a.rel8(0x80, "en_wr_spr")
@@ -879,8 +874,6 @@ def build_smw_65816_payload(
     # Guarantees GM$13 un-mosaics cleanly to $0DB0=$00 / $0DAE=$0F on Stages 2, 3, 4+!
     a.imm8(0xC2, 0x20)
     a.imm16(0xA9, ST_SPR_BUF); a.imm8(0x85, spec.SMW_SPRITE_PTR_LO)
-    a.abs16(0x9C, 0x0DAE)                  # $0DAE=$00, $0DAF=$00
-    a.imm16(0xA9, 0x01F0); a.abs16(0x8D, 0x0DB0)  # $0DB0=$F0, $0DB1=$01
     a.imm8(0xE2, 0x20)
     a.imm8(0xA9, 0x7F); a.imm8(0x85, spec.SMW_SPRITE_PTR_LO + 2)
 
@@ -920,43 +913,46 @@ def build_smw_65816_payload(
     # Normal stages: reloads Level $0106 (YI2) -> 12-screen Neural Forge!
     # Every 4th stage (x-4, when ST_STAGE_CNT & 3 == 3): warps straight into a
     # REAL 1990 SMW Boss Room! ($0195 Reznor -> $00CC Morton -> $0193 Wendy -> $01C7 Bowser)
+    # Fixes: $1F11/$1F12 high-bit (Morton $00CC + 2P Luigi), $0DAE..$0DB1 1x1 mosaic in Boss Rooms,
+    #        0xFF->0x10 wrap guard, $0DC1/$187A Yoshi clear, $0F31-$0F33 clean 400 timer, $13BF==$2A reset guard.
     # ==================================================================
     a.label("endless_gm0b_hook")
     a.imm8(0xE2, 0x30)
     a.abs16(0x20, "sub_chk_magic"); a.rel8(0xD0, "gm0b_normal")
+    a.long24(0xAF, 0x7E13BF); a.imm8(0xC9, 0x2A); a.rel8(0xD0, "gm0b_normal")
     a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT); a.rel8(0xD0, "gm0b_go")
     a.label("gm0b_normal")
     a.imm8(0xA9, 0x00); a.op(0x6B)
     a.label("gm0b_go")
-    a.op(0x8B); a.op(0xDA); a.op(0x5A)                 # PHB; PHX; PHY
+    a.op(0x8B)                                         # PHB
     a.imm8(0xA9, 0x7E); a.op(0x48); a.op(0xAB)         # DBR = $7E
-    a.imm8(0xA5, 0x95); a.imm8(0x29, 0x1F); a.op(0xAA) # X = Mario screen X clamped < 32
-    a.imm8(0xA9, 0x01); a.abs16(0x8D, 0x1F11); a.abs16(0x8D, 0x141A)
+    a.imm8(0x64, 0x95); a.imm8(0x64, 0x97)             # STZ $95; STZ $97 (always screen 0!)
+    a.imm8(0xA9, 0x01); a.abs16(0x8D, 0x141A)          # Bypass $7E:D000
+    a.abs16(0x9C, 0x19D8)                              # Secondary exit = 0 on screen 0
     # Check if next stage is a real x-4 SMW Boss Room (current ST_STAGE_CNT & 3 == 3)
-    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT)
-    a.op(0xA8)                                         # Y = current stage_cnt
+    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT); a.op(0xA8)
     a.imm8(0x29, 0x03); a.imm8(0xC9, 0x03); a.rel8(0xD0, "gm0b_neural")
-    # Real 1990 SMW Boss Room! Increment ST_STAGE_CNT (3->4, 7->8, 11->12, 15->16) & select boss
-    a.op(0x98); a.op(0x1A); a.long24(0x8F, 0x7F0000 | ST_STAGE_CNT)
-    a.op(0x98); a.op(0x4A); a.op(0x4A); a.imm8(0x29, 0x03); a.op(0xA8)  # Y = boss_idx (0..3)
-    a.op(0xDA); a.op(0x98); a.op(0xAA)                 # PHX; X = boss_idx (0..3)
-    a.long24(0xBF, "tbl_boss_lo"); a.op(0x48)          # PHA (lvl_lo)
-    a.long24(0xBF, "tbl_boss_hi"); a.op(0xA8)          # Y = lvl_hi
-    a.op(0x68); a.op(0xFA)                             # PLA (lvl_lo); PLX (scr)
-    a.abs16(0x9D, 0x19B8)
-    a.op(0x98); a.abs16(0x9D, 0x19D8)
+    # Real 1990 SMW Boss Room! Increment ST_STAGE_CNT (wrap 0xFF -> 0x10 so never 0!)
+    a.op(0x98); a.op(0x1A); a.rel8(0xD0, "gm0b_ncnt")
+    a.imm8(0xA9, 0x10)
+    a.label("gm0b_ncnt")
+    a.long24(0x8F, 0x7F0000 | ST_STAGE_CNT)
+    a.op(0x98); a.op(0x4A); a.op(0x4A); a.imm8(0x29, 0x03); a.op(0xAA)  # X = boss_idx (0..3)
+    a.long24(0xBF, "tbl_boss_lo"); a.abs16(0x8D, 0x19B8)
+    a.long24(0xBF, "tbl_boss_hi"); a.abs16(0x8D, 0x1F11); a.abs16(0x8D, 0x1F12)
+    a.abs16(0x9C, 0x0DC1); a.abs16(0x9C, 0x187A)       # Clear Yoshi carry-over before Boss Room!
     a.rel8(0x80, "gm0b_common")
     a.label("gm0b_neural")
-    a.imm8(0xA9, 0x06); a.abs16(0x9D, 0x19B8)          # Level $0106 (Yoshi's Island 2)
-    a.abs16(0x9E, 0x19D8)                              # Secondary exit = 0
+    a.imm8(0xA9, 0x01); a.abs16(0x8D, 0x1F11); a.abs16(0x8D, 0x1F12)
+    a.imm8(0xA9, 0x06); a.abs16(0x8D, 0x19B8)          # Level $0106 (Yoshi's Island 2)
     a.label("gm0b_common")
     a.imm8(0x64, 0x71)                                 # STZ $0071 (player animation)
-    for zreg in (0x1B93, 0x0109, 0x1425, 0x13CE, 0x1493, 0x0DD5, 0x13C6):
+    for zreg in (0x1B93, 0x0109, 0x1425, 0x13CE, 0x1493, 0x0DD5, 0x13C6, 0x0F32, 0x0F33):
         a.abs16(0x9C, zreg)
     a.imm8(0xA9, 0x2A); a.abs16(0x8D, 0x13BF)          # translevel = $2A
-    a.imm8(0xA9, 0x04); a.abs16(0x8D, 0x0DBE); a.abs16(0x8D, 0x0F31)  # Keep 5 lives + fresh 400 timer for Boss Rooms!
+    a.imm8(0xA9, 0x04); a.abs16(0x8D, 0x0DBE); a.abs16(0x8D, 0x0F31)  # 5 lives + clean 400 timer!
     a.imm8(0xA9, 0x10); a.abs16(0x8D, 0x0100)          # GM $10 -> Load Level!
-    a.op(0x7A); a.op(0xFA); a.op(0xAB)                 # PLY; PLX; PLB
+    a.op(0xAB)                                         # PLB
     a.imm8(0xA9, 0x01); a.op(0x6B)
 
     # Carry=1 if A is solid obstacle (1..5, 7, 8), Carry=0 otherwise
@@ -1087,9 +1083,9 @@ def build_smw_65816_payload(
         raise ValueError(
             f"65C816 payload at ${origin_24:06X} ({len(raw_bytes)} B) crosses 64 KiB bank boundary!"
         )
-    max_wram = spec.SMW_WRAM_STATE_BASE - spec.SMW_WRAM_CODE_BASE
-    if len(raw_bytes) > max_wram:
-        raise ValueError(f"65C816 payload ({len(raw_bytes)} B) exceeds WRAM code pocket ({max_wram} B)")
+    max_bank0e = 3856
+    if len(raw_bytes) > max_bank0e:
+        raise ValueError(f"65C816 payload ({len(raw_bytes)} B) exceeds Bank $0E cave limit ({max_bank0e} B)")
     return SMW65816Payload(
         origin_24=origin_24,
         code_and_data=raw_bytes,
@@ -1142,10 +1138,17 @@ def simulate_smw_stage_python(
 
 
 if __name__ == "__main__":
-    p = build_smw_65816_payload()
-    code_only = p.labels["tbl_w1"] - (p.origin_24 & 0xFFFF)
+    p1 = build_smw_65816_payload()
+    p2 = build_smw_65816_payload()
+    if p1.code_and_data != p2.code_and_data:
+        raise SystemExit("FAIL: Non-deterministic 65C816 assembly!")
+    for s in (0x1990, 0x8AB9, 0xCCCB):
+        lo, hi, rep, edits, _ = simulate_smw_stage_python(s, p1, stage_cnt=1)
+        if len(lo) != 2304 or len(hi) != 2304 or rep.shape != (10, 192):
+            raise SystemExit(f"FAIL: Invalid reference simulation for seed 0x{s:04X}")
+    code_only = p1.labels["tbl_w1"] - (p1.origin_24 & 0xFFFF)
     print(
-        f"Assembled Phase-Free Per-Tile 65C816 SMW Engine @ ${p.origin_24:06X}: "
-        f"{len(p.code_and_data):,} B total ({code_only} B code + 658 B weights + 0 B templates, "
-        f"relocs={len(p.relocs_16)}x16b/{len(p.relocs_24)}x24b)"
+        f"Assembled Phase-Free Per-Tile 65C816 SMW Engine @ ${p1.origin_24:06X}: "
+        f"{len(p1.code_and_data):,} B total ({code_only} B code + 658 B weights + 0 B templates, "
+        f"spare_bank0e={3856 - len(p1.code_and_data)} B, relocs={len(p1.relocs_16)}x16b/{len(p1.relocs_24)}x24b) [deterministic + sim OK]"
     )

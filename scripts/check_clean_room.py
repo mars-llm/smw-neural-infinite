@@ -20,7 +20,10 @@ import zlib
 from pathlib import Path
 
 FORBIDDEN_SHA1 = {
-    "6b47bb75d16514b6a476aa0c73a683a2a4c18765": "Super Mario World (USA) SNES ROM",
+    "6b47bb75d16514b6a476aa0c73a683a2a4c18765": "Super Mario World (USA) Rev 0 SNES ROM",
+    "c05817c5b7df2fbfe631563e0b37237156a8f6b6": "Super Mario World (Japan) Rev 0 SNES ROM",
+    "34452b738282064d68582623b9d7267f1519363d": "Super Mario World (Europe) Rev 0 SNES ROM",
+    "b1d6574c078772e96f9d29c82665868621c37218": "Super Mario World (Europe) Rev 1 SNES ROM",
 }
 FORBIDDEN_CRC32_EXACT_SIZE = {
     (524288, 0xB19ED489): "Super Mario World (USA) 512 KiB LoROM",
@@ -28,6 +31,7 @@ FORBIDDEN_CRC32_EXACT_SIZE = {
 FORBIDDEN_EXTS = {
     ".sfc", ".smc", ".swc", ".fig", ".ips", ".bps", ".ups", ".xdelta",
     ".srm", ".sav", ".zip", ".7z", ".rar", ".tar", ".gz", ".bz2", ".xz",
+    ".png", ".jpg", ".jpeg", ".gif", ".mp4", ".mov", ".webm", ".spc", ".mss", ".mst",
 }
 HEADER_CHECK_EXTS = {".py", ".c", ".h", ".lua", ".sh", ".html", ".js"}
 TEXT_PATH_SCAN_EXTS = HEADER_CHECK_EXTS | {".md", ".txt", ".json", ".yml", ".yaml", ".toml"}

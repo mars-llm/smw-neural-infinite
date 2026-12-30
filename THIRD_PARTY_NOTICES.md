@@ -9,7 +9,8 @@ This repository follows a clean-room policy: no copyrighted Nintendo ROMs, tiles
 
 | Component | Author | License | Source | Modifications |
 | --- | --- | --- | --- | --- |
-| `data/smw_ace_prefix.r16m` (`smw_pcm/smw_base.r16m`, 3,721-poll Yoshi's Island 2 `$4218` ACE prefix) | Thomas Backmark (`tewtal/snes-pcm-streaming`) | MIT License | https://github.com/tewtal/snes-pcm-streaming | Renamed from `smw_base.r16m`; unmodified bytes. |
+| `data/smw_ace_prefix.r16m` (`smw_pcm/smw_base.r16m`, 3,721-poll Yoshi's Island 2 `$4218` ACE prefix) | Thomas Backmark (`tewtal/snes-pcm-streaming`) | MIT License | https://github.com/tewtal/snes-pcm-streaming | Renamed from `smw_base.r16m`; unmodified bytes. Also embedded in `web/smw_auto_ace_mesen.lua`. |
+| Opt-in browser playback (`web/index.html` Play button only, NOT vendored in Git) | `nostalgist@0.17.1` (MIT) + `Snes9x` core (non-commercial license) | MIT / Snes9x Non-Commercial | https://cdn.jsdelivr.net/npm/nostalgist@0.17.1/ | Loaded via SRI-pinned jsDelivr CDN only when user clicks Play. |
 
 ---
 
