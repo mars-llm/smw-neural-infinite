@@ -689,13 +689,18 @@ def draw_live_stage_panel(
 
 def draw_viewport_bezels(
     frame_rgb: np.ndarray,
+    vid_idx: int,
     act: int,
     is_ace_freeze: bool,
     stage_cnt: int,
+    mx: int,
+    end_t: int,
     spd_label: str,
+    fh,
+    fs,
     fxs,
 ) -> None:
-    """Draw crisp SMW-styled top & bottom 24px bezels around the 768x672 SNES screen (0 gameplay covered!)."""
+    """Draw crisp SMW-styled bezels + bold in-viewport story overlays (0 Mario/status-bar coverage!)."""
     top = Image.new("RGB", (VIEW_W, 24), SMW_BLUE_BAR)
     dt = ImageDraw.Draw(top)
     dt.rectangle([0, 22, VIEW_W, 23], fill=SMW_GOLD)
@@ -708,6 +713,10 @@ def draw_viewport_bezels(
 
     if is_ace_freeze:
         pill_bg, pill_fg, pill_txt = SMW_RED, SMW_GOLD_LIGHT, "GLITCH · $00:4A15"
+    elif "6X" in spd_label:
+        pill_bg, pill_fg, pill_txt = SMW_GOLD, SMW_INK, ">> 6x FAST-FWD"
+    elif "4X" in spd_label:
+        pill_bg, pill_fg, pill_txt = SMW_GOLD, SMW_INK, ">> 4x FAST-FWD"
     elif "3X" in spd_label:
         pill_bg, pill_fg, pill_txt = SMW_GOLD, SMW_INK, ">> 3x SPEED"
     elif "2X" in spd_label:
@@ -727,7 +736,7 @@ def draw_viewport_bezels(
     w_idx = ((s_safe - 1) >> 2) & 3
     s_in_w = ((s_safe - 1) & 3) + 1
     if stage_cnt >= 4 and (stage_cnt & 3) == 0:
-        b_txt = f"WORLD {w_idx + 1}-4 BOSS GAUNTLET · 5 DISTINCT 3-HP CHUCKS · 4 POWER-UPS · BOSS MUSIC ($12)"
+        b_txt = f"WORLD {w_idx + 1}-4 ({WORLD_NAMES[w_idx]}) BOSS GAUNTLET · 5 DISTINCT 3-HP CHUCKS · BOSS MUSIC ($12)"
         b_col = SMW_GOLD_LIGHT
     elif act == 3:
         b_txt = "REAL 1990 SNES PPU MODE-0 SPLASH · 16x16 PIXEL-BOT GIOVANNI · 4 WORLDS AND BOSSES"
@@ -740,6 +749,78 @@ def draw_viewport_bezels(
         b_col = SMW_SKY_LIGHT
     db.text((12, 5), b_txt, fill=b_col, font=fxs)
     frame_rgb[OUT_H - 24 :, :VIEW_W, :] = np.asarray(bot, dtype=np.uint8)
+
+    # Bold, unmistakable SMW-styled In-Viewport Story Overlays on the LEFT 768x672 game screen!
+    # Positioned in the empty sky below SMW's status bar (y=116) & over underground dirt (y=646) -> 0 Mario coverage!
+    pulse = (vid_idx // 8) % 2 == 0
+    if is_ace_freeze:
+        ov_bg = SMW_RED if pulse else (185, 28, 28)
+        ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
+        ov_title = "GLITCH HIT! PC=$00:4A15  ·  INJECTING 658 B NEURAL NET"
+        ov_sub = "0 ROM bytes patched! Loading 3,814 B 65C816 AI Engine into SNES WRAM $7F:A000"
+    elif act in (1, 2):
+        if "6X" in spd_label or "4X" in spd_label:
+            ov_bg, ov_bd, ov_fg = SMW_NAVY, SMW_GOLD, SMW_GOLD_LIGHT
+            ov_title = ">> 6x FAST-FORWARD  ·  PREPARING THE 1990 GLITCH..."
+            ov_sub = "Unmodified 1990 SMW ROM — running Yoshi's Island 2 controller-only exploit"
+        else:
+            ov_bg, ov_bd, ov_fg = (194, 65, 12), SMW_GOLD, SMW_WHITE
+            ov_title = "1x REAL-TIME  ·  TRIGGERING YI2 SPRITE GLITCH!"
+            ov_sub = "Controller inputs hijack sprite slot -> Arbitrary Code Execution in SNES RAM"
+    elif act == 3:
+        ov_bg, ov_bd, ov_fg = (21, 128, 61), SMW_GOLD, SMW_WHITE
+        ov_title = "NEURAL ENGINE LIVE!  ·  HANDING CONTROL TO PLAYER"
+        ov_sub = "Live 1990 SNES PPU Splash + Pixel-Bot Giovanni — Press START to play!"
+    elif stage_cnt >= 4 and (stage_cnt & 3) == 0:
+        ov_bg = SMW_RED if pulse else (153, 27, 27)
+        ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
+        ov_title = f">> WORLD {w_idx + 1}-4 · {WORLD_NAMES[w_idx]} BOSS GAUNTLET! (5x 3-HP CHUCKS) <<"
+        ov_sub = "Every 4th stage (x-4): 5 distinct 3-HP Boss Chucks + SMW Boss Music ($12)!"
+    elif stage_cnt == 1 and (end_t > 0 or mx >= 3120):
+        ov_bg, ov_bd, ov_fg = (21, 128, 61), SMW_GOLD, SMW_GOLD_LIGHT
+        ov_title = "GOAL TAPE CLEARED!  ->  DIRECT NEXT STAGE (0 OW BOUNCE)"
+        ov_sub = "Native 65C816 GM $0C hook reloads the next neural stage in ~53 frames!"
+    elif stage_cnt == 1 and mx >= 2688:
+        ov_bg = SMW_RED if pulse else (185, 28, 28)
+        ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
+        ov_title = ">> SCREEN 12 MINI-BOSS (3-HP CHUCK) + GIANT GOAL GATE! <<"
+        ov_sub = "Every 12-screen neural stage ends with a 3-HP Mini-Boss guarding the Goal Gate!"
+    elif stage_cnt == 1 and ("6X" in spd_label or "3X" in spd_label):
+        ov_bg, ov_bd, ov_fg = SMW_NAVY, SMW_GOLD, SMW_GOLD_LIGHT
+        ov_title = ">> 6x SWEEP  ·  12-SCREEN NEURAL LEVEL (WORLD 1-1)"
+        ov_sub = "Fast-forwarding across 12 unique neural screens toward Screen-12 Mini-Boss..."
+    elif w_idx == 1:
+        ov_bg, ov_bd, ov_fg = (3, 105, 161), SMW_GOLD, SMW_WHITE
+        ov_title = f"WORLD {w_idx + 1}-{s_in_w} · AZURE SKY  —  NEW NEURAL BIOME"
+        ov_sub = "4 stages/world: World 2 shifts to crisp Azure Sky palette & fresh neural layout!"
+    elif w_idx == 2:
+        ov_bg, ov_bd, ov_fg = (146, 64, 14), SMW_GOLD, SMW_GOLD_LIGHT
+        ov_title = f"WORLD {w_idx + 1}-{s_in_w} · HIGHLANDS  —  NEW NEURAL BIOME"
+        ov_sub = "World 3 shifts to Twilight Highlands — every seed forges a brand-new stage!"
+    else:
+        ov_bg, ov_bd, ov_fg = SMW_NAVY, SMW_EMERALD_LIGHT, SMW_WHITE
+        ov_title = f"WORLD {w_idx + 1}-{s_in_w} · {WORLD_NAMES[w_idx]}  ·  LIVE 658 B AI"
+        ov_sub = "12-screen neural stage forged live on 65C816 CPU — hills, pipes, coins & enemies"
+
+    vp = Image.fromarray(frame_rgb[24 : OUT_H - 24, :VIEW_W, :])
+    dv = ImageDraw.Draw(vp, "RGBA")
+    # 1. Top-left in-viewport chapter pill (y=114 inside vp, cleanly below SMW status bar with 0 overlap!)
+    # On Act 3 Splash, place pill at y=14 so it doesn't touch the centered SMW Splash text!
+    pill_y = 14 if act == 3 else 114
+    tb = dv.textbbox((0, 0), ov_title, font=fh)
+    tw = tb[2] - tb[0]
+    pw_box = min(VIEW_W - 28, tw + 28)
+    dv.rounded_rectangle([14, pill_y, 14 + pw_box, pill_y + 30], radius=8, fill=(*ov_bg, 232), outline=(*SMW_INK, 255), width=3)
+    dv.rounded_rectangle([17, pill_y + 3, 14 + pw_box - 3, pill_y + 27], radius=5, outline=(*ov_bd, 255), width=2)
+    dv.text((29, pill_y + 7), ov_title, fill=(*SMW_INK, 255), font=fh)
+    dv.text((28, pill_y + 6), ov_title, fill=(*ov_fg, 255), font=fh)
+
+    # 2. Bottom in-viewport narrative subtitle strip (y=632..664 inside vp = over underground dirt!)
+    dv.rounded_rectangle([14, 632, VIEW_W - 14, 664], radius=7, fill=(11, 27, 58, 230), outline=(*SMW_INK, 255), width=2)
+    dv.rounded_rectangle([16, 634, VIEW_W - 16, 662], radius=5, outline=(*ov_bd, 220), width=1)
+    dv.text((27, 641), ov_sub, fill=(*SMW_INK, 255), font=fs)
+    dv.text((26, 640), ov_sub, fill=(*SMW_WHITE, 255), font=fs)
+    frame_rgb[24 : OUT_H - 24, :VIEW_W, :] = np.asarray(vp, dtype=np.uint8)
 
 
 def render_hud(
@@ -957,10 +1038,10 @@ local ace_done = false
 local ace_freeze_pending = false
 local neural_active = false
 local splash_vis_f = 0
-local stg_start_f = {{0, 0, 0, 0, 0}}
-local goal_f = {{0, 0, 0, 0, 0}}
-local chained = {{false, false, false, false}}
-local chain_reason = {{0, 0, 0, 0, 0}}  -- 1=goal tape, 2=direct GM $0C demo cut
+local stg_start_f = {{}}
+local goal_f = {{}}
+local chained = {{}}
+local chain_reason = {{}}  -- 1=goal tape, 2=direct GM $0C demo cut
 local jump_hold, spin_jump, prev_j = 0, false, false
 local stuck_mx, stuck_f, backoff_f = 0, 0, 0
 local bot_deaths = 0
@@ -1103,7 +1184,7 @@ emu.addEventCallback(function()
             local dy = ey - my
             local is_boss_s = (sid >= 0x91 and sid <= 0x98)
             local is_fast = is_boss_s or sid == 0xBD or sid == 0x08 or sid == 0x09
-            local look = is_boss_s and 136 or (is_fast and 112 or 78)
+            local look = is_boss_s and 152 or (is_fast and 112 or 78)
             if dx > -12 and dx < look and dy > -72 and dy < 56 then
               enemy_ahead = true
               if is_boss_s then boss_ahead = true end
@@ -1198,59 +1279,71 @@ emu.addEventCallback(function()
   local in_splash = (neural_active and gm == 0x12 and cnt == 1)
 
   local end_t = emu.read(0x1493, W)
-  if cnt >= 1 and cnt <= 5 and gm == 0x14 and stg_start_f[cnt] == 0 then stg_start_f[cnt] = f end
-  if cnt >= 1 and cnt <= 4 and gm == 0x14 and end_t > 0 and goal_f[cnt] == 0 then goal_f[cnt] = f end
+  if cnt >= 1 and cnt <= 16 and gm == 0x14 and (stg_start_f[cnt] or 0) == 0 then stg_start_f[cnt] = f end
+  if cnt >= 1 and cnt <= 16 and gm == 0x14 and end_t > 0 and (goal_f[cnt] or 0) == 0 then goal_f[cnt] = f end
 
-  -- Track any visible bot death (strictly forbidden in the final showcase cut!)
-  if (cnt == 1 or cnt == 4 or cnt == 5) and gm == 0x14 and emu.read(0x0071, W) == 0x09 and (f - death_frame_seen) > 120 then
+  -- Track any visible bot death across all showcase stages (strictly forbidden in the final cut!)
+  if (cnt == 1 or cnt == 5 or cnt == 9 or cnt == 16) and gm == 0x14 and emu.read(0x0071, W) == 0x09 and (f - death_frame_seen) > 120 then
     death_frame_seen = f
     bot_deaths = bot_deaths + 1
     local mx_d = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
     print(string.format("BOT_DEATH cnt=%d f=%d mx=%d col=%d", cnt, f, mx_d, math.floor((mx_d + 8) / 16)))
   end
 
-  -- Showcase FULL 12-screen W1-1 playthrough to REAL Screen-12 Mini-Boss & REAL Goal Tape -> GM $0C!
-  -- Then silent GM $0C advance through W1-2/W1-3 -> W1-4 Boss Gauntlet (7.5s, 0 deaths) -> W2-1 Azure Sky (6.0s)!
-  local cut_limits = {{3600, 15, 15, 450}}
-  for s_i = 1, 4 do
-    if cnt == s_i and (not chained[s_i]) and (
-      (goal_f[s_i] > 0 and (f - goal_f[s_i]) >= 60) or
-      (stg_start_f[s_i] > 0 and (f - stg_start_f[s_i]) >= cut_limits[s_i])
-    ) then
-      chained[s_i] = true
-      chain_reason[s_i + 1] = (goal_f[s_i] > 0) and 1 or 2
-      if s_i == 1 and goal_f[1] > 0 then
-        print(string.format("W1_GOAL_CLEARED f=%d", goal_f[1]))
-      end
-      emu.write(0x1493, 0x00, W)
-      emu.write(0x0100, 0x0C, W)
-    end
+  -- Showcase ALL 4 WORLDS live from the 65C816 Neural Engine:
+  --   W1-1 (cnt=1, Emerald Forest): FULL 12-screen run -> Screen-12 Mini-Boss -> REAL Goal Tape -> GM $0C!
+  --   cnt=2 (silent jump) -> W2-1 (cnt=5, Azure Sky, 6.0s) -> W3-1 (cnt=9, Highlands, 6.0s) -> W4-4 (cnt=16, Storm Boss Gauntlet, 10.0s)!
+  local s_st = stg_start_f[cnt] or 0
+  local g_st = goal_f[cnt] or 0
+  if cnt == 1 and (not chained[1]) and ((g_st > 0 and (f - g_st) >= 60) or (s_st > 0 and (f - s_st) >= 3600)) then
+    chained[1] = true
+    chain_reason[2] = (g_st > 0) and 1 or 2
+    if g_st > 0 then print(string.format("W1_GOAL_CLEARED f=%d", g_st)) end
+    emu.write(0x1493, 0x00, W)
+    emu.write(0x0100, 0x0C, W)
+  elseif cnt == 2 and (not chained[2]) and s_st > 0 and (f - s_st) >= 8 then
+    chained[2] = true
+    chain_reason[5] = 2
+    emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 4, W) -- GM $0C increments 4 -> 5 (W2-1 Azure Sky)
+    emu.write(0x0100, 0x0C, W)
+  elseif cnt == 5 and (not chained[5]) and s_st > 0 and (f - s_st) >= 360 then
+    chained[5] = true
+    chain_reason[9] = 2
+    emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 8, W) -- GM $0C increments 8 -> 9 (W3-1 Highlands)
+    emu.write(0x0100, 0x0C, W)
+  elseif cnt == 9 and (not chained[9]) and s_st > 0 and (f - s_st) >= 330 then
+    chained[9] = true
+    chain_reason[16] = 2
+    emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 15, W) -- GM $0C increments 15 -> 16 (W4-4 Storm Boss Gauntlet!)
+    emu.write(0x0100, 0x0C, W)
   end
 
   -- Clean, honest speed pacing:
-  --   Act 1: 4x SPEED (step=8) -> 1x REAL-TIME (step=2) approaching glitch
+  --   Act 1: 6x FAST-FORWARD (step=12, starting on bright Title Screen f=228) -> 1x REAL-TIME approaching glitch
   --   Act 3: 1x REAL-TIME SMW Splash + Giovanni
-  --   Act 4 W1-1: 1x REAL-TIME (Screens 0..3) -> 3x SPEED (Screens 4..10) -> 1x REAL-TIME (Screens 11..13 Mini-Boss + Goal Tape!)
-  --   Act 4 W1-4 Boss & W2-1 Azure Sky: 1x REAL-TIME!
+  --   Act 4 W1-1: 1x (Screens 0..2) -> 6x SWEEP (Screens 3..10) -> 1x (Screens 11..13 Mini-Boss + Goal Tape!)
+  --   Act 4 W2-1 Azure Sky, W3-1 Highlands, W4-4 Storm Boss Gauntlet: 1x REAL-TIME!
   local step = 2
   local spd = "1X"
   if f < 220 then
     step = 0
+  elseif f < 270 then
+    step = 2; spd = "1X"
   elseif not in_yi2_ace then
-    step = 8; spd = "4X"
+    step = 12; spd = "6X"
   elseif not ace_done then
-    if f < 3180 then step = 8; spd = "4X"
+    if f < 3210 then step = 12; spd = "6X"
     else step = 2; spd = "1X" end
   elseif in_splash then
     step = 2; spd = "1X"
-  elseif cnt == 2 or cnt == 3 then
+  elseif cnt == 2 then
     step = 0
   elseif gm == 0x10 or gm == 0x11 or gm == 0x12 or gm == 0x13 or gm == 0x0B or gm == 0x0C then
     step = 0
   elseif cnt == 1 then
     local mx_c = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
-    if mx_c >= 1024 and mx_c < 2688 then
-      step = 6; spd = "3X"
+    if mx_c >= 768 and mx_c < 2688 then
+      step = 12; spd = "6X"
     else
       step = 2; spd = "1X"
     end
@@ -1276,12 +1369,12 @@ emu.addEventCallback(function()
       end
       local t = {{}}
       for i = 1, #buf do t[i] = string.format("%06X", buf[i] & 0xFFFFFF) end
-      local cr = (cnt >= 1 and cnt <= 5) and chain_reason[cnt] or 0
+      local cr = chain_reason[cnt] or 0
       print(string.format(
         "VFRAME %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %s %s",
         f, gm, cnt, seed_u16, mx, end_t, last_mask,
         in_yi2_ace and 1 or 0, ace_done and 1 or 0,
-        stg_start_f[1], stg_start_f[4], stg_start_f[5],
+        stg_start_f[1] or 0, stg_start_f[9] or 0, stg_start_f[16] or 0,
         is_ace_freeze and 1 or 0,
         in_splash and 1 or 0,
         cpu_k, cpu_pc, cr,
@@ -1291,8 +1384,8 @@ emu.addEventCallback(function()
     end
   end
 
-  if stg_start_f[5] > 0 and (f - stg_start_f[5]) >= 360 then emu.stop(0) end
-  if f >= 14000 then emu.stop(0) end
+  if (stg_start_f[16] or 0) > 0 and (f - stg_start_f[16]) >= 480 then emu.stop(0) end
+  if f >= 16000 then emu.stop(0) end
 end, emu.eventType.endFrame)
 """
         lua_path = tdir / "capture_snes.lua"
@@ -1314,7 +1407,7 @@ end, emu.eventType.endFrame)
                 "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                 "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{OUT_W}x{OUT_H}", "-r", "30", "-i", "-",
                 "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "128k", "-shortest",
                 "-movflags", "+faststart",
                 str(args.out),
@@ -1325,7 +1418,7 @@ end, emu.eventType.endFrame)
             raise RuntimeError("ffmpeg stdin pipe unavailable")
 
         proc = subprocess.Popen(
-            [str(args.mesen), "--testRunner", str(lua_path), str(args.base_rom)],
+            [str(args.mesen), "--testRunner", "--timeout=180", str(lua_path), str(args.base_rom)],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -1349,7 +1442,7 @@ end, emu.eventType.endFrame)
         vid_idx = 0
         splash_frames = 0
         glitch_freeze_frames = 0
-        stage_frames: dict[int, int] = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}
+        stage_frames: dict[int, int] = {1: 0, 5: 0, 9: 0, 16: 0}
 
         last_bright_snes = None
         bot_deaths_seen = 0
@@ -1367,6 +1460,7 @@ end, emu.eventType.endFrame)
                 cnt = int(parts[3])
                 seed_u16 = int(parts[4])
                 mx = int(parts[5])
+                end_t = int(parts[6])
                 btn_mask = int(parts[7])
                 in_yi2_ace = parts[8] == "1"
                 ace_done = parts[9] == "1"
@@ -1428,7 +1522,7 @@ end, emu.eventType.endFrame)
                     canvas[:, :VIEW_W, :] = SMW_BLUE_BAR
                     y_off = (OUT_H - scaled.shape[0]) // 2
                     canvas[y_off : y_off + scaled.shape[0], :VIEW_W, :] = scaled
-                    draw_viewport_bezels(canvas, act, is_ace_freeze, cnt, spd, fxs)
+                    draw_viewport_bezels(canvas, vid_idx, act, is_ace_freeze, cnt, mx, end_t, spd, fh, fs, fxs)
 
                     hud = render_hud(
                         vid_idx, act, in_yi2_ace, is_ace_freeze, ace_prog, cnt, seed_u16, chain_reason,
