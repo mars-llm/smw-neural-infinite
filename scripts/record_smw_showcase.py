@@ -687,7 +687,7 @@ def draw_live_stage_panel(
 
     # 3. Clean 2-Column Neural Net Logit Strip with live (r, col), h[24] ReLU activity & numeric score
     h_vec = chunk_info.get("h")
-    h_act = int(np.count_nonzero(h_vec > 0)) if h_vec is not None else 0
+    h_act = sum(1 for v in h_vec if v > 0) if h_vec is not None else 0
     cur_c = max(0, min(spec.SMW_FORGE_COLS - 1, (mario_x - 256) // 16))
     cur_r = int(chunk_info.get("r", 8))
     d.text(
