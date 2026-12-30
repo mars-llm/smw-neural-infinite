@@ -766,7 +766,7 @@ def draw_viewport_bezels(
     elif act in (1, 2):
         if "6X" in spd_label or "4X" in spd_label:
             ov_bg, ov_bd, ov_fg = SMW_NAVY, SMW_GOLD, SMW_GOLD_LIGHT
-            ov_title = ">> 6x FAST-FORWARD  ·  PREPARING THE 1990 GLITCH..."
+            ov_title = f">> {spd_label[0]}x FAST-FORWARD  ·  PREPARING THE 1990 GLITCH..."
             ov_sub = "Unmodified 1990 SMW ROM — running Yoshi's Island 2 controller-only exploit"
         else:
             ov_bg, ov_bd, ov_fg = (194, 65, 12), SMW_GOLD, SMW_WHITE
@@ -805,9 +805,9 @@ def draw_viewport_bezels(
         ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
         ov_title = ">> SCREEN 12 MINI-BOSS (3-HP CHUCK) + GIANT GOAL GATE! <<"
         ov_sub = "Every 12-screen neural stage ends with a 3-HP Mini-Boss guarding the Goal Gate!"
-    elif stage_cnt == 1 and ("6X" in spd_label or "3X" in spd_label):
+    elif stage_cnt == 1 and ("6X" in spd_label or "4X" in spd_label or "3X" in spd_label):
         ov_bg, ov_bd, ov_fg = SMW_NAVY, SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = ">> 6x SWEEP  ·  12-SCREEN NEURAL LEVEL (WORLD 1-1)"
+        ov_title = f">> {spd_label[0]}x SWEEP  ·  12-SCREEN NEURAL LEVEL (WORLD 1-1)"
         ov_sub = "Fast-forwarding across 12 unique neural screens toward Screen-12 Mini-Boss..."
     elif w_idx == 1:
         ov_bg, ov_bd, ov_fg = (3, 105, 161), SMW_GOLD, SMW_WHITE
@@ -923,6 +923,52 @@ def render_hud(
     d.text((32, 619), "MESEN 2 SNES · 0 B ROM PATCHED (ACE)", fill=SMW_WHITE, font=fs)
     d.text((32, 645), f"TIME {vid_idx / 30.0:05.2f}s  ·  BIT-EXACT 65C816 AI", fill=SMW_GOLD_LIGHT, font=fxs)
     return np.asarray(img, dtype=np.uint8)
+
+
+def render_chapter_card(
+    badge: str,
+    title: str,
+    sub1: str,
+    sub2: str,
+    accent: tuple[int, int, int],
+    f_lg,
+    f_md,
+    f_sm,
+) -> np.ndarray:
+    """Crisp 1.5s SMW-styled Chapter Transition Card (1280x720) for smooth, zero-confusion pacing."""
+    bg = Image.new("RGB", (OUT_W, OUT_H), (82, 162, 246))
+    draw_smw_sky_ground(bg, OUT_W, OUT_H, left_seam=False)
+    d = ImageDraw.Draw(bg)
+
+    draw_smw_box(d, 150, 140, OUT_W - 150, OUT_H - 160, fill=SMW_NAVY, border=SMW_GOLD, rivets=True)
+
+    # Top accent pill badge (centered)
+    bb = d.textbbox((0, 0), badge, font=f_md)
+    bw = (bb[2] - bb[0]) + 44
+    bx0 = (OUT_W - bw) // 2
+    d.rounded_rectangle([bx0, 184, bx0 + bw, 224], radius=10, fill=accent, outline=SMW_INK, width=3)
+    d.rounded_rectangle([bx0 + 3, 187, bx0 + bw - 3, 221], radius=7, outline=SMW_GOLD, width=2)
+    draw_outlined_text(d, (bx0 + 22, 193), badge, SMW_GOLD_LIGHT, f_md)
+
+    # Main Chapter Title (centered)
+    tb = d.textbbox((0, 0), title, font=f_lg)
+    tw = tb[2] - tb[0]
+    draw_outlined_text(d, ((OUT_W - tw) // 2, 266), title, SMW_WHITE, f_lg)
+
+    # Divider line
+    d.rectangle([240, 318, OUT_W - 240, 322], fill=SMW_GOLD)
+
+    # Two clear narrative lines (centered)
+    s1b = d.textbbox((0, 0), sub1, font=f_md)
+    draw_outlined_text(d, ((OUT_W - (s1b[2] - s1b[0])) // 2, 356), sub1, SMW_GOLD_LIGHT, f_md)
+    s2b = d.textbbox((0, 0), sub2, font=f_sm)
+    draw_outlined_text(d, ((OUT_W - (s2b[2] - s2b[0])) // 2, 404), sub2, SMW_SKY_LIGHT, f_sm)
+
+    # Decorative stars & Pixel-Bot Giovanni at bottom of card
+    draw_pixel_sprite(d, 526, 466, STAR_ART, STAR_PAL, px=3)
+    draw_pixel_sprite(d, 616, 456, GIOVANNI_ART, GIOVANNI_PAL, px=3)
+    draw_pixel_sprite(d, 728, 466, STAR_ART, STAR_PAL, px=3)
+    return np.asarray(bg, dtype=np.uint8)
 
 
 def render_end_card(
@@ -1375,9 +1421,9 @@ emu.addEventCallback(function()
   elseif f < 270 then
     step = 2; spd = "1X"
   elseif not in_yi2_ace then
-    step = 12; spd = "6X"
+    step = 8; spd = "4X"
   elseif not ace_done then
-    if f < 3210 then step = 12; spd = "6X"
+    if f < 3210 then step = 8; spd = "4X"
     else step = 2; spd = "1X" end
   elseif in_splash then
     step = 2; spd = "1X"
@@ -1387,8 +1433,8 @@ emu.addEventCallback(function()
     step = 0
   elseif cnt == 1 then
     local mx_c = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
-    if mx_c >= 768 and mx_c < 2688 then
-      step = 12; spd = "6X"
+    if mx_c >= 1024 and mx_c < 2688 then
+      step = 8; spd = "4X"
     else
       step = 2; spd = "1X"
     end
@@ -1495,6 +1541,73 @@ end, emu.eventType.endFrame)
         last_bright_snes = None
         bot_deaths_seen = 0
         w1_goal_cleared = False
+        chapter_shown: set[str] = set()
+
+        CHAPTER_DEFS = {
+            "act1": (
+                "CHAPTER 1 · 1990 STOCK ROM",
+                "PREPARING THE YOSHI'S ISLAND 2 GLITCH",
+                "0 ROM bytes patched — pure controller inputs hijack a 1990 sprite slot",
+                "Fast-forwarding to Arbitrary Code Execution (PC = $00:4A15)...",
+                SMW_BLUE_BAR,
+            ),
+            "stg1": (
+                "CHAPTER 2 · WORLD 1-1 (EMERALD FOREST)",
+                "12-SCREEN NEURAL STAGE — 100% PLAYABLE!",
+                "2,304 Map16 tiles forged live on the 65C816 CPU by a 658 B Neural Net",
+                "Full uncut run: rolling hills, canyon pits, pipes, Mini-Boss & Goal Tape!",
+                (21, 128, 61),
+            ),
+            "stg4": (
+                "CHAPTER 3 · WORLD 1-4 MID-BOSS",
+                "REZNOR FORTRESS ($0195) — REAL 1990 BOSS!",
+                "Native 65C816 GM $0C hook chains every 4th stage into a real SMW Boss Room",
+                "4 fire-breathing Reznor dinosaurs on the rotating wheel over boiling lava!",
+                SMW_RED,
+            ),
+            "stg5": (
+                "CHAPTER 4 · WORLD 2-1 (AZURE SKY)",
+                "NEW BIOME · NEW SEED · NEW NEURAL LEVEL",
+                "After the Boss, our 65C816 hook returns seamlessly to World 2 (0 OW bounce)",
+                "Fresh 16-bit LFSR seed -> completely different hills, pits, pipes & enemies!",
+                (3, 105, 161),
+            ),
+            "stg8": (
+                "CHAPTER 5 · WORLD 2-4 CASTLE BOSS",
+                "MORTON KOOPA JR. ($00CC) — REAL 1990 BOSS!",
+                "Boss rotation advances natively: Reznor -> Morton -> Wendy -> Bowser",
+                "Wall-climbing Koopaling battle running natively on the 1990 SNES engine!",
+                SMW_RED,
+            ),
+            "stg9": (
+                "CHAPTER 6 · WORLD 3-1 (MISTY HIGHLANDS)",
+                "NEW BIOME · GOLDEN HIGHLAND TOPOLOGY",
+                "Every 4 stages shifts to a new World palette, music & fresh neural stage",
+                "Verified 32/32 (100%) Big-Mario BFS playable · 384/384 unique screens!",
+                (146, 64, 14),
+            ),
+            "stg16": (
+                "CHAPTER 7 · WORLD 4-4 FINAL BOSS",
+                "BOWSER'S ROOFTOP ($01C7) — ENDLESS LOOP!",
+                "Real 1990 Bowser descending in his Clown Car on Bowser's Rooftop",
+                "Beat Bowser -> loop seamlessly into World 5+ forever!",
+                SMW_RED,
+            ),
+        }
+
+        def emit_chapter(key: str) -> None:
+            nonlocal vid_idx
+            if key in chapter_shown:
+                return
+            chapter_shown.add(key)
+            badge, title, s1, s2, acc = CHAPTER_DEFS[key]
+            card = render_chapter_card(badge, title, s1, s2, acc, f_lg, f_md, f_sm)
+            card_bytes = card.tobytes()
+            for _ in range(45):  # 1.5s calm, readable SMW chapter card
+                ff.stdin.write(card_bytes)
+                vid_idx += 1
+
+        emit_chapter("act1")
 
         for line in proc.stdout:
             if line.startswith(("ACE_EVT ", "FORGE_EVT ", "BOT_DEATH ", "W1_GOAL_CLEARED ")):
@@ -1554,6 +1667,8 @@ end, emu.eventType.endFrame)
                 if in_splash:
                     splash_frames += 1
                 elif act == 4 and cnt in stage_frames:
+                    if stage_frames[cnt] == 0 and f"stg{cnt}" in CHAPTER_DEFS:
+                        emit_chapter(f"stg{cnt}")
                     stage_frames[cnt] += 1
 
                 cur_chunk = max(0, min(len(chunks) - 1, (mx - 256) // 64)) if (chunks and mx >= 256) else 0

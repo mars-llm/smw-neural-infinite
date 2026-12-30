@@ -809,10 +809,10 @@
         for (const col of [0, 1, cols - 2, cols - 1]) {
           for (let r = 0; r < 9; r++) grid[r][col] = 0;
         }
-        // Step 1b: Guaranteed Screen-12 Mini-Boss on EVERY stage (179 Power-Up + 184 Chuck)
-        //          + 5-Boss Gauntlet on every 4th stage (x-4: extra Power-Ups 11,67,123 & Bosses 36,73,110,147)
-        const pwrCols = isBoss ? [11, 67, 123, 179] : [179];
-        const spwCols = isBoss ? [36, 73, 110, 147, 184] : [184];
+        // Step 1b: Guaranteed Screen-12 Mini-Boss on EVERY neural stage (179 Power-Up + 184 Chuck;
+        //          every 4th stage x-4 warps natively to real 1990 SMW Boss Rooms: Reznor/Morton/Wendy/Bowser!)
+        const pwrCols = [179];
+        const spwCols = [184];
         for (const col of [...pwrCols, ...spwCols]) {
           for (const nc of [col - 1, col + 1]) {
             for (let r = 0; r < 9; r++) if (grid[r][nc] === 7) grid[r][nc] = 0;

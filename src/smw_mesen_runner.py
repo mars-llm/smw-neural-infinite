@@ -308,7 +308,7 @@ def main() -> None:
                 world = ((cnt - 1) >> 2) & 3
                 exp_bg = (0, 1, 2, 5)[world]
                 exp_sky = (7, 1, 2, 5)[world]
-                exp_mus = spec.SMW_MUSIC_BOSS if (cnt & 3) == 0 else (0x02, 0x01, 0x08, 0x06)[world]
+                exp_mus = (0x02, 0x01, 0x08, 0x06)[world]
                 exp_mb = (
                     spec.SPR_PUNTIN_CHUCK, spec.SPR_CHARGIN_CHUCK, spec.SPR_SPLITTIN_CHUCK,
                     spec.SPR_BOUNCIN_CHUCK, spec.SPR_CLAPIN_CHUCK, spec.SPR_PITCHIN_CHUCK,
