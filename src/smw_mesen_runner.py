@@ -256,16 +256,15 @@ def main() -> None:
     payload = build_smw_65816_payload(origin_24=spec.SMW_WRAM_CODE_BASE)
     lua_src = generate_mesen_smw_lua(payload.code_and_data, payload.origin_24)
 
-    with tempfile.NamedTemporaryFile("w", suffix=".lua", delete=False) as tf:
-        tf.write(lua_src)
-        lua_path = Path(tf.name)
-
-    try:
+    with tempfile.TemporaryDirectory(prefix="smw_mode1_") as td:
+        lua_path = Path(td) / "verify_mode1.lua"
+        lua_path.write_text(lua_src, encoding="utf-8")
         proc = subprocess.run(
-            [str(args.mesen), "--testRunner", str(lua_path), str(args.rom)],
+            [str(args.mesen), "--testRunner", "--timeout=180", str(lua_path), str(args.rom)],
             capture_output=True,
             text=True,
             check=False,
+            timeout=210,
         )
         forged_stages: list[tuple[bytes, bytes]] = []
         mosaic_checked = 0
@@ -348,8 +347,6 @@ def main() -> None:
         print(f"UNIQUENESS, MOSAIC ($0DB0=0 x5), 4-STAGES/WORLD & MINI-BOSS PASS: {len(forged_stages)} distinct 12-screen stages verified (W1-1..W1-4 + W2-1, 0 stray tiles, FG=$00)!")
         if proc.returncode != 0:
             raise SystemExit(proc.returncode)
-    finally:
-        lua_path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

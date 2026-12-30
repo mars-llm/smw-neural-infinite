@@ -685,8 +685,17 @@ def draw_live_stage_panel(
         px = int(mx0 + prog * map_w)
         d.polygon([(px, my0 - 1), (px - 7, my0 - 11), (px + 7, my0 - 11)], fill=SMW_RED, outline=SMW_GOLD)
 
-    # 3. Clean 2-Column Neural Net Logit Strip (6 key classes)
-    d.text((x0 + 22, y0 + 216), "658 B PER-TILE NEURAL NET (EXACT SEED REPLAY)", fill=SMW_SKY_LIGHT, font=fxs)
+    # 3. Clean 2-Column Neural Net Logit Strip with live (r, col), h[24] ReLU activity & numeric score
+    h_vec = chunk_info.get("h")
+    h_act = int(np.count_nonzero(h_vec > 0)) if h_vec is not None else 0
+    cur_c = max(0, min(spec.SMW_FORGE_COLS - 1, (mario_x - 256) // 16))
+    cur_r = int(chunk_info.get("r", 8))
+    d.text(
+        (x0 + 22, y0 + 216),
+        f"658 B MLP (r={cur_r}, col={cur_c:03d}) · h[24]={h_act}/24 ReLU",
+        fill=SMW_SKY_LIGHT,
+        font=fxs,
+    )
     logits = chunk_info["logits"]
     winner = chunk_info["cls"]
     l_min, l_max = min(logits), max(logits)
@@ -710,6 +719,8 @@ def draw_live_stage_panel(
         bw = max(8, int(((logits[c] - l_min) / span) * bar_w))
         d.rounded_rectangle([bx, cy + 5, bx + bar_w, cy + 17], radius=4, fill=SMW_NAVY_DEEP, outline=(71, 85, 105))
         d.rounded_rectangle([bx, cy + 5, bx + bw, cy + 17], radius=4, fill=CLASS_COLORS[c] if is_win else (82, 112, 162))
+        if is_win:
+            d.text((bx + bar_w - 30, cy + 4), f"{int(logits[c]):+d}", fill=SMW_WHITE, font=fxs)
 
     # Footer badge inside card
     d.rounded_rectangle([x0 + 18, y0 + h_box - 42, x0 + w - 18, y0 + h_box - 14], radius=6, fill=SMW_NAVY_DEEP, outline=accent, width=1)

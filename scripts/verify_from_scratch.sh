@@ -84,26 +84,22 @@ for s in (0x1939, 0x12AB, 0x4D57):
     out[f"N_{s}"] = rep.tolist()
 print(json.dumps(out))
 ' > "$WORK/py_stages_3seeds.json"
-    node - "$ROM_PATH" "$WORK/smw_patched.sfc" "web/smw_patch_payload.bin" "web/index.html" "$WORK/py_stages_3seeds.json" <<'JS'
+    node - "$ROM_PATH" "$WORK/smw_patched.sfc" "web/smw_patch_payload.bin" "$WORK/py_stages_3seeds.json" <<'JS'
 const fs = require("fs");
-const [romPath, pyOutPath, bundlePath, htmlPath, stagesJsonPath] = process.argv.slice(2);
-const html = fs.readFileSync(htmlPath, "utf8");
-const mPatch = html.match(/function parseBundle[\s\S]*?function patchSmwBytes[\s\S]*?\n      \}/);
-const mStage = html.match(/function runExactPerTileNeuralStage[\s\S]*?\n      \}/);
-if (!mPatch || !mStage) throw new Error("SMW2 JS functions not found in web/index.html");
-const run = new Function("buf", "raw", mPatch[0] + "\n" + mStage[0] + `
-  const bundle = parseBundle(buf);
-  const patched = patchSmwBytes(bundle, raw).out;
-  let doubleRejected = false;
-  try { patchSmwBytes(bundle, patched); } catch (e) { doubleRejected = true; }
-  const stages = {};
-  for (const s of [0x1939, 0x12AB, 0x4D57]) {
-    stages["N_" + s] = runExactPerTileNeuralStage(s, bundle.weights).map((r) => Array.from(r));
-  }
-  return { patched, doubleRejected, stages };
-`);
+const path = require("path");
+const { parseBundle, patchSmwBytes, runExactPerTileNeuralStage } = require(path.resolve("web/smw_neural_core.js"));
+const [romPath, pyOutPath, bundlePath, stagesJsonPath] = process.argv.slice(2);
 const b = fs.readFileSync(bundlePath);
-const res = run(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), new Uint8Array(fs.readFileSync(romPath)));
+const bundle = parseBundle(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+const raw = new Uint8Array(fs.readFileSync(romPath));
+const patched = patchSmwBytes(bundle, raw).out;
+let doubleRejected = false;
+try { patchSmwBytes(bundle, patched); } catch (e) { doubleRejected = true; }
+const stages = {};
+for (const s of [0x1939, 0x12AB, 0x4D57]) {
+  stages["N_" + s] = runExactPerTileNeuralStage(s, bundle.weights).map((r) => Array.from(r));
+}
+const res = { patched, doubleRejected, stages };
 const pyOut = new Uint8Array(fs.readFileSync(pyOutPath));
 if (!res.doubleRejected) throw new Error("JS double-patch guard failed!");
 if (res.patched.length !== pyOut.length) throw new Error("Length mismatch");
