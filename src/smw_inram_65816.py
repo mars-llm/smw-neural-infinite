@@ -178,7 +178,10 @@ class Asm65816:
         self.labels.clear()
         for kind, arg in self.ops:
             if kind == "LABEL":
-                self.labels[str(arg)] = pc
+                lbl = str(arg)
+                if lbl in self.labels:
+                    raise ValueError(f"Duplicate 65C816 label: {lbl}")
+                self.labels[lbl] = pc
             elif kind == "RAW":
                 pc += len(arg)  # type: ignore[arg-type]
             elif kind in ("ABS16", "REL16"):
@@ -929,7 +932,8 @@ def build_smw_65816_payload(
     a.imm8(0x64, 0x95); a.imm8(0x64, 0x97)             # STZ $95; STZ $97 (always screen 0!)
     a.imm8(0xA9, 0x01); a.abs16(0x8D, 0x141A)          # Bypass $7E:D000
     a.abs16(0x9C, 0x19D8)                              # Secondary exit = 0 on screen 0
-    # Distinguish Goal/Boss clear ($0DD5 in 1..$7F) vs Death ($0DD5 == 0 or >= $80)!
+    # Distinguish Bowser Ending (GM $18 -> advance to W5-1!), Goal/Boss clear ($0DD5 in 1..$7F), vs Death!
+    a.abs16(0xAD, 0x0100); a.imm8(0xC9, 0x18); a.rel8(0xF0, "gm0b_neural")
     a.abs16(0xAD, 0x0DD5); a.rel8(0xF0, "gm0b_died"); a.rel8(0x30, "gm0b_died")
     # Cleared! If (Y & 3) == 3 -> advance cnt (wrap 0xFF->0x10) & warp to real x-4 SMW Boss Room!
     a.op(0x98); a.imm8(0x29, 0x03); a.imm8(0xC9, 0x03); a.rel8(0xD0, "gm0b_neural")
@@ -956,7 +960,7 @@ def build_smw_65816_payload(
     a.label("gm0b_common")
     a.abs16(0x8D, 0x1F11); a.abs16(0x8D, 0x1F12); a.abs16(0x8C, 0x19B8)
     a.imm8(0x64, 0x71)                                 # STZ $0071 (player animation)
-    for zreg in (0x1B93, 0x0109, 0x1425, 0x13CE, 0x1493, 0x0DD5, 0x13C6, 0x0F32, 0x0F33):
+    for zreg in (0x1B93, 0x1425, 0x13CE, 0x1493, 0x0DD5, 0x13C6, 0x0F32, 0x0F33):
         a.abs16(0x9C, zreg)
     a.imm8(0xA9, 0x2A); a.abs16(0x8D, 0x13BF)          # translevel = $2A
     a.imm8(0xA9, 0x04); a.abs16(0x8D, 0x0DBE); a.abs16(0x8D, 0x0F31)  # 5 lives + clean 400 timer!
@@ -1068,12 +1072,12 @@ def build_smw_65816_payload(
     a.label("tbl_tile_hi"); a.raw([(t >> 8) & 0xFF for t in TILE_LUT_16])
     # Exact SMW sprite Y bytes for r=0..8 (smw_row = 15 + r -> 15..23, ground=$71!)
     a.label("tbl_en_y"); a.raw([(((15 + r) & 0x0F) << 4) | (((15 + r) >> 4) & 0x01) for r in range(9)])
-    # Verified 100% clean-GFX regular enemies (0..7) & all 6 3-HP Boss Chucks (8..15) in stock YI2 ($1931=$00)
+    # Verified 100% clean-GFX regular enemies (0..7) & all 6 3-HP Boss Chucks at reachable indices {1,2,3,5,6,7}
     a.label("tbl_enemies"); a.raw([
         spec.SPR_GREEN_KOOPA, spec.SPR_RED_KOOPA, spec.SPR_BLUE_KOOPA, spec.SPR_YELLOW_KOOPA,
         spec.SPR_FLYING_PARA, spec.SPR_BOUNCING_PARA, spec.SPR_GOOMBA, spec.SPR_SLIDING_KOOPA,
-        spec.SPR_PUNTIN_CHUCK, spec.SPR_CHARGIN_CHUCK, spec.SPR_SPLITTIN_CHUCK, spec.SPR_BOUNCIN_CHUCK,
-        spec.SPR_CLAPIN_CHUCK, spec.SPR_PITCHIN_CHUCK, spec.SPR_PUNTIN_CHUCK, spec.SPR_CHARGIN_CHUCK,
+        spec.SPR_PUNTIN_CHUCK, spec.SPR_PUNTIN_CHUCK, spec.SPR_CHARGIN_CHUCK, spec.SPR_SPLITTIN_CHUCK,
+        spec.SPR_CHARGIN_CHUCK, spec.SPR_BOUNCIN_CHUCK, spec.SPR_CLAPIN_CHUCK, spec.SPR_PITCHIN_CHUCK,
     ])
     # Verified safe World palettes ($192F=0 always!) & World Music ($12 Boss Music overrides every x-4 stage)
     a.label("tbl_biome_bg");  a.raw([0, 1, 2, 5])

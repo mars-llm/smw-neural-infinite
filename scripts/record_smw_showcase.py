@@ -484,7 +484,7 @@ def draw_smw_injection_panel(
         ribbon_fg = SMW_GOLD_LIGHT
         headline = "UNMODIFIED 1990 SMW (USA)"
         line1 = "Stock cartridge boots clean in Mesen 2."
-        line2 = "Fast-forwarding 3x to Yoshi's Island 2..."
+        line2 = "Fast-forwarding 4x to Yoshi's Island 2..."
 
     draw_smw_box(d, x0, y0, x0 + w, y0 + h_box, fill=SMW_NAVY, border=border_col, rivets=True)
 
@@ -685,10 +685,10 @@ def draw_live_stage_panel(
         px = int(mx0 + prog * map_w)
         d.polygon([(px, my0 - 1), (px - 7, my0 - 11), (px + 7, my0 - 11)], fill=SMW_RED, outline=SMW_GOLD)
 
-    # 3. Clean 2-Column Neural Net Logit Strip with live (r, col), h[24] ReLU activity & numeric score
+    # 3. Clean 2-Column Neural Net Logit Strip with live (r, col), h[24] ReLU activity & WCAG-AA score
     h_vec = chunk_info.get("h")
     h_act = sum(1 for v in h_vec if v > 0) if h_vec is not None else 0
-    cur_c = max(0, min(spec.SMW_FORGE_COLS - 1, (mario_x - 256) // 16))
+    cur_c = int(chunk_info.get("col", max(0, min(spec.SMW_FORGE_COLS - 1, (mario_x - 256) // 16))))
     cur_r = int(chunk_info.get("r", 8))
     d.text(
         (x0 + 22, y0 + 216),
@@ -720,7 +720,7 @@ def draw_live_stage_panel(
         d.rounded_rectangle([bx, cy + 5, bx + bar_w, cy + 17], radius=4, fill=SMW_NAVY_DEEP, outline=(71, 85, 105))
         d.rounded_rectangle([bx, cy + 5, bx + bw, cy + 17], radius=4, fill=CLASS_COLORS[c] if is_win else (82, 112, 162))
         if is_win:
-            d.text((bx + bar_w - 30, cy + 4), f"{int(logits[c]):+d}", fill=SMW_WHITE, font=fxs)
+            d.text((bx + bar_w - 30, cy + 4), f"{int(logits[c]):+d}", fill=SMW_INK, font=fxs)
 
     # Footer badge inside card
     d.rounded_rectangle([x0 + 18, y0 + h_box - 42, x0 + w - 18, y0 + h_box - 14], radius=6, fill=SMW_NAVY_DEEP, outline=accent, width=1)

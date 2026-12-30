@@ -180,6 +180,7 @@ emu.addMemoryCallback(function()
     in_forge = true
     local st = emu.getState()
     forge_start_cyc = st["cpu.cycleCount"] or 0
+    forge_start_mclk = st["masterClock"] or 0
     local sp = st["cpu.sp"]
     emu.write(sp, 0x00, W); sp = sp - 1
     emu.write(sp, 0xA5, W); sp = sp - 1
@@ -192,6 +193,7 @@ emu.addMemoryCallback(function()
     in_forge = false
     local st = emu.getState()
     last_forge_cyc = (st["cpu.cycleCount"] or 0) - forge_start_cyc
+    last_forge_mclk = (st["masterClock"] or 0) - forge_start_mclk
     stages = stages + 1
     last_stage_f = f
     local seed_lo = emu.read(0x10000 + 0x{ST_LAST_SEED_LO:04X}, W)
@@ -207,8 +209,8 @@ emu.addMemoryCallback(function()
     local stray = check_stray_tiles()
     local lo_hex, hi_hex = dump_forged_map16()
     print(string.format(
-      "SMW_FORGE stage=%d f=%d cycles=%d seed=$%02X%02X lfsr_end=$%02X%02X cnt=%d mus=$%02X bg=$%02X fg=$%02X sky=$%02X mb=$%02X stray=%d lo=%s hi=%s",
-      stages, f, last_forge_cyc, seed_hi, seed_lo, lfsr_hi, lfsr_lo, stg_cnt, mus, bg_pal, fg_pal, sky_pal, mb_spr, stray, lo_hex, hi_hex
+      "SMW_FORGE stage=%d f=%d cycles=%d mclk=%d seed=$%02X%02X lfsr_end=$%02X%02X cnt=%d mus=$%02X bg=$%02X fg=$%02X sky=$%02X mb=$%02X stray=%d lo=%s hi=%s",
+      stages, f, last_forge_cyc, last_forge_mclk, seed_hi, seed_lo, lfsr_hi, lfsr_lo, stg_cnt, mus, bg_pal, fg_pal, sky_pal, mb_spr, stray, lo_hex, hi_hex
     ))
   end
 end, emu.callbackType.exec, 0x00A59C)
@@ -284,6 +286,7 @@ def main() -> None:
                 seed_u16 = int(parts["seed"].lstrip("$"), 16)
                 lfsr_end = int(parts["lfsr_end"].lstrip("$"), 16)
                 cycles = int(parts["cycles"])
+                mclk = int(parts.get("mclk", "0"))
                 mus = int(parts["mus"].lstrip("$"), 16)
                 bg_pal = int(parts["bg"].lstrip("$"), 16)
                 fg_pal = int(parts["fg"].lstrip("$"), 16)
@@ -309,9 +312,9 @@ def main() -> None:
                 exp_sky = (7, 1, 2, 5)[world]
                 exp_mus = (0x02, 0x01, 0x08, 0x06)[world]
                 exp_mb = (
-                    spec.SPR_PUNTIN_CHUCK, spec.SPR_CHARGIN_CHUCK, spec.SPR_SPLITTIN_CHUCK,
-                    spec.SPR_BOUNCIN_CHUCK, spec.SPR_CLAPIN_CHUCK, spec.SPR_PITCHIN_CHUCK,
-                    spec.SPR_PUNTIN_CHUCK, spec.SPR_CHARGIN_CHUCK,
+                    spec.SPR_PUNTIN_CHUCK, spec.SPR_PUNTIN_CHUCK, spec.SPR_CHARGIN_CHUCK,
+                    spec.SPR_SPLITTIN_CHUCK, spec.SPR_CHARGIN_CHUCK, spec.SPR_BOUNCIN_CHUCK,
+                    spec.SPR_CLAPIN_CHUCK, spec.SPR_PITCHIN_CHUCK,
                 )[(spec.SMW_MINIBOSS_SPAWN_COL ^ cnt) & 7]
                 if (bg_pal, sky_pal, mus) != (exp_bg, exp_sky, exp_mus):
                     raise SystemExit(
@@ -321,7 +324,7 @@ def main() -> None:
                 if mb_spr != exp_mb:
                     raise SystemExit(f"MINI-BOSS FAIL stage {cnt}: got sprite ${mb_spr:02X}, exp ${exp_mb:02X}!")
                 forged_stages.append((lo_bytes, hi_bytes))
-                ms = cycles / 21_477.272  # SNES NTSC master clock = 21.477272 MHz
+                ms = (mclk if mclk > 0 else cycles * 8) / 21_477.272  # SNES NTSC master clock = 21.477272 MHz
                 n_pits = int((grid[9, :] == spec.CLS_SKY).sum())
                 n_pipes = int((grid == spec.CLS_PIPE_L).sum())
                 n_pwr = int((grid == spec.CLS_Q_PWR).sum())
@@ -329,7 +332,7 @@ def main() -> None:
                 print(
                     f"  -> SMW Stage {cnt}{tag} PER-TILE EXACT-SEED PARITY PASS "
                     f"({len(lo_bytes):,}/{len(lo_bytes):,} Map16 tiles = {len(lo_bytes)*2:,} B, seed=0x{seed_u16:04X}, "
-                    f"lfsr_end=0x{lfsr_end:04X}, {cycles:,} cyc = {ms:.2f} ms, mus=$%02X, bg=%d/sky=%d, mb=$%02X, stray=0, "
+                    f"lfsr_end=0x{lfsr_end:04X}, {mclk:,} mclk ({cycles:,} cpu cyc) = {ms/1000.0:.2f} s, mus=$%02X, bg=%d/sky=%d, mb=$%02X, stray=0, "
                     f"edits={edits}/{spec.SMW_TOTAL_NEURAL_TILES}, pipes={n_pipes}, powerups={n_pwr}, pits={n_pits})"
                     % (mus, bg_pal, sky_pal, mb_spr)
                 )

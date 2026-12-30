@@ -130,8 +130,9 @@ def discover_smw_layout(rom: bytes, payload_len: int) -> SMWRomLayout:
     gm0b_ptr_off = gm_table_off + 0x0B * 2
     gm0c_ptr_off = gm_table_off + 0x0C * 2
     gm12_ptr_off = gm_table_off + 0x12 * 2
-    if gm12_ptr_off + 2 > 0x7FB0:
-        raise ValueError(f"GameMode table offset 0x{gm12_ptr_off:04X} overlaps SNES internal header!")
+    gm18_ptr_off = gm_table_off + 0x18 * 2
+    if gm18_ptr_off + 2 > 0x7FB0:
+        raise ValueError(f"GameMode table offset 0x{gm18_ptr_off:04X} overlaps SNES internal header!")
     gm0b_orig = struct.unpack_from("<H", rom, gm0b_ptr_off)[0]
     gm0c_orig = struct.unpack_from("<H", rom, gm0c_ptr_off)[0]
     gm12_orig = struct.unpack_from("<H", rom, gm12_ptr_off)[0]
@@ -277,6 +278,7 @@ def patch_smw_rom(base_rom_raw: bytes, weights_path: Path | None = None) -> byte
     struct.pack_into("<H", out, layout.gm12_ptr_off, layout.bank0_tramp_addr)
     struct.pack_into("<H", out, layout.gm0b_ptr_off, layout.bank0_tramp_addr + 7)
     struct.pack_into("<H", out, layout.gm0c_ptr_off, layout.bank0_tramp_addr + 16)
+    struct.pack_into("<H", out, layout.gm12_ptr_off + (0x18 - 0x12) * 2, layout.bank0_tramp_addr + 7)
     comp, csum = update_snes_lorom_checksum(out)
     hdr_note = " (stripped 512 B SMC header)" if stripped else ""
     print(

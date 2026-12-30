@@ -129,8 +129,8 @@ def build_splash_data() -> dict[str, bytes | int]:
     lines: list[tuple[int, int, str, int]] = [
         (7, 7, "SUPER MARIO WORLD", 0),
         (9, 9, "NEURAL ENDLESS", 1),
-        (13, 9, "65816 AI LIVE!", 2),
-        (15, 6, "4 WORLDS AND BOSSES", 0),
+        (13, 9, "65816 AI LIVE", 2),
+        (15, 7, "4 WORLDS 4 BOSSES", 0),
         (17, 8, "GIOVANNI INSIDE!", 2),
         (22, 10, "PRESS START!", 1),
     ]

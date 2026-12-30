@@ -147,10 +147,14 @@ emu.addMemoryCallback(function(addr)
   end
 end, emu.callbackType.exec, 0x00A59C, 0x00A59C)
 
--- 3. TRUE ENDLESS DIRECT CHAINING: Hook BOTH GM $0B (Death @ $00:9F6F) AND GM $0C (Goal Tape @ $00:A087)
---    Runs our real 65C816 `endless_gm0b_hook` in WRAM -> RTL lands on Bank $00 RTS ($00:A1E3)!
+-- 3. TRUE ENDLESS DIRECT CHAINING: Hook GM $0B/$18 (Death/Bowser Ending @ $00:9F6F) & GM $0C (Goal Tape @ $00:A087)
+--    Mirrors $13BF==$2A + 'SMW3' magic before hijacking PC so warm resets never softlock!
 local function run_endless_hook()
-  if neural_active and emu.read(0x1B002, W) >= 1 then
+  if neural_active
+     and emu.read(0x1B002, W) >= 1
+     and emu.read(0x13BF, W) == 0x2A
+     and emu.read(0x1B003, W) == 0x53 and emu.read(0x1B004, W) == 0x4D
+     and emu.read(0x1B007, W) == 0x57 and emu.read(0x1B008, W) == 0x33 then
     local st = emu.getState()
     local sp = st["cpu.sp"]
     emu.write(sp,     0x00, W)
@@ -212,7 +216,7 @@ def main() -> None:
     if args.emit_lua is not None:
         args.emit_lua.parent.mkdir(parents=True, exist_ok=True)
         args.emit_lua.write_text(lua_src, encoding="utf-8")
-        print(f"[OK] Wrote autonomous Glitch-to-Player Mesen 2 script: {args.emit_lua} ({len(lua_src):,} B)")
+        print(f"[OK] Wrote autonomous Glitch-to-Player Mesen 2 script: {args.emit_lua} ({len(lua_src.encode('utf-8')):,} B)")
         if args.rom is None:
             return
 

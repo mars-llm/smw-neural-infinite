@@ -249,7 +249,8 @@
     const gm0bPtrOff = gmTableOff + 0x0b * 2;
     const gm0cPtrOff = gmTableOff + 0x0c * 2;
     const gm12PtrOff = gmTableOff + 0x12 * 2;
-    if (gm12PtrOff + 2 > 0x7fb0) {
+    const gm18PtrOff = gmTableOff + 0x18 * 2;
+    if (gm18PtrOff + 2 > 0x7fb0) {
       throw new Error("GameMode table offset overlaps SNES internal header.");
     }
     const gm0bOrig = rv.getUint16(gm0bPtrOff, true);
@@ -336,6 +337,7 @@
     view.setUint16(layout.gm12PtrOff, layout.trampAddr, true);
     view.setUint16(layout.gm0bPtrOff, layout.trampAddr + 7, true);
     view.setUint16(layout.gm0cPtrOff, layout.trampAddr + 16, true);
+    view.setUint16(layout.gm12PtrOff + (0x18 - 0x12) * 2, layout.trampAddr + 7, true);
     out[0x7fdc] = 0xff; out[0x7fdd] = 0xff; out[0x7fde] = 0x00; out[0x7fdf] = 0x00;
     let sum = 0;
     for (let i = 0; i < out.length; i++) sum = (sum + out[i]) & 0xffff;
