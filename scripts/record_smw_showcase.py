@@ -1280,8 +1280,7 @@ emu.addEventCallback(function()
                         or is_solid(read_tile(col + 2, foot_row - 2))
                         or is_solid(read_tile(col + 3, foot_row - 1))
         local pit_ahead  = (not is_solid(read_tile(col + 1, 24)))
-                        or (not is_solid(read_tile(col + 2, 24)))
-                        or (not is_solid(read_tile(col + 3, 24)))
+                        or (vx > 24 and (not is_solid(read_tile(col + 2, 24))))
         local drop_ahead = (foot_row < 24) and ((not is_solid(read_tile(col + 1, foot_row))) or (not is_solid(read_tile(col + 2, foot_row))))
         local pwr_above  = (read_tile(col, foot_row - 4) == 0x011F) or (read_tile(col + 1, foot_row - 4) == 0x011F)
         local enemy_ahead = false
@@ -1298,9 +1297,9 @@ emu.addEventCallback(function()
             local ey = emu.read(0x00D8 + s, W) + emu.read(0x14D4 + s, W) * 256
             local dx = ex - mx
             local dy = ey - my
-            local is_boss_s = (sid >= 0x91 and sid <= 0x98)
-            local is_fast = is_boss_s or sid == 0xBD or sid == 0x08 or sid == 0x09
-            local look = is_boss_s and 152 or (is_fast and 112 or 78)
+            local is_boss_s = (sid >= 0x91 and sid <= 0x98) or sid == 0x87
+            local is_fast = is_boss_s or sid == 0xBD or sid == 0x08 or sid == 0x09 or sid == 0x87
+            local look = is_boss_s and 168 or (is_fast and 112 or 78)
             if dx > -12 and dx < look and dy > -72 and dy < 56 then
               enemy_ahead = true
               if is_boss_s then boss_ahead = true end
@@ -1308,7 +1307,7 @@ emu.addEventCallback(function()
             if dx > -8 and dx < 52 and dy > -40 and dy < 36 then enemy_close = true end
             if (not on_ground) and (not is_boss_s) and vy <= 0 and dx > -4 and dx < 48 and dy >= -18 and dy <= 24 then enemy_air_block = true end
             if dx >= -32 and dx <= -4 and math.abs(dy) < 36 then enemy_behind = true end
-            if (not on_ground) and vy > 0 and dx > -12 and dx < 16 and dy >= 28 and dy <= 52 then stomp_below = true end
+            if (not on_ground) and vy > 0 and dx > -12 and dx < 20 and dy >= 10 and dy <= 52 then stomp_below = true end
           end
         end
         for e = 0, 9 do
@@ -1318,7 +1317,7 @@ emu.addEventCallback(function()
             local ey = emu.read(0x1715 + e, W) + emu.read(0x1729 + e, W) * 256
             local dx = ex - mx
             local dy = ey - my
-            if dx > -8 and dx < 88 and dy > -44 and dy < 40 then
+            if dx > -8 and dx < 128 and dy > -64 and dy < 56 then
               enemy_ahead = true
               boss_ahead = true
             end
@@ -1335,6 +1334,10 @@ emu.addEventCallback(function()
         if backoff_f > 0 then
           backoff_f = backoff_f - 1
           inp.left = true
+        elseif enemy_air_block and safe_brake and (not enemy_behind) then
+          inp.left = true
+        elseif on_ground and prev_j and enemy_close and safe_brake and (not enemy_behind) then
+          inp.left = true
         else
           inp.right = true
           if pit_ahead or drop_ahead or wall_ahead or boss_ahead or (jump_hold > 0) or (col >= 60) then inp.y = true end
@@ -1343,7 +1346,7 @@ emu.addEventCallback(function()
         if backoff_f == 0 and on_ground and (not prev_j) then
           if wall_ahead or pit_ahead or drop_ahead or enemy_ahead or pwr_above then
             jump_hold = boss_ahead and 32 or 28
-            spin_jump = (col >= 176) or boss_ahead or enemy_ahead
+            spin_jump = (col >= 170) or boss_ahead or enemy_ahead
           end
         end
         if jump_hold > 0 or stomp_below or ((not on_ground) and vy < 0) or (boss_ahead and (not on_ground) and vy > 0) then
@@ -1401,7 +1404,17 @@ emu.addEventCallback(function()
     death_frame_seen = f
     bot_deaths = bot_deaths + 1
     local mx_d = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
-    print(string.format("BOT_DEATH cnt=%d f=%d mx=%d col=%d", cnt, f, mx_d, math.floor((mx_d + 8) / 16)))
+    local my_d = emu.read(0x0096, W) + emu.read(0x0097, W) * 256
+    local sprs = {{}}
+    for s = 0, 11 do
+      if emu.read(0x14C8 + s, W) >= 8 then
+        local sid = emu.read(0x009E + s, W)
+        local ex = emu.read(0x00E4 + s, W) + emu.read(0x14E0 + s, W) * 256
+        local ey = emu.read(0x00D8 + s, W) + emu.read(0x14D4 + s, W) * 256
+        sprs[#sprs+1] = string.format("$%02X@(%d,%d)", sid, ex - mx_d, ey - my_d)
+      end
+    end
+    print(string.format("BOT_DEATH cnt=%d f=%d mx=%d my=%d col=%d spr=%s", cnt, f, mx_d, my_d, math.floor((mx_d + 8) / 16), table.concat(sprs, ",")))
   end
 
   -- Showcase ALL WORLDS + REAL 1990 SMW BOSSES natively via endless_gm0b_hook:
@@ -1418,30 +1431,36 @@ emu.addEventCallback(function()
     chain_reason[2] = (g_st > 0) and 1 or 2
     if g_st > 0 then print(string.format("W1_GOAL_CLEARED f=%d", g_st)) end
     emu.write(0x1493, 0x00, W)
+    emu.write(0x0DD5, 0x01, W)
     emu.write(0x0100, 0x0C, W)
   elseif cnt == 2 and (not chained[2]) and s_st > 0 and (f - s_st) >= 8 then
     chained[2] = true
     chain_reason[4] = 2
     emu.write(0x0DC1, 0x00, W) -- Clear YI2 Yoshi carry-over before entering Reznor Boss Room!
     emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 3, W) -- endless_gm0b_hook sees 3 -> warps to REAL REZNOR ($0195, cnt=4)!
+    emu.write(0x0DD5, 0x01, W)
     emu.write(0x0100, 0x0C, W)
   elseif cnt == 4 and (not chained[4]) and s_st > 0 and (f - s_st) >= 180 then
     chained[4] = true
     chain_reason[5] = 2
+    emu.write(0x0DD5, 0x01, W)
     emu.write(0x0100, 0x0C, W) -- endless_gm0b_hook natively returns from Reznor to W2-1 Azure Sky (cnt=5)!
   elseif cnt == 5 and (not chained[5]) and s_st > 0 and (f - s_st) >= 240 then
     chained[5] = true
     chain_reason[8] = 2
     emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 7, W) -- endless_gm0b_hook sees 7 -> warps to REAL MORTON KOOPA ($00CC, cnt=8)!
+    emu.write(0x0DD5, 0x01, W)
     emu.write(0x0100, 0x0C, W)
   elseif cnt == 8 and (not chained[8]) and s_st > 0 and (f - s_st) >= 240 then
     chained[8] = true
     chain_reason[9] = 2
+    emu.write(0x0DD5, 0x01, W)
     emu.write(0x0100, 0x0C, W) -- endless_gm0b_hook natively returns from Morton to W3-1 Highlands (cnt=9)!
   elseif cnt == 9 and (not chained[9]) and s_st > 0 and (f - s_st) >= 240 then
     chained[9] = true
     chain_reason[16] = 2
     emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 15, W) -- endless_gm0b_hook sees 15 -> warps to REAL BOWSER ($01C7, cnt=16)!
+    emu.write(0x0DD5, 0x01, W)
     emu.write(0x0100, 0x0C, W)
   end
 
