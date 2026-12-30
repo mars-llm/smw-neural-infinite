@@ -36,7 +36,7 @@ Physical SNES-001 console verification has not yet been performed; all live capt
 ## 3. Core Architectural Invariants (DO NOT BREAK)
 
 1. **65C816 Payload & WRAM Budgets:**
-   - Total assembled payload (`src/smw_inram_65816.py`) MUST stay **`<= 3,856 B`** (real untouched Bank `$0E` `$FF` cave, hard-asserted in `build_smw_65816_payload`) and **`<= 4,096 B`** (`$7F:A000..$7F:AFFF` WRAM pocket). Current size: **`3,856 B`** (**`1 B` spare in Bank `$0E`**).
+   - Total assembled payload (`src/smw_inram_65816.py`) MUST stay **`<= 3,856 B`** (real untouched Bank `$0E` `$FF` cave, hard-asserted in `build_smw_65816_payload`) and **`<= 4,096 B`** (`$7F:A000..$7F:AFFF` WRAM pocket). Current size: **`3,856 B`** (exact fit in Bank `$0E`).
    - `ST_GRID` (`10 × 192 = 1,920 B`) lives at `$7F:B200..$7F:B97F`; `ST_SPR_BUF` lives at `$7F:B100..$7F:B1FF`; zero overlap with Map16 `$7F:C800`.
    - All `col` (`0..191`) comparisons MUST use unsigned branches (`BCC`/`BCS`/`BEQ`/`BNE`) — NEVER signed `BMI`/`BPL` (since `col >= 128` sets bit 7).
 2. **Terrain, Coin, Power-Up & Mosaic Hardware Correctness:**
