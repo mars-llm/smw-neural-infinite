@@ -858,6 +858,7 @@ def evaluate_quantized_weights(
     rep_pipe_ok = 0
     total_edits = 0
     total_pits = 0
+    total_pit_gaps = 0
     total_enemies = 0
     elev_enemies = 0
     classes_seen: set[int] = set()
@@ -878,7 +879,9 @@ def evaluate_quantized_weights(
         if check_pipe_integrity(rep):
             rep_pipe_ok += 1
         total_edits += int(np.count_nonzero(raw != rep))
-        total_pits += int(np.sum((rep[8, :] == spec.CLS_SKY) & (rep[9, :] == spec.CLS_SKY)))
+        pit_mask = (rep[8, :] == spec.CLS_SKY) & (rep[9, :] == spec.CLS_SKY)
+        total_pits += int(np.sum(pit_mask))
+        total_pit_gaps += int(np.sum(pit_mask & ~np.concatenate(([False], pit_mask[:-1]))))
         classes_seen.update(int(v) for v in np.unique(raw))
         sp_tot, sp_elev = count_spawned_enemies_pass3(rep, max_per_scr=2)
         total_enemies += sp_tot
@@ -917,6 +920,7 @@ def evaluate_quantized_weights(
         "sliding_overlap_rate": sliding_overlap / len(gen_screens),
         "avg_nn_hamming": avg_nn_hamming,
         "avg_pits": total_pits / n_eval,
+        "avg_pit_gaps": total_pit_gaps / n_eval,
         "avg_neural_enemies": total_enemies / n_eval,
         "elevated_enemies": float(elev_enemies),
         "weight_bytes": float(w1.size + b1.size + w2.size + b2.size),
@@ -934,7 +938,7 @@ def evaluate_quantized_weights(
         f"  Novelty : unique_screens={unique_screens}/{len(gen_screens)} ({unique_screens/len(gen_screens)*100:.1f}%), "
         f"aligned_overlap={train_overlap}/{len(gen_screens)}, sliding_overlap={sliding_overlap}/{len(gen_screens)}, "
         f"avg_nn_hamming={avg_nn_hamming:.1f}/160 tiles, "
-        f"avg_pits={total_pits/n_eval:.1f}/stage, "
+        f"avg_pits={total_pits/n_eval:.1f} cols ({total_pit_gaps/n_eval:.1f} gaps)/stage, "
         f"spawned_enemies={total_enemies/n_eval:.1f}/stage (elevated={elev_enemies})"
     )
     if assert_thresholds:
@@ -947,6 +951,7 @@ def evaluate_quantized_weights(
             (unique_screens == len(gen_screens), f"unique_screens={unique_screens}/{len(gen_screens)} != 100%"),
             (sliding_overlap == 0, f"sliding_overlap={sliding_overlap} != 0"),
             (avg_nn_hamming >= 20.0, f"avg_nn_hamming={avg_nn_hamming:.1f} < 20.0"),
+            (raw_pipe_ok / n_eval >= 0.25, f"raw_pipe_ok={raw_pipe_ok}/{n_eval} < 25%"),
             (total_pits / n_eval >= 1.5, f"avg_pits={total_pits/n_eval:.2f} < 1.5"),
         ]
         failed = [msg for ok, msg in checks if not ok]

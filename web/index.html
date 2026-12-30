@@ -540,14 +540,14 @@
 
       <p class="lead">
         Play new 12-screen <strong>Super Mario World</strong> stages across 4 Worlds (4 stages/world), with a Screen-12 <strong>Mini-Boss</strong> every stage and <strong>real 1990 SMW Boss Rooms</strong> (Reznor, Morton Koopa Jr., Wendy, Bowser) every 4th stage — generated live on a 1990 SNES CPU
-        by a <strong>658-byte neural network</strong> (inside a 3,856 B 65C816 payload with a vibrant SMW-style splash screen &amp; 16×16 Pixel-Bot Giovanni Easter Egg).
+        by a <strong>658-byte neural network</strong> (inside a 3,854 B 65C816 payload with a vibrant SMW-style splash screen &amp; 16×16 Pixel-Bot Giovanni Easter Egg).
         Drop your legally dumped <code>.sfc</code> or <code>.smc</code> ROM below to patch locally, or use the 0-byte Mesen 2 ACE script.
       </p>
 
       <div class="spec-strip" aria-label="65C816 payload specifications">
         <div class="spec-tile">
           <span>65C816 Payload</span>
-          <strong>3,856 B Total</strong>
+          <strong>3,854 B Total</strong>
         </div>
         <div class="spec-tile">
           <span>Neural Weights</span>
@@ -657,7 +657,7 @@
           <h3>A) 0-Byte Unmodified ROM ACE (Mesen 2 Bridge)</h3>
           <p>
             Run <code>./scripts/play.sh --ace</code> or load your unmodified USA ROM + <code>smw_auto_ace_mesen.lua</code> in Mesen 2.
-            Controller inputs reach the 1990 Yoshi's Island 2 ACE glitch (<code>$00:4A15</code>); Mesen Lua loads the 3,856 B payload into WRAM, launches the SMW-style splash directly, hands 100% live control to you on <code>START</code>, and chains 12-screen stages endlessly (4 stages/world, Screen-12 Mini-Boss &amp; real 1990 SMW Boss Rooms every <code>x-4</code> stage, 0 Overworld bounce).
+            Controller inputs reach the 1990 Yoshi's Island 2 ACE glitch (<code>$00:4A15</code>); Mesen Lua loads the 3,854 B payload into WRAM, launches the SMW-style splash directly, hands 100% live control to you on <code>START</code>, and chains 12-screen stages endlessly (4 stages/world, Screen-12 Mini-Boss &amp; real 1990 SMW Boss Rooms every <code>x-4</code> stage, 0 Overworld bounce).
           </p>
         </div>
         <div class="mode-card cart">

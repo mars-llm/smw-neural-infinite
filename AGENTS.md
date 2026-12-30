@@ -11,10 +11,10 @@ This document describes the architecture, methodology, supported ROMs, invariant
 
 ## 1. Goal & Demonstration Scope
 
-`smw-neural-infinite` demonstrates that a **658-byte quantized neural network** (packaged inside a **`3,856 B`** 65C816 payload) can run natively on the 1990 Super Nintendo (SNES) Ricoh 5A22 CPU to generate endless, 12-screen *Super Mario World* stages, enemy placements, world progression, and real 1990 SMW boss room rotations without column templates at inference time and without external co-processors.
+`smw-neural-infinite` demonstrates that a **658-byte quantized neural network** (packaged inside a **`3,854 B`** 65C816 payload) can run natively on the 1990 Super Nintendo (SNES) Ricoh 5A22 CPU to generate endless, 12-screen *Super Mario World* stages, enemy placements, world progression, and real 1990 SMW boss room rotations without column templates at inference time and without external co-processors.
 
-- **Mode 1 (`./scripts/play.sh --ace`) — Unmodified-ROM ACE + Mesen 2 WRAM Bridge:** Boots a 100% unmodified *Super Mario World (USA Rev 0)* ROM (`0 / 524,288 B` patched), drives pure controller inputs (`data/smw_ace_prefix.r16m`) to trigger the 1990 Yoshi's Island 2 sprite-table ACE exploit (`PC = $00:4A15`), bridges the `3,856 B` 65C816 payload into untouched WRAM (`$7F:A000`) via Mesen 2 Lua, displays the live SNES PPU splash screen + Pixel-Bot Giovanni Easter Egg, and immediately hands 100% live controller input to the player.
-- **Mode 2 (`src/patch_smw.py` & `web/index.html`) — Standalone 512 KiB LoROM Patcher (Zero Lua):** Dynamically locates `GM $12`, `GM $0B`, and `GM $0C` handlers plus free `$FF` caves across Banks `$0F..$06`, relocates the `3,856 B` 65C816 payload, and runs completely natively (zero Lua) in Mesen 2, Snes9x, bsnes, or in-browser via opt-in Snes9x WASM.
+- **Mode 1 (`./scripts/play.sh --ace`) — Unmodified-ROM ACE + Mesen 2 WRAM Bridge:** Boots a 100% unmodified *Super Mario World (USA Rev 0)* ROM (`0 / 524,288 B` patched), drives pure controller inputs (`data/smw_ace_prefix.r16m`) to trigger the 1990 Yoshi's Island 2 sprite-table ACE exploit (`PC = $00:4A15`), bridges the `3,854 B` 65C816 payload into untouched WRAM (`$7F:A000`) via Mesen 2 Lua, displays the live SNES PPU splash screen + Pixel-Bot Giovanni Easter Egg, and immediately hands 100% live controller input to the player.
+- **Mode 2 (`src/patch_smw.py` & `web/index.html`) — Standalone 512 KiB LoROM Patcher (Zero Lua):** Dynamically locates `GM $12`, `GM $0B`, and `GM $0C` handlers plus free `$FF` caves across Banks `$0F..$06`, relocates the `3,854 B` 65C816 payload, and runs completely natively (zero Lua) in Mesen 2, Snes9x, bsnes, or in-browser via opt-in Snes9x WASM.
 - **Mode 3 (`src/build_smw_pure_ace_r16m.py`) — Pure-Controller `.r16m` ACE Movie PoC:** Deterministic single-stage `.r16m` build (`91,952 B`, `5,747` polls) combining `data/smw_ace_prefix.r16m` with a `$4218`/`$4016` serial bootloader (build determinism verified; end-to-end `lsnes` replay & persistent WRAM hook remain open).
 
 ---
@@ -36,7 +36,7 @@ Physical SNES-001 console verification has not yet been performed; all live capt
 ## 3. Core Architectural Invariants (DO NOT BREAK)
 
 1. **65C816 Payload & WRAM Budgets:**
-   - Total assembled payload (`src/smw_inram_65816.py`) MUST stay **`<= 3,856 B`** (real untouched Bank `$0E` `$FF` cave, hard-asserted in `build_smw_65816_payload`) and **`<= 4,096 B`** (`$7F:A000..$7F:AFFF` WRAM pocket). Current size: **`3,856 B`** (exact fit in Bank `$0E`).
+   - Total assembled payload (`src/smw_inram_65816.py`) MUST stay **`<= 3,856 B`** (real untouched Bank `$0E` `$FF` cave, hard-asserted in `build_smw_65816_payload`) and **`<= 4,096 B`** (`$7F:A000..$7F:AFFF` WRAM pocket). Current size: **`3,854 B`** (**`2 B` spare in Bank `$0E`**).
    - `ST_GRID` (`10 × 192 = 1,920 B`) lives at `$7F:B200..$7F:B97F`; `ST_SPR_BUF` lives at `$7F:B100..$7F:B1FF`; zero overlap with Map16 `$7F:C800`.
    - All `col` (`0..191`) comparisons MUST use unsigned branches (`BCC`/`BCS`/`BEQ`/`BNE`) — NEVER signed `BMI`/`BPL` (since `col >= 128` sets bit 7).
 2. **Terrain, Coin, Power-Up & Mosaic Hardware Correctness:**

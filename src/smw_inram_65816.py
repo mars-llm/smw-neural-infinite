@@ -71,13 +71,14 @@ ST_SCR_IDX = 0xB04B      # 1..12 SMW screen index
 ST_SUB_COL = 0xB04C      # 0..15 column within screen
 ST_MAP_OFF_LO = 0xB04D   # 2 B Map16 WRAM offset
 ST_MAP_OFF_HI = 0xB04E
-ST_LAST_F = 0xB04F       # Consecutive-frame debounce ($7E:0013)
 ST_SPR_IDX = 0xB050      # Write offset into $7F:B100 WRAM sprite list
 ST_TMP = 0xB051          # Scratch byte
 ST_EN_CD = 0xB052        # Neural enemy column cooldown
 ST_SCR_EN = 0xB053       # Neural enemies spawned on current screen
 ST_MAX_EN = 0xB054       # Max neural enemies per screen
 ST_SPLASH_DONE = 0xB055  # 1 once Stage-1 splash has been shown
+ST_H_ACC = 0xB060        # 48 B ($B060-$B08F): 24 x signed 16-bit FC1 accumulators
+ST_LOGITS = 0xB090       # 20 B ($B090-$B0A3): 10 x signed 16-bit FC2 accumulators
 ST_SPR_BUF = 0xB100      # $7F:B100-$7F:B1FF: generated SMW sprite list (header + 3B entries + $FF)
 ST_GRID = 0xB200         # $7F:B200-$7F:B97F: 1,920 B column-major per-tile neural grid (192 cols x 10 rows)
 
@@ -436,69 +437,68 @@ def build_smw_65816_payload(
     a.op(0x68); a.op(0x4A); a.abs16(0x9D, ST_X_VEC + 13)
     a.op(0xE8); a.op(0xE8); a.op(0xC8); a.imm16(0xC0, 2); a.rel8(0xD0, "xz_lp")
 
-    # 3. Layer 1 (FC1: 16 -> 24, binary zero-skip add/sub, NO multiply!)
+    # 3. Layer 1 (FC1: 16 -> 24, i-outer binary zero-skip! Skips ~65% of all FC1 work!)
+    a.imm16(0xA2, spec.NN_HID_DIM - 1); a.imm16(0xA0, (spec.NN_HID_DIM - 1) * 2)
+    a.label("fc1_init")
+    a.long24(0xBF, "tbl_b1"); a.abs16(0x20, "sub_sext_a16")
+    a.abs16(0x99, ST_H_ACC); a.imm8(0xE2, 0x20)
+    a.op(0x88); a.op(0x88); a.op(0xCA); a.rel8(0x10, "fc1_init")
+
     a.abs16(0x9C, ST_OUT_J); a.abs16(0x9C, ST_W_IDX_LO); a.abs16(0x9C, ST_W_IDX_HI)
-
-    a.label("fc1_j_lp")
-    a.abs16(0x20, "sub_j_to_x")
-    a.long24(0xBF, "tbl_b1"); a.abs16(0x20, "sub_sext_acc")
-
-    a.imm16(0xA0, 0x0000); a.abs16(0xAE, ST_W_IDX_LO)
     a.label("fc1_i_lp")
-    a.abs16(0xB9, ST_X_VEC); a.rel8(0xF0, "fc1_i_next")
-    a.long24(0xBF, "tbl_w1"); a.rel8(0x30, "fc1_w_neg")
-    a.imm8(0xC2, 0x20); a.imm16(0x29, 0x00FF); a.rel8(0x80, "fc1_w_add")
-    a.label("fc1_w_neg")
-    a.imm8(0xC2, 0x20); a.imm16(0x09, 0xFF00)
-    a.label("fc1_w_add")
-    a.op(0x18); a.abs16(0x6D, ST_ACC_LO); a.abs16(0x8D, ST_ACC_LO); a.imm8(0xE2, 0x20)
+    a.abs16(0x20, "sub_j_to_x")
+    a.abs16(0xBD, ST_X_VEC); a.rel8(0xF0, "fc1_i_skip")
+    a.abs16(0xAE, ST_W_IDX_LO); a.imm16(0xA0, 0)
+    a.label("fc1_j_lp")
+    a.long24(0xBF, "tbl_w1"); a.rel8(0xF0, "fc1_j_nx")
+    a.abs16(0x20, "sub_sext_a16")
+    a.op(0x18); a.abs16(0x79, ST_H_ACC); a.abs16(0x99, ST_H_ACC); a.imm8(0xE2, 0x20)
+    a.label("fc1_j_nx")
+    a.op(0xE8); a.op(0xC8); a.op(0xC8); a.imm16(0xC0, spec.NN_HID_DIM * 2); a.rel8(0xD0, "fc1_j_lp")
 
-    a.label("fc1_i_next")
-    a.op(0xE8); a.op(0xC8); a.imm16(0xC0, spec.NN_IN_DIM); a.rel8(0xD0, "fc1_i_lp")
-    a.abs16(0x8E, ST_W_IDX_LO)
+    a.label("fc1_i_skip")
+    a.abs16(0xAE, ST_W_IDX_LO); a.imm8(0xA9, spec.NN_HID_DIM); a.abs16(0x20, "sub_x_add_a")
+    a.abs16(0x8E, ST_W_IDX_LO); a.abs16(0xEE, ST_OUT_J)
+    a.imm16(0xE0, spec.NN_IN_DIM * spec.NN_HID_DIM); a.rel8(0xD0, "fc1_i_lp")
 
-    a.abs16(0xAD, ST_ACC_HI); a.rel8(0x10, "fc1_pos")
-    a.imm8(0xA9, 0x00); a.rel8(0x80, "fc1_st_h")
-    a.label("fc1_pos")
-    a.imm8(0xC2, 0x20); a.abs16(0xAD, ST_ACC_LO)
-    a.op(0x4A); a.op(0x4A); a.op(0x4A)
-    a.imm16(0xC9, 15); a.rel8(0x90, "fc1_noclamp")
+    # ReLU + >>3 + clamp [0..15] -> ST_H_VEC[0..23]
+    a.imm16(0xA2, spec.NN_HID_DIM - 1); a.imm16(0xA0, (spec.NN_HID_DIM - 1) * 2)
+    a.label("fc1_relu")
+    a.imm8(0xC2, 0x20); a.abs16(0xB9, ST_H_ACC); a.rel8(0x10, "fc1_rpos")
+    a.imm16(0xA9, 0); a.rel8(0x80, "fc1_rst")
+    a.label("fc1_rpos")
+    a.op(0x4A); a.op(0x4A); a.op(0x4A); a.imm16(0xC9, 15); a.rel8(0x90, "fc1_rst")
     a.imm16(0xA9, 15)
-    a.label("fc1_noclamp"); a.imm8(0xE2, 0x20)
-    a.label("fc1_st_h")
-    a.op(0x48); a.abs16(0x20, "sub_j_to_x")
-    a.op(0x68); a.abs16(0x9D, ST_H_VEC)
+    a.label("fc1_rst")
+    a.imm8(0xE2, 0x20); a.abs16(0x9D, ST_H_VEC)
+    a.op(0x88); a.op(0x88); a.op(0xCA); a.rel8(0x10, "fc1_relu")
 
-    a.abs16(0xEE, ST_OUT_J); a.abs16(0xAD, ST_OUT_J)
-    a.imm8(0xC9, spec.NN_HID_DIM); a.rel8(0xF0, "fc1_done")
-    a.rel16(0x82, "fc1_j_lp")
-
-    a.label("fc1_done")
-
-    # 4. Layer 2 (FC2: 24 -> 10 + signed 16-bit argmax) using Ricoh 5A22 $4202/$4203!
+    # 4. Layer 2 (FC2: 24 -> 10 + signed 16-bit argmax) with D=$4200 fast DP Ricoh 5A22 multiply!
     for st_z in (ST_OUT_J, ST_W_IDX_LO, ST_W_IDX_HI, ST_BEST_CLS, ST_BEST_LO):
         a.abs16(0x9C, st_z)
     a.imm8(0xA9, 0x80); a.abs16(0x8D, ST_BEST_HI)
+    a.imm16(0xF4, 0x4200); a.op(0x2B)             # PEA $4200; PLD -> D=$4200 ($02/$03/$16)!
 
     a.label("fc2_c_lp")
     a.abs16(0x20, "sub_j_to_x")
-    a.long24(0xBF, "tbl_b2"); a.abs16(0x20, "sub_sext_acc")
+    a.long24(0xBF, "tbl_b2"); a.abs16(0x20, "sub_sext_a16")
+    a.abs16(0x8D, ST_ACC_LO); a.imm8(0xE2, 0x20)
 
     a.imm16(0xA0, 0x0000); a.abs16(0xAE, ST_W_IDX_LO)
     a.label("fc2_j_lp")
     a.abs16(0xB9, ST_H_VEC); a.rel8(0xF0, "fc2_j_next")
-    a.long24(0x8F, 0x004202)
+    a.imm8(0x85, 0x02)                            # STA $4202 = h[j]
     a.long24(0xBF, "tbl_w2"); a.rel8(0xF0, "fc2_j_next"); a.rel8(0x30, "fc2_w_neg")
 
-    a.long24(0x8F, 0x004203)
+    a.imm8(0x85, 0x03)                            # STA $4203 = +w2 (10 cyc >= 8 before ADC $16!)
     a.imm8(0xC2, 0x20); a.op(0x18); a.abs16(0xAD, ST_ACC_LO)
-    a.long24(0x6F, 0x004216); a.rel8(0x80, "fc2_st_acc")
+    a.imm8(0x65, 0x16); a.rel8(0x80, "fc2_st_acc")
 
     a.label("fc2_w_neg")
     a.imm8(0x49, 0xFF); a.op(0x1A)
-    a.long24(0x8F, 0x004203)
+    a.imm8(0x85, 0x03)                            # STA $4203 = |w2|
     a.imm8(0xC2, 0x20); a.op(0x38); a.abs16(0xAD, ST_ACC_LO)
-    a.long24(0xEF, 0x004216)
+    a.imm8(0xE5, 0x16)
     a.label("fc2_st_acc")
     a.abs16(0x8D, ST_ACC_LO); a.imm8(0xE2, 0x20)
 
@@ -521,6 +521,7 @@ def build_smw_65816_payload(
     a.rel16(0x82, "fc2_c_lp")
 
     a.label("fc2_done")
+    a.imm16(0xF4, 0x0000); a.op(0x2B)             # Restore D = $0000!
     a.abs16(0xAE, ST_GRID_IDX_LO); a.abs16(0xAD, ST_BEST_CLS); a.abs16(0x9D, ST_GRID)
     a.op(0xCA); a.abs16(0x8E, ST_GRID_IDX_LO)
     a.abs16(0xCE, ST_ROW); a.rel8(0x30, "next_col")
@@ -1007,11 +1008,11 @@ def build_smw_65816_payload(
     a.label("sub_x_sub_10")
     a.imm8(0xC2, 0x20); a.op(0x8A); a.op(0x38); a.imm16(0xE9, 10); a.op(0xAA); a.imm8(0xE2, 0x20); a.op(0x60)
 
-    a.label("sub_sext_acc")
-    a.abs16(0x8D, ST_ACC_LO); a.rel8(0x10, "ssa_pos")
-    a.imm8(0xA9, 0xFF); a.rel8(0x80, "ssa_hi")
-    a.label("ssa_pos"); a.imm8(0xA9, 0x00)
-    a.label("ssa_hi"); a.abs16(0x8D, ST_ACC_HI); a.op(0x60)
+    a.label("sub_sext_a16")
+    a.rel8(0x30, "ssa_neg")
+    a.imm8(0xC2, 0x20); a.imm16(0x29, 0x00FF); a.op(0x60)
+    a.label("ssa_neg")
+    a.imm8(0xC2, 0x20); a.imm16(0x09, 0xFF00); a.op(0x60)
 
     a.label("sub_chk_magic")
     a.imm8(0xC2, 0x20)
@@ -1063,8 +1064,8 @@ def build_smw_65816_payload(
     splash_data = build_splash_data()
     emit_splash_65816(a, splash_data)
 
-    # Embedded Quantized Phase-Free Per-Tile Weights (658 B), 34 B Solid LUT & Splash Art
-    a.label("tbl_w1"); a.raw(w1.astype(np.uint8).tobytes())
+    # Embedded Quantized Phase-Free Per-Tile Weights (658 B; w1 transposed (16,24) for i-outer FC1, w2 (10,24) for D=$4200 FC2!)
+    a.label("tbl_w1"); a.raw(np.ascontiguousarray(w1.T).astype(np.uint8).tobytes())
     a.label("tbl_b1"); a.raw(b1.astype(np.uint8).tobytes())
     a.label("tbl_w2"); a.raw(w2.astype(np.uint8).tobytes())
     a.label("tbl_b2"); a.raw(b2.astype(np.uint8).tobytes())

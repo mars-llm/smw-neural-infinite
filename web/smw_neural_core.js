@@ -37,8 +37,7 @@
 
         for (let j = 0; j < 24; j++) {
           let acc = b1[j];
-          const rowOff = j * 16;
-          for (let i = 0; i < 16; i++) if (x[i]) acc += w1[rowOff + i];
+          for (let i = 0; i < 16; i++) if (x[i]) acc += w1[i * 24 + j];
           h[j] = acc <= 0 ? 0 : Math.min(15, acc >> 3);
         }
         let bestC = 0, bestS = -32768;

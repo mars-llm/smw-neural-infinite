@@ -129,9 +129,9 @@ def build_splash_data() -> dict[str, bytes | int]:
     lines: list[tuple[int, int, str, int]] = [
         (7, 7, "SUPER MARIO WORLD", 0),
         (9, 9, "NEURAL ENDLESS", 1),
-        (13, 9, "65816 AI LIVE", 2),
-        (15, 7, "4 WORLDS 4 BOSSES", 0),
-        (17, 8, "GIOVANNI INSIDE!", 2),
+        (13, 12, "65816 AI", 2),
+        (15, 8, "4 WORLDS BOSSES", 0),
+        (17, 11, "GIOVANNI!", 2),
         (22, 10, "PRESS START!", 1),
     ]
     used_chars = " " + "".join(sorted({ch for _, _, s, _ in lines for ch in s if ch != " "}))
@@ -174,7 +174,7 @@ def build_splash_data() -> dict[str, bytes | int]:
         vaddr = TMAP_BASE + row * 32 + 2
         cmds.extend(((vaddr >> 8) & 0xFF, vaddr & 0xFF, (pal & 7) << 2, 0x80 | 28, border_tile))
 
-    for row, pal in ((2, 2), (11, 0), (19, 2)):
+    for row, pal in ((2, 2), (19, 2)):
         add_rail(row, pal)
     add_star(4, 12, 1)
     add_emblem(4, 15)
