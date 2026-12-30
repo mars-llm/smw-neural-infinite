@@ -313,11 +313,10 @@ def build_smw_65816_payload(
     a.abs16(0x4D, ST_STAGE_CNT)
     a.abs16(0x4D, ST_LFSR_HI)
     a.abs16(0x8D, ST_LFSR_HI); a.abs16(0x8D, ST_LAST_SEED_HI)
-    # Wrap stage counter cleanly (never 0xFF->0; after 255 wrap to 17 = W1-1)
-    a.abs16(0xAD, ST_STAGE_CNT); a.imm8(0xC9, 0xFF); a.rel8(0xD0, "stg_inc")
+    # Wrap stage counter cleanly (never 0xFF->0; after 255 wrap to 16 = W4-4 parity)
+    a.abs16(0xEE, ST_STAGE_CNT); a.rel8(0xD0, "stg_ok")
     a.imm8(0xA9, 0x10); a.abs16(0x8D, ST_STAGE_CNT)
-    a.label("stg_inc")
-    a.abs16(0xEE, ST_STAGE_CNT)
+    a.label("stg_ok")
 
     # ==================================================================
     # PASS 1: PHASE-FREE GRAVITY-ALIGNED BOTTOM-TO-TOP 65C816 NEURAL FORGE
@@ -878,7 +877,8 @@ def build_smw_65816_payload(
     a.imm8(0xA9, 0x7F); a.imm8(0x85, spec.SMW_SPRITE_PTR_LO + 2)
 
     a.imm8(0xA9, spec.SMW_TOTAL_PLAY_SCREENS); a.imm8(0x85, spec.SMW_NUM_SCREENS)
-    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT); a.imm8(0xC9, 100); a.rel8(0x90, "st_stars")
+    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT); a.op(0x48)
+    a.imm8(0xC9, 100); a.rel8(0x90, "st_stars")
     a.imm8(0xA9, 99)
     a.label("st_stars")
     a.abs16(0x8D, spec.SMW_BONUS_STARS)
@@ -886,7 +886,7 @@ def build_smw_65816_payload(
 
     # Giovanni-style 4-Stages-per-World pacing: world = ((stage_cnt - 1) >> 2) & 3 (ALWAYS fg=$00!)
     #   World 1 (1-4): Emerald Forest | World 2 (5-8): Azure Sky | World 3 (9-12): Highlands | World 4 (13-16): Storm
-    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT)
+    a.op(0x68)
     a.op(0x3A); a.op(0x4A); a.op(0x4A); a.imm8(0x29, 0x03); a.op(0xAA)  # X = world (0..3)
     a.long24(0xBF, "tbl_biome_bg");  a.abs16(0x8D, 0x192E)
     a.abs16(0x9C, 0x192F)
@@ -897,7 +897,7 @@ def build_smw_65816_payload(
 
     # Show 100% original 65C816 SMW-Style Splash Screen + Pixel-Bot Giovanni Easter Egg once per session!
     a.abs16(0xAD, ST_SPLASH_DONE); a.rel8(0xD0, "restore_nmi")
-    a.imm8(0xA9, 0x01); a.abs16(0x8D, ST_SPLASH_DONE)
+    a.abs16(0xEE, ST_SPLASH_DONE)
     a.abs16(0x20, "show_neural_splash")
 
     a.label("restore_nmi")
@@ -920,7 +920,7 @@ def build_smw_65816_payload(
     a.imm8(0xE2, 0x30)
     a.abs16(0x20, "sub_chk_magic"); a.rel8(0xD0, "gm0b_normal")
     a.long24(0xAF, 0x7E13BF); a.imm8(0xC9, 0x2A); a.rel8(0xD0, "gm0b_normal")
-    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT); a.rel8(0xD0, "gm0b_go")
+    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT); a.op(0xA8); a.rel8(0xD0, "gm0b_go")
     a.label("gm0b_normal")
     a.imm8(0xA9, 0x00); a.op(0x6B)
     a.label("gm0b_go")
@@ -929,23 +929,32 @@ def build_smw_65816_payload(
     a.imm8(0x64, 0x95); a.imm8(0x64, 0x97)             # STZ $95; STZ $97 (always screen 0!)
     a.imm8(0xA9, 0x01); a.abs16(0x8D, 0x141A)          # Bypass $7E:D000
     a.abs16(0x9C, 0x19D8)                              # Secondary exit = 0 on screen 0
-    # Check if next stage is a real x-4 SMW Boss Room (current ST_STAGE_CNT & 3 == 3)
-    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT); a.op(0xA8)
-    a.imm8(0x29, 0x03); a.imm8(0xC9, 0x03); a.rel8(0xD0, "gm0b_neural")
-    # Real 1990 SMW Boss Room! Increment ST_STAGE_CNT (wrap 0xFF -> 0x10 so never 0!)
+    # Distinguish Goal/Boss clear ($0DD5 in 1..$7F) vs Death ($0DD5 == 0 or >= $80)!
+    a.abs16(0xAD, 0x0DD5); a.rel8(0xF0, "gm0b_died"); a.rel8(0x30, "gm0b_died")
+    # Cleared! If (Y & 3) == 3 -> advance cnt (wrap 0xFF->0x10) & warp to real x-4 SMW Boss Room!
+    a.op(0x98); a.imm8(0x29, 0x03); a.imm8(0xC9, 0x03); a.rel8(0xD0, "gm0b_neural")
     a.op(0x98); a.op(0x1A); a.rel8(0xD0, "gm0b_ncnt")
     a.imm8(0xA9, 0x10)
     a.label("gm0b_ncnt")
     a.long24(0x8F, 0x7F0000 | ST_STAGE_CNT)
-    a.op(0x98); a.op(0x4A); a.op(0x4A); a.imm8(0x29, 0x03); a.op(0xAA)  # X = boss_idx (0..3)
-    a.long24(0xBF, "tbl_boss_lo"); a.abs16(0x8D, 0x19B8)
-    a.long24(0xBF, "tbl_boss_hi"); a.abs16(0x8D, 0x1F11); a.abs16(0x8D, 0x1F12)
-    a.abs16(0x9C, 0x0DC1); a.abs16(0x9C, 0x187A)       # Clear Yoshi carry-over before Boss Room!
-    a.rel8(0x80, "gm0b_common")
+    a.rel8(0x80, "gm0b_boss")
+    a.label("gm0b_died")
+    # Died! If (Y & 3) == 0 -> died inside Boss Room -> DEY & retry same Boss Room!
+    a.op(0x98); a.imm8(0x29, 0x03); a.rel8(0xD0, "gm0b_died_n")
+    a.op(0x88); a.rel8(0x80, "gm0b_boss")
+    a.label("gm0b_died_n")
+    # Died on neural stage (x-1..x-3) -> dec cnt so forge retries same stage (never skips to Boss!)
+    a.op(0x98); a.op(0x3A); a.long24(0x8F, 0x7F0000 | ST_STAGE_CNT)
     a.label("gm0b_neural")
-    a.imm8(0xA9, 0x01); a.abs16(0x8D, 0x1F11); a.abs16(0x8D, 0x1F12)
-    a.imm8(0xA9, 0x06); a.abs16(0x8D, 0x19B8)          # Level $0106 (Yoshi's Island 2)
+    a.imm8(0xA0, 0x06); a.imm8(0xA9, 0x01)             # Level $0106 (Yoshi's Island 2)
+    a.rel8(0x80, "gm0b_common")
+    a.label("gm0b_boss")
+    a.op(0x98); a.op(0x4A); a.op(0x4A); a.imm8(0x29, 0x03); a.op(0xAA)  # X = boss_idx (0..3)
+    a.abs16(0x9C, 0x0DC1); a.abs16(0x9C, 0x187A)       # Clear Yoshi carry-over before Boss Room!
+    a.long24(0xBF, "tbl_boss_lo"); a.op(0xA8)          # Y = level_lo
+    a.long24(0xBF, "tbl_boss_hi")                      # A = level_hi
     a.label("gm0b_common")
+    a.abs16(0x8D, 0x1F11); a.abs16(0x8D, 0x1F12); a.abs16(0x8C, 0x19B8)
     a.imm8(0x64, 0x71)                                 # STZ $0071 (player animation)
     for zreg in (0x1B93, 0x0109, 0x1425, 0x13CE, 0x1493, 0x0DD5, 0x13C6, 0x0F32, 0x0F33):
         a.abs16(0x9C, zreg)

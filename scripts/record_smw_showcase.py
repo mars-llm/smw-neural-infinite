@@ -1,21 +1,18 @@
 # Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com>
 # SPDX-License-Identifier: MIT
-"""Record a ~58s 1280x720 30 FPS H.264 Unmodified-ROM Glitch-to-Endless Showcase of SMW in Mesen 2.
+"""Record a ~74s 1280x720 30 FPS H.264 7-Chapter Director's Cut Showcase of SMW Neural Infinite in Mesen 2.
 
-4-Act Broadcast Structure:
-  - Act 1 (3x speed -> 1x glitch approach): Stock 1990 Super Mario World (USA) boots in Mesen 2
-    and fast-forwards cleanly at 3x speed straight to the Yoshi's Island 2 ACE glitch (`3x SPEED`
-    badge in top bezel, 0 black frames, 0 gameplay pixels covered).
-  - Act 2 (1x speed): Unmistakable 2.5s glitch freeze at `PC=$00:4A15` with vibrant Super Mario
-    World-styled WRAM injection panel (Sky Blue, Sunny Gold, Yoshi Emerald, Mario Red), immediately
-    transitioning into the live 2.4s Mode-0 SNES PPU SMW-Style Splash Screen + 16x16 Pixel-Bot
-    Giovanni Easter Egg ("SUPER MARIO WORLD / NEURAL ENDLESS / 4 WORLDS AND BOSSES / PRESS START!").
-  - Act 3 (1x speed): Clean, bug-free 12-screen (`192`-col, `2,304` Map16 tiles) gameplay across
-    4-stages-per-world pacing: World 1-1, 1-2, 1-3 (steady Emerald Forest with rotating enemies &
-    Screen-12 Mini-Bosses) -> World 1-4 Boss Gauntlet (5 distinct 3-HP Chucks + Power-Ups + `$12`
-    Boss Music) -> World 2-1 Azure Sky, chained directly via our 65C816 GM $0C hook (0 OW bounce).
-  - Act 4 (End Card): Joyful, vibrant SMW-styled Endless End-Card (`12 SCREENS/STAGE · BOSS EVERY
-    12 SCREENS · 4 WORLDS`) with dynamic payload/weight counts.
+7-Chapter Broadcast Structure (with smooth 1.5s SMW Chapter Title Cards):
+  - Chapter 1 (4x fast-forward -> 1x glitch approach): Stock 1990 Super Mario World (USA) boots in
+    Mesen 2 and fast-forwards cleanly at 4x speed to the Yoshi's Island 2 ACE glitch (`PC=$00:4A15`),
+    followed by a 2.5s freeze-frame WRAM injection panel and the live Mode-0 SNES PPU Splash +
+    16x16 Pixel-Bot Giovanni Easter Egg.
+  - Chapter 2 (World 1-1 Emerald Forest): Full 12-screen (`192`-col, `2,304` Map16 tiles) neural
+    stage with live 12-screen minimap, 658 B Per-Tile neural widget, Screen-12 Mini-Boss & Goal Tape.
+  - Chapters 3-7 (Real 1990 Bosses + New Biomes): Native 65C816 GM $0C rotation into real 1990
+    SMW Boss Rooms (`$0195` Reznor Fortress, `$00CC` Morton Koopa Jr., `$01C7` Bowser's Rooftop)
+    with Dedicated 1990 Boss Room HUD Card (`1x1` crisp mosaic `$0DB0=$00`) interleaved with World
+    2-1 (Azure Sky) and World 3-1 (Misty Highlands), ending with the SMW Endless End Card.
 """
 
 from __future__ import annotations
@@ -849,8 +846,8 @@ def draw_viewport_bezels(
         ov_sub = "4 stages/world: World 2 shifts to crisp Azure Sky palette & fresh neural layout!"
     elif w_idx == 2:
         ov_bg, ov_bd, ov_fg = (146, 64, 14), SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = f"WORLD {w_idx + 1}-{s_in_w} · HIGHLANDS  —  NEW NEURAL BIOME"
-        ov_sub = "World 3 shifts to Twilight Highlands — every seed forges a brand-new stage!"
+        ov_title = f"WORLD {w_idx + 1}-{s_in_w} · MISTY HIGHLANDS  —  NEW NEURAL BIOME"
+        ov_sub = "World 3 shifts to Misty Highlands — every seed forges a brand-new stage!"
     else:
         ov_bg, ov_bd, ov_fg = SMW_NAVY, SMW_EMERALD_LIGHT, SMW_WHITE
         ov_title = f"WORLD {w_idx + 1}-{s_in_w} · {WORLD_NAMES[w_idx]}  ·  LIVE 658 B AI"
@@ -941,7 +938,7 @@ def render_hud(
     if is_ace_freeze:
         pad_txt, pad_col = "GLITCH HIT! $00:4A15", SMW_GOLD_LIGHT
     elif act == 1:
-        pad_txt, pad_col = "3x FAST-FORWARD", SMW_GOLD
+        pad_txt, pad_col = "4x FAST-FORWARD", SMW_GOLD
     elif act == 2:
         pad_txt, pad_col = "CONTROLLER GLITCH", (253, 186, 116)
     elif act == 3:

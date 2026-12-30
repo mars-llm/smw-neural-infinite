@@ -9,6 +9,11 @@
 *.xdelta
 *.srm
 *.sav
+*.mss
+*.mst
+*.spc
+*.png
+*.mp4
 *.zip
 *.7z
 roms/

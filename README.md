@@ -42,31 +42,31 @@ See [docs/VERIFICATION.md](docs/VERIFICATION.md) for full reproduction commands,
 
 | Metric | Value | Method & Sample |
 | --- | --- | --- |
-| Held-out per-tile accuracy | `90.8%` (`+12.4 pp` vs. `78.4%` same-split row-majority; `10.0%` uniform) | `src/train_smw_neural.py --eval-only`, 10 held-out synthetic 12-screen stages, `10/10` classes |
-| Closed-loop terrain reachability | `6/32 (18.8%)` raw → `32/32 (100.0%)` repaired | 32-seed swept parabolic Big-Mario **terrain-only** BFS across 12 screens (excludes enemies & full SMW physics) |
-| Pipe integrity | `28/32 (87.5%)` raw → `32/32 (100.0%)` repaired | 32-seed structural pipe-pair & foundation check |
-| Guardrail edit rate | `2.59%` of `1,920` neural cells (`+384` deterministic auto-dirt/sky = `2,304` Map16) | 32-seed exact 192-col rollout (`raw != rep` cell count, incl. Pass 2.1b Screen-12 Mini-Boss, Pass 2.3b hill grounding, Pass 2.4 pit takeoff pads) |
-| Screen novelty vs. training corpus | `384/384 (100.0%)` unique, `0/384` exact aligned or stride-1 overlap, `24.6/160` mean stride-1 NN Hamming distance | 384 generated screens (32 seeds × 12 screens) vs. full 140-stage training corpus; `10.9` spawned enemies/stage (`193` elevated) |
+| Held-out per-tile accuracy | `90.9%` (`+12.5 pp` vs. `78.4%` same-split row-majority; `10.0%` uniform) | `src/train_smw_neural.py --eval-only`, 10 held-out synthetic 12-screen stages, `10/10` classes |
+| Closed-loop terrain reachability | `0/32 (0.0%)` raw → `32/32 (100.0%)` repaired | 32-seed swept parabolic Big-Mario **terrain-only** BFS across 12 screens (excludes enemies & full SMW physics) |
+| Pipe integrity | `10/32 (31.2%)` raw → `32/32 (100.0%)` repaired | 32-seed structural pipe-pair & foundation check |
+| Guardrail edit rate | `2.57%` of `1,920` neural cells (`+384` deterministic auto-dirt/sky = `2,304` Map16) | 32-seed exact 192-col rollout (`raw != rep` cell count, incl. Pass 2.1b Screen-12 Mini-Boss, Pass 2.3b hill grounding, Pass 2.4 pit takeoff pads) |
+| Screen novelty & terrain richness | `384/384 (100.0%)` unique, `0/384` exact aligned or stride-1 overlap, `26.2/160` mean stride-1 NN Hamming distance, `2.8` canyon pits/stage | 384 generated screens (32 seeds × 12 screens) vs. full 140-stage training corpus; `13.5` spawned enemies/stage (`287` elevated) |
 
 ### 2. Mesen 2 SNES Emulator Observations (USA Rev 0)
 
 | Metric | Value | Method & Sample |
 | --- | --- | --- |
-| Python ↔ 65C816 Map16 parity | `2,304/2,304` Map16 tiles (`4,608 B`) + final 16-bit LFSR + `0` stray stock tiles (`rows 0..14`, Screens `1..14`) + crisp `1×1` mosaic (`$0DB0=$00`, `$0DAE=$0F`) | Stage 4 (5 WRAM-injected stages: `W1-1..W1-4` Boss + `W2-1`) & Stage 5 (2 native Mode 2 stages) in Mesen 2 |
-| World pacing & Screen-12 Mini-Boss parity | Exact `$192E/$192F/$1930/$1DFB` (`W1` Emerald Forest x4 w/ `$12` Boss Music on `1-4` → `W2-1` Azure Sky) & rotating Mini-Boss Chuck (`$91/$92/$93/$95/$97`) | Stage 4 Mesen 2 verification (`src/smw_mesen_runner.py`) |
-| Stage 2+ forge latency | `2.27–2.31 s` (`~49M` master cycles @ 21.48 MHz for `1,920` neural tiles; `2.59 s` on Stage 1 incl. splash) | Stage 4 Mesen 2 measurement (`src/smw_mesen_runner.py`, Stages `1..5`) |
+| Python ↔ 65C816 Map16 parity | `2,304/2,304` Map16 tiles (`4,608 B`) + final 16-bit LFSR + `0` stray stock tiles (`rows 0..14`, Screens `1..14`) + crisp `1×1` mosaic (`$0DB0=$00`, `$0DAE=$0F`) | Stage 4 (5 WRAM-injected stages: `W1-1..W1-4` + `W2-1`) & Stage 5 (2 native Mode 2 stages) in Mesen 2 |
+| World pacing, Mini-Boss & Real Boss Rooms | Exact `$192E/$192F/$1930/$1DFB` (`W1` Emerald Forest x4 → `W2-1` Azure Sky), rotating Screen-12 Mini-Boss Chuck (`$91/$92/$93/$95/$97`), & native 65C816 `GM $0C` Boss Room warps (`$0195` Reznor, `$00CC` Morton w/ `$1F11=$00` & `$0DB0=$00`) | Stage 4 (`src/smw_mesen_runner.py`) & Stage 5 (`scripts/verify_from_scratch.sh`) in Mesen 2 |
+| Stage 2+ forge latency | `2.26–2.31 s` (`~49M` master cycles @ 21.48 MHz for `1,920` neural tiles; `2.57 s` on Stage 1 incl. splash) | Stage 4 Mesen 2 measurement (`src/smw_mesen_runner.py`, Stages `1..5`) |
 | Mode 2 Goal Tape → Direct Stage 2 | Unassisted 12-screen Stage 1 Goal clear → direct `GM $0C -> $10 -> $12 -> $14` Stage 2 (`0` Overworld bounce, `0` Lua memory writes) | Stage 5 Mesen 2 playtest on real USA Rev 0 ROM |
-| Yoshi's Island 2 ACE trigger | Observed `PC = $00:4A15` at `f=3338` → direct SMW Splash handover (`f=3352`) | Mode 1 launcher / showcase recorder on unmodified USA Rev 0 (not in 6-stage script) |
+| Yoshi's Island 2 ACE trigger | Observed `PC = $00:4A15` at `f=3337` → direct SMW Splash handover (`f=3352`) | Mode 1 launcher / showcase recorder on unmodified USA Rev 0 (not in 6-stage script) |
 | Physical SNES-001 hardware | **Pending** | All live runs were verified in cycle-accurate Mesen 2; real console testing has not been run yet |
 
 ### 3. Static Build & Web Bundle Properties
 
 | Component | Verified Value |
 | --- | --- |
-| 65C816 payload (`src/smw_inram_65816.py`) | `3,854 B` total (`2,667 B` code + `658 B` weights + `529 B` tables & SMW-style splash data, `0 B` column templates; fits Bank `$0E` `<= 3,856 B` with `2 B` spare & WRAM `$7FA000` `<= 4,096 B` with `242 B` spare) |
-| Relocatable web bundle (`web/smw_patch_payload.bin`) | `4,010 B` (`SMW2` header + `43×16b`/`23×24b` relocs + `3,854 B` payload); bit-for-bit `cmp -s` verified in Stage 5 |
-| Autonomous ACE Lua bridge (`web/smw_auto_ace_mesen.lua`) | `35,338 B` (clean-room generated by `src/smw_auto_ace_play.py`; bit-for-bit `cmp -s` verified in Stage 5) |
-| Browser patcher & rollout (`web/index.html`) | `0`-diff vs. Python across `patchSmwBytes`, double-patch rejection, and `11,520`-cell (3-seed × Normal+Boss × `192`-col) neural rollout in Node.js Stage 5; CSP + SHA-384 SRI on opt-in `nostalgist@0.17.1` JS wrapper (which fetches Snes9x WASM on Play) |
+| 65C816 payload (`src/smw_inram_65816.py`) | `3,855 B` total (`2,668 B` code + `658 B` weights + `529 B` tables & SMW-style splash data, `0 B` column templates; fits Bank `$0E` `<= 3,856 B` with `1 B` spare & WRAM `$7FA000` `<= 4,096 B` with `241 B` spare) |
+| Relocatable web bundle (`web/smw_patch_payload.bin`) | `4,013 B` (`SMW2` header + `48×16b`/`19×24b` relocs + `3,855 B` payload); bit-for-bit `cmp -s` verified in Stage 5 |
+| Autonomous ACE Lua bridge (`web/smw_auto_ace_mesen.lua`) | `35,356 B` (clean-room generated by `src/smw_auto_ace_play.py`; bit-for-bit `cmp -s` verified in Stage 5) |
+| Browser patcher & rollout (`web/index.html`) | `0`-diff vs. Python across `patchSmwBytes`, double-patch rejection, and `5,760`-cell (3-seed × `192`-col) neural rollout in Node.js Stage 5; CSP + SHA-384 SRI on opt-in `nostalgist@0.17.1` JS wrapper (which fetches Snes9x WASM on Play) |
 | Multi-region relocation | Real USA Rev 0 verified live in Mesen 2; JP Bank-`$0E` (`$0EF0F0`) and headered PAL `.smc` tested on synthetic USA-derived fixtures (`--self-test-regions`) |
 
 ---

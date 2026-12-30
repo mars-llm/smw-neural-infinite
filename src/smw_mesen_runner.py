@@ -9,7 +9,7 @@ right after LoadLevel fills $7E:C800/$7F:C800 and before PrepareLevel draws VRAM
 and verifies across Stages 1..5 (World 1-1..1-4 Boss + World 2-1):
   - 100.000% exact-seed bit parity across all 2,304 forged Map16 tiles
     (4,608 B low+high across Screens 1..12) + final 16-bit Galois LFSR
-  - 4-stages-per-world palette/music pacing ($192E/$192F/$1930/$1DFB) & $12 Boss Music on x-4
+  - 4-stages-per-world palette/music pacing ($192E/$192F/$1930/$1DFB)
   - Guaranteed Screen-12 rotating 3-HP Mini-Boss Chuck ($91/$92/$93/$95/$97)
   - Zero stray stock tiles across rows 0..14 on Screens 1..14 & crisp 1x1 mosaic ($0DB0=$00)
   - Real 65C816 master cycle count & wall-clock time @ 21.48 MHz
@@ -326,7 +326,7 @@ def main() -> None:
                 n_pits = int((grid[9, :] == spec.CLS_SKY).sum())
                 n_pipes = int((grid == spec.CLS_PIPE_L).sum())
                 n_pwr = int((grid == spec.CLS_Q_PWR).sum())
-                tag = f" [W{world+1}-{((cnt-1)&3)+1} WORLD BOSS]" if (cnt & 3) == 0 else f" [W{world+1}-{((cnt-1)&3)+1}]"
+                tag = f" [W{world+1}-{((cnt-1)&3)+1}]"
                 print(
                     f"  -> SMW Stage {cnt}{tag} PER-TILE EXACT-SEED PARITY PASS "
                     f"({len(lo_bytes):,}/{len(lo_bytes):,} Map16 tiles = {len(lo_bytes)*2:,} B, seed=0x{seed_u16:04X}, "
@@ -345,7 +345,7 @@ def main() -> None:
             raise SystemExit("Expected all 5 stages to be unique!")
         if mosaic_checked < 5:
             raise SystemExit(f"Expected 5 GM$14 mosaic checks ($0DB0==0), got {mosaic_checked}!")
-        print(f"UNIQUENESS, MOSAIC ($0DB0=0 x5), 4-STAGES/WORLD & MINI-BOSS PASS: {len(forged_stages)} distinct 12-screen stages verified (W1-1..W1-4 Boss + W2-1, 0 stray tiles, FG=$00)!")
+        print(f"UNIQUENESS, MOSAIC ($0DB0=0 x5), 4-STAGES/WORLD & MINI-BOSS PASS: {len(forged_stages)} distinct 12-screen stages verified (W1-1..W1-4 + W2-1, 0 stray tiles, FG=$00)!")
         if proc.returncode != 0:
             raise SystemExit(proc.returncode)
     finally:

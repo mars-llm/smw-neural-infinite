@@ -12,10 +12,10 @@ Generates a Mesen 2 Lua script that:
   4. Immediately enters our SMW-style Splash Screen ("SUPER MARIO WORLD / NEURAL
      ENDLESS / PRESS START!") on the SNES PPU and hands 100% live controller input
      to the human player.
-  5. Chains BOTH Goal Tape clears (GM $0C @ $00:A087) AND deaths (GM $0B @ $00:9F6F)
+  5. Chains Goal Tape clears (GM $0C @ $00:A087) AND deaths (GM $0B @ $00:9F6F)
      via the live 65C816 `endless_gm0b_hook` directly into the next 12-screen neural stage
      (Level $0106 in ~53 frames, 0 Overworld bounce, 4 stages/world, Screen-12 Mini-Boss
-     every stage & full 5-Boss Gauntlet every x-4 stage!).
+     every stage & real 1990 SMW Boss Rooms every x-4 stage!).
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ def generate_auto_ace_lua() -> str:
     return f"""-- Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com>
 -- SPDX-License-Identifier: MIT
 -- Includes 3,721-poll Yoshi's Island 2 ACE prefix from tewtal/snes-pcm-streaming
--- (Copyright (c) 2023 Thomas Backmark, MIT License — see THIRD_PARTY_NOTICES.md).
+-- (Copyright (c) 2018 Thomas Backmark, MIT License — see THIRD_PARTY_NOTICES.md).
 -- Autonomous Glitch -> SMW-Style 65C816 Splash -> True Endless Human Play (Mesen 2 SNES)
 -- Runs on 100% UNMODIFIED Super Mario World (USA).sfc (0 / 524,288 B ROM patched!)
 

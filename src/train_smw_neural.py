@@ -771,11 +771,11 @@ def train_and_save(
     cls_weights[spec.CLS_ENEMY] *= 1.50
 
     # Per-sample structural diversity boost so the 658 B MLP NEVER collapses to a flat floor:
-    #   - Real canyon pits on row 9 (r==9 & y==SKY): 1.25x weight
+    #   - Real canyon pits on row 9 (r==9 & y==SKY): 2.0x weight
     #   - Elevated rolling hills & mesas (r in 6..8 & y==GROUND): 4.8x weight
     #   - High sky bridges & canopies (r <= 5 & y != SKY): 1.3x weight
     sample_w_np = np.ones(len(ys_np), dtype=np.float32)
-    sample_w_np[(rows_np == 9) & (ys_np == spec.CLS_SKY)] = 1.25
+    sample_w_np[(rows_np == 9) & (ys_np == spec.CLS_SKY)] = 2.0
     sample_w_np[(rows_np >= 6) & (rows_np <= 8) & (ys_np == spec.CLS_GROUND)] = 4.8
     sample_w_np[(rows_np <= 5) & (ys_np != spec.CLS_SKY)] = 1.3
     sample_w = torch.from_numpy(sample_w_np)
@@ -857,6 +857,7 @@ def evaluate_quantized_weights(
     raw_pipe_ok = 0
     rep_pipe_ok = 0
     total_edits = 0
+    total_pits = 0
     total_enemies = 0
     elev_enemies = 0
     classes_seen: set[int] = set()
@@ -877,6 +878,7 @@ def evaluate_quantized_weights(
         if check_pipe_integrity(rep):
             rep_pipe_ok += 1
         total_edits += int(np.count_nonzero(raw != rep))
+        total_pits += int(np.sum((rep[8, :] == spec.CLS_SKY) & (rep[9, :] == spec.CLS_SKY)))
         classes_seen.update(int(v) for v in np.unique(raw))
         sp_tot, sp_elev = count_spawned_enemies_pass3(rep, max_per_scr=2)
         total_enemies += sp_tot
@@ -914,6 +916,7 @@ def evaluate_quantized_weights(
         "train_overlap_rate": train_overlap / len(gen_screens),
         "sliding_overlap_rate": sliding_overlap / len(gen_screens),
         "avg_nn_hamming": avg_nn_hamming,
+        "avg_pits": total_pits / n_eval,
         "avg_neural_enemies": total_enemies / n_eval,
         "elevated_enemies": float(elev_enemies),
         "weight_bytes": float(w1.size + b1.size + w2.size + b2.size),
@@ -931,6 +934,7 @@ def evaluate_quantized_weights(
         f"  Novelty : unique_screens={unique_screens}/{len(gen_screens)} ({unique_screens/len(gen_screens)*100:.1f}%), "
         f"aligned_overlap={train_overlap}/{len(gen_screens)}, sliding_overlap={sliding_overlap}/{len(gen_screens)}, "
         f"avg_nn_hamming={avg_nn_hamming:.1f}/160 tiles, "
+        f"avg_pits={total_pits/n_eval:.1f}/stage, "
         f"spawned_enemies={total_enemies/n_eval:.1f}/stage (elevated={elev_enemies})"
     )
     if assert_thresholds:
@@ -943,6 +947,7 @@ def evaluate_quantized_weights(
             (unique_screens == len(gen_screens), f"unique_screens={unique_screens}/{len(gen_screens)} != 100%"),
             (sliding_overlap == 0, f"sliding_overlap={sliding_overlap} != 0"),
             (avg_nn_hamming >= 20.0, f"avg_nn_hamming={avg_nn_hamming:.1f} < 20.0"),
+            (total_pits / n_eval >= 1.5, f"avg_pits={total_pits/n_eval:.2f} < 1.5"),
         ]
         failed = [msg for ok, msg in checks if not ok]
         if failed:

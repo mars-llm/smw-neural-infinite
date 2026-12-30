@@ -540,14 +540,14 @@
 
       <p class="lead">
         Play new 12-screen <strong>Super Mario World</strong> stages across 4 Worlds (4 stages/world), with a Screen-12 <strong>Mini-Boss</strong> every stage and <strong>real 1990 SMW Boss Rooms</strong> (Reznor, Morton Koopa Jr., Wendy, Bowser) every 4th stage — generated live on a 1990 SNES CPU
-        by a <strong>658-byte neural network</strong> (inside a 3,854 B 65C816 payload with a vibrant SMW-style splash screen &amp; 16×16 Pixel-Bot Giovanni Easter Egg).
+        by a <strong>658-byte neural network</strong> (inside a 3,855 B 65C816 payload with a vibrant SMW-style splash screen &amp; 16×16 Pixel-Bot Giovanni Easter Egg).
         Drop your legally dumped <code>.sfc</code> or <code>.smc</code> ROM below to patch locally, or use the 0-byte Mesen 2 ACE script.
       </p>
 
       <div class="spec-strip" aria-label="65C816 payload specifications">
         <div class="spec-tile">
           <span>65C816 Payload</span>
-          <strong>3,854 B Total</strong>
+          <strong>3,855 B Total</strong>
         </div>
         <div class="spec-tile">
           <span>Neural Weights</span>
@@ -652,14 +652,14 @@
           <h3>A) 0-Byte Unmodified ROM ACE (Mesen 2 Bridge)</h3>
           <p>
             Run <code>./scripts/play.sh --ace</code> or load your unmodified USA ROM + <code>smw_auto_ace_mesen.lua</code> in Mesen 2.
-            Controller inputs reach the 1990 Yoshi's Island 2 ACE glitch (<code>$00:4A15</code>); Mesen Lua loads the 3,814 B payload into WRAM, launches the SMW-style splash directly, hands 100% live control to you on <code>START</code>, and chains 12-screen stages endlessly (4 stages/world, Screen-12 Mini-Boss &amp; x-4 Boss Gauntlets, 0 Overworld bounce).
+            Controller inputs reach the 1990 Yoshi's Island 2 ACE glitch (<code>$00:4A15</code>); Mesen Lua loads the 3,855 B payload into WRAM, launches the SMW-style splash directly, hands 100% live control to you on <code>START</code>, and chains 12-screen stages endlessly (4 stages/world, Screen-12 Mini-Boss &amp; real 1990 SMW Boss Rooms every <code>x-4</code> stage, 0 Overworld bounce).
           </p>
         </div>
         <div class="mode-card cart">
           <h3>B) Standalone Patched 512 KiB ROM (Zero Lua)</h3>
           <p>
             Drop your stock ROM above to play in Snes9x WASM or download <code>smw_neural_infinite.sfc</code> for Mesen 2, bsnes, or a flash cart (real SNES hardware testing is still pending).
-            Enter Yoshi's Island 2 → press <code>START</code> → clear Goal Tapes to chain directly through 4 Worlds, Screen-12 Mini-Bosses &amp; x-4 Boss Gauntlets (0 Overworld bounce!).
+            Enter Yoshi's Island 2 → press <code>START</code> → clear Goal Tapes to chain directly through 4 Worlds, Screen-12 Mini-Bosses &amp; real 1990 SMW Boss Rooms (Reznor, Morton, Wendy, Bowser — 0 Overworld bounce!).
           </p>
         </div>
       </div>
@@ -747,14 +747,14 @@
       }
       drawSplashPreview();
 
-      // --- 2. Live 4-World & Boss Gauntlet Per-Tile Neural Preview (runs the EXACT 658 B 65C816 weights across 192 cols!) ---
+      // --- 2. Live 4-World Per-Tile Neural Preview (runs the EXACT 658 B 65C816 weights across 192 cols!) ---
       const bCanvas = document.getElementById("biome-canvas");
       const bctx = bCanvas.getContext("2d");
       const BIOMES = [
         { name: "WORLD 1-1 · EMERALD FOREST",  sky: "#1b5e20", hill: "#2e7d32", grass: "#22c55e", dirt: "#c29258", stageNum: 1 },
         { name: "WORLD 2-1 · AZURE SKY",       sky: "#58a8f8", hill: "#3b82d6", grass: "#22c55e", dirt: "#c29258", stageNum: 5 },
         { name: "WORLD 3-1 · MISTY HIGHLANDS", sky: "#c2bfa6", hill: "#a8a48b", grass: "#22c55e", dirt: "#c29258", stageNum: 9 },
-        { name: "WORLD 4-4 · STORM BOSS!",     sky: "#312456", hill: "#4c367c", grass: "#22c55e", dirt: "#c29258", stageNum: 16 },
+        { name: "WORLD 4-1 · TWILIGHT STORM",  sky: "#312456", hill: "#4c367c", grass: "#22c55e", dirt: "#c29258", stageNum: 13 },
       ];
       let curBiome = 0;
       let curSeed = 0x1939;
@@ -987,8 +987,12 @@
 
       document.querySelectorAll(".pill[data-biome]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          document.querySelectorAll(".pill[data-biome]").forEach((x) => x.classList.remove("active"));
+          document.querySelectorAll(".pill[data-biome]").forEach((x) => {
+            x.classList.remove("active");
+            x.setAttribute("aria-pressed", "false");
+          });
           btn.classList.add("active");
+          btn.setAttribute("aria-pressed", "true");
           curBiome = Number(btn.dataset.biome);
           curSeed = (((curSeed * 1664525 + 1013904223) >>> 16) & 0xffff) | 1;
           drawBiomePreview();

@@ -259,16 +259,16 @@ def emit_splash_65816(a, splash_data: dict[str, bytes | int]) -> None:
     # 6. Execute unified literal + bit-7 RLE tilemap command stream -> VRAM $2000..$23FF
     a.imm8(0xA2, 0x00)
     a.label("sp_cmd_lp")
-    a.long24(0xBF, "tbl_sp_cmds"); a.rel8(0xF0, "sp_cmd_done")  # vaddr_hi == 0 -> end!
-    a.op(0x48); a.op(0xE8)                        # Push vaddr_hi
-    a.long24(0xBF, "tbl_sp_cmds"); a.imm8(0x85, 0x16); a.op(0xE8)  # Canonical $2116 first!
+    a.abs16(0x20, "sub_sp_cmd"); a.imm8(0xC9, 0x00); a.rel8(0xF0, "sp_cmd_done")  # vaddr_hi == 0 -> end!
+    a.op(0x48)                                    # Push vaddr_hi
+    a.abs16(0x20, "sub_sp_cmd"); a.imm8(0x85, 0x16)  # Canonical $2116 first!
     a.op(0x68); a.imm8(0x85, 0x17)                # Pull & write $2117 second!
-    a.long24(0xBF, "tbl_sp_cmds"); a.op(0x48); a.op(0xE8)  # Push attr ($01,S)
-    a.long24(0xBF, "tbl_sp_cmds"); a.op(0xE8)     # count (bit 7 = RLE)
+    a.abs16(0x20, "sub_sp_cmd"); a.op(0x48)       # Push attr ($01,S)
+    a.abs16(0x20, "sub_sp_cmd")                   # count (bit 7 = RLE)
     a.op(0x48); a.imm8(0x29, 0x7F); a.op(0xA8); a.op(0x68)  # Y = count & $7F; N = bit 7!
     a.rel8(0x30, "sp_rle_lp")
     a.label("sp_tile_lp")
-    a.long24(0xBF, "tbl_sp_cmds"); a.imm8(0x85, 0x18); a.op(0xE8)
+    a.abs16(0x20, "sub_sp_cmd"); a.imm8(0x85, 0x18)
     a.imm8(0xA3, 0x01); a.imm8(0x85, 0x19)
     a.op(0x88); a.rel8(0xD0, "sp_tile_lp")
     a.rel8(0x80, "sp_cmd_next")
@@ -317,3 +317,6 @@ def emit_splash_65816(a, splash_data: dict[str, bytes | int]) -> None:
     a.op(0x2B)                                    # PLD (restore D=$0000)
     a.op(0xAB)                                    # PLB (restore DBR=$7F)
     a.op(0x60)
+
+    a.label("sub_sp_cmd")
+    a.long24(0xBF, "tbl_sp_cmds"); a.op(0xE8); a.op(0x60)

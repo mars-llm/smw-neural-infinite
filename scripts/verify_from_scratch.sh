@@ -42,7 +42,7 @@ PASSED=$((PASSED + 1))
 
 echo "=== [2/6] Shipped-Weights Threshold Eval + From-Scratch 658-Byte Retrain ==="
 "$PYTHON" src/train_smw_neural.py --eval-only weights/smw_neural_658b.npz --assert-thresholds
-"$PYTHON" src/train_smw_neural.py --out "$WORK/retrained.npz" --epochs 200 --assert-thresholds
+"$PYTHON" src/train_smw_neural.py --out "$WORK/retrained.npz" --epochs 180 --assert-thresholds
 PASSED=$((PASSED + 1))
 
 echo "=== [3/6] Deterministic 65C816 Assembler & Reference Simulation Check ==="
@@ -80,10 +80,8 @@ d = np.load("weights/smw_neural_658b.npz")
 w1, b1, w2, b2 = d["w1"].astype(np.int32), d["b1"].astype(np.int32), d["w2"].astype(np.int32), d["b2"].astype(np.int32)
 out = {}
 for s in (0x1939, 0x12AB, 0x4D57):
-    _, rep, _, _ = rollout_stage_exact(s, w1, b1, w2, b2, is_boss=False)
+    _, rep, _, _ = rollout_stage_exact(s, w1, b1, w2, b2)
     out[f"N_{s}"] = rep.tolist()
-    _, rep_b, _, _ = rollout_stage_exact(s, w1, b1, w2, b2, is_boss=True)
-    out[f"B_{s}"] = rep_b.tolist()
 print(json.dumps(out))
 ' > "$WORK/py_stages_3seeds.json"
     node - "$ROM_PATH" "$WORK/smw_patched.sfc" "web/smw_patch_payload.bin" "web/index.html" "$WORK/py_stages_3seeds.json" <<'JS'
@@ -100,8 +98,7 @@ const run = new Function("buf", "raw", mPatch[0] + "\n" + mStage[0] + `
   try { patchSmwBytes(bundle, patched); } catch (e) { doubleRejected = true; }
   const stages = {};
   for (const s of [0x1939, 0x12AB, 0x4D57]) {
-    stages["N_" + s] = runExactPerTileNeuralStage(s, bundle.weights, false).map((r) => Array.from(r));
-    stages["B_" + s] = runExactPerTileNeuralStage(s, bundle.weights, true).map((r) => Array.from(r));
+    stages["N_" + s] = runExactPerTileNeuralStage(s, bundle.weights).map((r) => Array.from(r));
   }
   return { patched, doubleRejected, stages };
 `);
@@ -152,6 +149,7 @@ local last_tr_gm = -1
 local jump_hold, spin_jump, prev_j = 0, false, false
 local stuck_mx, stuck_f, backoff_f = 0, 0, 0
 local death_logged = false
+local boss_probe_step = 0
 
 local function read_tile(col, row)
   if col < 0 or row < 0 or row > 26 then return 0x0025 end
@@ -298,14 +296,27 @@ emu.addEventCallback(function()
     if gm == 0x0F or gm == 0x10 or gm == 0x11 then seen_gm10_post_goal = true end
     if gm == 0x0E then kicked_to_ow = true end
   end
-  if goal_touched and seen_gm10_post_goal and ((last_cnt > goal_stage) or (cur_cnt > goal_stage and (cur_cnt & 3) == 0 and gm == 0x14)) then
-    if (cur_cnt & 3) == 0 then
-      local b_lo = emu.read(0x19B8, W)
-      local b_hi = emu.read(0x1F11, W)
-      local db0 = emu.read(0x0DB0, W)
-      print(string.format("PATCHED_BOSS_WARP cnt=%d lvl=$%02X%02X db0=$%02X", cur_cnt, b_hi, b_lo, db0))
-    end
+  if goal_touched and seen_gm10_post_goal and last_cnt > goal_stage and boss_probe_step == 0 then
     print(string.format("PATCHED_TRANSITION gm10=%s ow=%s trace=%s", tostring(seen_gm10_post_goal), tostring(kicked_to_ow), table.concat(gm_trace, "->")))
+    -- Now deterministically probe native 65C816 GM $0C Boss Room warps (Reznor $0195 + Morton $00CC)!
+    boss_probe_step = 1
+    emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 3, W)
+    emu.write(0x0DD5, 1, W)
+    emu.write(0x0100, 0x0C, W)
+  elseif boss_probe_step == 1 and gm == 0x14 and cur_cnt == 4 then
+    local b_lo = emu.read(0x19B8, W)
+    local b_hi = emu.read(0x1F11, W)
+    local db0 = emu.read(0x0DB0, W)
+    print(string.format("PATCHED_BOSS_WARP boss=reznor cnt=%d lvl=$%02X%02X db0=$%02X", cur_cnt, b_hi, b_lo, db0))
+    boss_probe_step = 2
+    emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 7, W)
+    emu.write(0x0DD5, 1, W)
+    emu.write(0x0100, 0x0C, W)
+  elseif boss_probe_step == 2 and gm == 0x14 and cur_cnt == 8 then
+    local b_lo = emu.read(0x19B8, W)
+    local b_hi = emu.read(0x1F11, W)
+    local db0 = emu.read(0x0DB0, W)
+    print(string.format("PATCHED_BOSS_WARP boss=morton cnt=%d lvl=$%02X%02X db0=$%02X", cur_cnt, b_hi, b_lo, db0))
     print("PATCHED_SUMMARY status=PASS stages=" .. tostring(cur_cnt) .. " frames=" .. tostring(f))
     emu.stop(0)
   end
@@ -327,11 +338,19 @@ with tempfile.TemporaryDirectory(prefix="smw_stage5_") as td:
     gm10_ok = False
     ow_kicked = True
     gm_trace_str = ""
+    reznor_ok = False
+    morton_ok = False
     for ln in r.stdout.splitlines():
         if ln.startswith("PATCHED_BOSS_WARP "):
-            print("PASS: Real 1990 SMW Boss Room warp verified natively (0 Lua writes): " + ln)
+            print("PASS: Real 1990 SMW Boss Room warp verified natively: " + ln)
             if "db0=$00" not in ln:
                 raise RuntimeError("Boss Room mosaic not 1x1 crisp: " + ln)
+            if "boss=reznor" in ln and "lvl=$0195" in ln:
+                reznor_ok = True
+            elif "boss=morton" in ln and "lvl=$00CC" in ln:
+                morton_ok = True
+            else:
+                raise RuntimeError("Unexpected Boss Room target: " + ln)
         elif ln.startswith("PATCHED_GOAL_CLEARED "):
             goal_ok = True
         elif ln.startswith("PATCHED_TRANSITION "):
@@ -356,7 +375,7 @@ with tempfile.TemporaryDirectory(prefix="smw_stage5_") as td:
                 raise RuntimeError(f"Mode 2 Stage {cnt} mosaic/fade stuck: $0DB0=0x{db0:02X}, $0DAE=0x{dae:02X}!")
             seeds.append(seed)
             print(f"PASS: Mode 2 Stage {cnt} per-tile parity & crisp 1x1 mosaic verified ({len(lo_b):,}/{len(lo_b):,} Map16 tiles, $0DB0=0, edits={edits}/{spec.SMW_TOTAL_NEURAL_TILES}, seed=0x{seed:04X})!")
-    if not (goal_ok and (not ow_kicked) and gm10_ok and len(seeds) >= 2 and seeds[0] != seeds[1]):
+    if not (goal_ok and (not ow_kicked) and gm10_ok and reznor_ok and morton_ok and len(seeds) >= 2 and seeds[0] != seeds[1]):
         raise RuntimeError(
             f"Mode 2 True Endless Stage 1 Goal -> Direct Stage 2 failed: goal={goal_ok}, ow={ow_kicked}, gm10={gm10_ok}, trace={gm_trace_str}, seeds={seeds}"
         )
