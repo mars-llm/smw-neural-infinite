@@ -356,12 +356,12 @@ def emit_streaming_65816(a) -> None:
     a.abs16(0xAD, ST_LFSR_LO); a.abs16(0x4D, ST_WRAP_CNT); a.imm8(0x29, 0x03)
     a.abs16(0x8D, ST_LAST_BOSS)
     a.rel8(0xD0, "gm14_boss_smw")
-    # --- Spawn MEGA-MAN-INSPIRED CYBER-BUSTER BOSS at col 184 ($0B80, $0170)! ---
+    # --- Spawn MEGA-MAN-INSPIRED 24x24 CYBER-BUSTER BOSS at col 184 ($0B80, $0168)! ---
     a.imm8(0xA9, 0x01); a.abs16(0x8D, CB_STATE)
     a.imm8(0xA9, 0x05); a.abs16(0x8D, CB_HP)
     a.imm8(0xA9, 0x80); a.abs16(0x8D, CB_X_LO)
     a.imm8(0xA9, 0x0B); a.abs16(0x8D, CB_X_HI)
-    a.imm8(0xA9, 0x70); a.abs16(0x8D, CB_Y_LO)
+    a.imm8(0xA9, 0x68); a.abs16(0x8D, CB_Y_LO)
     a.imm8(0xA9, 0x01); a.abs16(0x8D, CB_Y_HI)
     for z in (CB_VY, CB_TIMER, CB_INVULN, CB_DIR, CB_SHOTS, CB_SHOTS + 4, CB_SHOTS + 8):
         a.abs16(0x9C, z)

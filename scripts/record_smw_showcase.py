@@ -497,9 +497,9 @@ def draw_smw_injection_panel(
 
     # Big SMW-colored SNES WRAM Injection Bar ($7F:A000)
     bar_hdr = (
-        f"WRAM $7F:9C00 INJECTION ({tot_b:,} B · LIVE BRIDGE)"
+        f"WRAM $7F:9B00 INJECTION ({tot_b:,} B · LIVE BRIDGE)"
         if is_ace_freeze
-        else f"SNES WRAM $7F:9C00 PAYLOAD ({tot_b:,} BYTES)"
+        else f"SNES WRAM $7F:9B00 PAYLOAD ({tot_b:,} BYTES)"
     )
     d.text((x0 + 22, y0 + 136), bar_hdr, fill=SMW_GOLD, font=fxs)
     bx0, by0, bx1, by1 = x0 + 22, y0 + 158, x0 + w - 22, y0 + 212
@@ -746,7 +746,7 @@ def draw_viewport_bezels(
     dt = ImageDraw.Draw(top)
     dt.rectangle([0, 22, VIEW_W, 23], fill=SMW_GOLD)
     left_lbl = (
-        "LIVE 65C816 STREAMING · WRAM $7F:9C00 (0 B ROM PATCHED)"
+        "LIVE 65C816 STREAMING · WRAM $7F:9B00 (0 B ROM PATCHED)"
         if (act >= 3 or is_ace_freeze)
         else "STOCK 1990 SUPER MARIO WORLD (USA) · MESEN 2 SNES"
     )
@@ -804,7 +804,7 @@ def draw_viewport_bezels(
         ov_bg = SMW_RED if pulse else (185, 28, 28)
         ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
         ov_title = "GLITCH HIT! PC=$00:4A15  ·  INJECTING 658 B NEURAL NET"
-        ov_sub = f"0 ROM bytes patched! Loading {tot_b:,} B 65C816 Streaming Engine into SNES WRAM $7F:9C00"
+        ov_sub = f"0 ROM bytes patched! Loading {tot_b:,} B 65C816 Streaming Engine into SNES WRAM $7F:9B00"
     elif act in (1, 2):
         if "6X" in spd_label or "4X" in spd_label:
             ov_bg, ov_bd, ov_fg = SMW_NAVY, SMW_GOLD, SMW_GOLD_LIGHT
@@ -1312,8 +1312,7 @@ emu.addEventCallback(function()
                         or is_solid(read_tile(col + 2, foot_row - 2))
                         or is_solid(read_tile(col + 3, foot_row - 1))
         local pit_ahead  = (not is_solid(read_tile(col + 1, 24)))
-                        or (not is_solid(read_tile(col + 2, 24)))
-                        or (vx > 20 and (not is_solid(read_tile(col + 3, 24))))
+                        or (vx > 28 and (not is_solid(read_tile(col + 2, 24))))
         local drop_ahead = (foot_row < 24) and ((not is_solid(read_tile(col + 1, foot_row))) or (not is_solid(read_tile(col + 2, foot_row))))
         local pwr_above  = (read_tile(col, foot_row - 4) == 0x011F) or (read_tile(col + 1, foot_row - 4) == 0x011F)
         local enemy_ahead = false
@@ -1373,7 +1372,7 @@ emu.addEventCallback(function()
           inp.left = true
         else
           inp.right = true
-          if pit_ahead or drop_ahead or wall_ahead or boss_ahead or (jump_hold > 0) or (col >= 60) then inp.y = true end
+          if pit_ahead or drop_ahead or wall_ahead or boss_ahead or (jump_hold > 0) or (col >= 2) then inp.y = true end
         end
         if on_ground and vy >= 0 and jump_hold < 20 then jump_hold = 0 end
         if backoff_f == 0 and on_ground and (not prev_j) then

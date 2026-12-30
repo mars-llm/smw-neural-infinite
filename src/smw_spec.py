@@ -62,7 +62,7 @@ SMW_FORGE_WRITE_ROWS: int = 12        # Rows 15..26 written to Map16 WRAM (2,304
 SMW_TOTAL_NEURAL_TILES: int = SMW_FORGE_COLS * SMW_FORGE_PLAY_ROWS    # 1,920 direct neural inferences
 
 # Persistent untouched WRAM region (empirically verified 0-write $7FA000-$7FC7FF = 10 KiB)
-SMW_WRAM_CODE_BASE: int = 0x7F9C00    # $7F9C00-$7FAFFF: 65C816 streaming engine + weights + Cyber-Buster CHR (<= 5,120 B)
+SMW_WRAM_CODE_BASE: int = 0x7F9B00    # $7F9B00-$7FAFFF: 65C816 streaming engine + weights + Cyber-Buster CHR (<= 5,376 B, above $7F:9A7B)
 SMW_WRAM_STATE_BASE: int = 0x7FB000   # $7FB000-$7FB0FF: persistent LFSR, stage count, scratch
 SMW_WRAM_SPRITE_BUF: int = 0x7FB100   # $7FB100-$7FB1FF: generated terrain-matched SMW sprite list + Goal Tape
 SMW_WRAM_LFSR_LO: int = 0x7FB000
