@@ -1451,7 +1451,7 @@ emu.addEventCallback(function()
     emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 3, W) -- endless_gm0b_hook sees 3 -> warps to REAL REZNOR ($0195, cnt=4)!
     emu.write(0x0DD5, 0x01, W)
     emu.write(0x0100, 0x0C, W)
-  elseif cnt == 4 and (not chained[4]) and s_st > 0 and (f - s_st) >= 150 then
+  elseif cnt == 4 and (not chained[4]) and s_st > 0 and (f - s_st) >= 130 then
     chained[4] = true
     chain_reason[5] = 2
     emu.write(0x0DD5, 0x01, W)
