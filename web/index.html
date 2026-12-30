@@ -883,16 +883,24 @@
             }
           }
         }
+        const isSol = (v) => v >= 1 && v <= 8 && v !== 6;
         let pitRun = 0;
         for (let col = 0; col < cols; col++) {
           const mustSolid =
             isBoss ||
             col < 2 || col >= 178 ||
             grid[8][col] === 7 || grid[8][col] === 8 ||
+            (col > 0 && isSol(grid[8][col - 1])) ||
+            (col + 1 < cols && isSol(grid[8][col + 1])) ||
             pitRun >= 2;
           if (grid[9][col] !== 1) {
             if (mustSolid) { grid[9][col] = 1; pitRun = 0; }
-            else { grid[9][col] = 0; pitRun++; }
+            else {
+              grid[9][col] = 0;
+              if (isSol(grid[6][col])) grid[6][col] = 0;
+              if (isSol(grid[7][col])) grid[7][col] = 0;
+              pitRun++;
+            }
           } else pitRun = 0;
         }
         // Return complete 10x192 repaired stage grid (drawBiomePreview slices Screen 1 cols 0..15)

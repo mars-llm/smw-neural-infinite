@@ -542,24 +542,10 @@ def build_smw_65816_payload(
     a.imm16(0xA2, 0); a.abs16(0x20, "sub_clr2cols")
     a.imm16(0xA2, (spec.SMW_FORGE_COLS - 2) * 10); a.abs16(0x20, "sub_clr2cols")
 
-    # 2.1b Guaranteed Screen-12 Mini-Boss on EVERY stage (Power-Up col 179 + Chuck col 184)
-    #      + Full 5-Boss Gauntlet on every 4th stage (x-4: extra Power-Ups 11,67,123 & Bosses 36,73,110,147)!
+    # 2.1b Guaranteed Screen-12 Mini-Boss on EVERY neural stage (Power-Up col 179 + Chuck col 184;
+    #      every 4th stage x-4 warps natively to a REAL 1990 SMW Boss Room: Reznor/Morton/Wendy/Bowser!)
     a.imm16(0xA2, spec.SMW_MINIBOSS_POWERUP_COL * 10); a.abs16(0x20, "sub_boss_pw")
     a.imm16(0xA2, spec.SMW_MINIBOSS_SPAWN_COL * 10); a.abs16(0x20, "sub_boss_en")
-    a.abs16(0xAD, ST_STAGE_CNT); a.imm8(0x29, 0x03); a.rel8(0xD0, "gp_pipe_start")
-    a.imm16(0xA2, spec.SMW_BOSS_EXTRA_POWERUP_COLS[0] * 10)
-    a.imm8(0xA9, len(spec.SMW_BOSS_EXTRA_POWERUP_COLS)); a.abs16(0x8D, ST_TMP)
-    a.label("boss_pw_lp")
-    a.abs16(0x20, "sub_boss_pw")
-    a.imm8(0xC2, 0x20); a.op(0x8A); a.op(0x18); a.imm16(0x69, 560); a.op(0xAA); a.imm8(0xE2, 0x20)
-    a.abs16(0xCE, ST_TMP); a.rel8(0xD0, "boss_pw_lp")
-
-    a.imm16(0xA2, spec.SMW_BOSS_EXTRA_SPAWN_COLS[0] * 10)
-    a.imm8(0xA9, len(spec.SMW_BOSS_EXTRA_SPAWN_COLS)); a.abs16(0x8D, ST_TMP)
-    a.label("boss_en_lp")
-    a.abs16(0x20, "sub_boss_en")
-    a.imm8(0xC2, 0x20); a.op(0x8A); a.op(0x18); a.imm16(0x69, 370); a.op(0xAA); a.imm8(0xE2, 0x20)
-    a.abs16(0xCE, ST_TMP); a.rel8(0xD0, "boss_en_lp")
 
     # 2.2 Pipe pairing, grounding & 2-tile Big-Mario pipe-top headroom pass
     a.label("gp_pipe_start")
@@ -663,19 +649,28 @@ def build_smw_65816_payload(
     a.imm8(0xA9, 7); a.abs16(0x20, "sub_x_add_a")
     a.abs16(0xCE, ST_COL); a.rel8(0xD0, "g1_col_lp")
 
-    # 2.4 Floor & max-2-pit guardrail on row 9 (solid under Screen-12 Mini-Boss 178..191 & 100% solid on x-4 Boss!)
+    # 2.4 Floor & max-2-pit guardrail on row 9 (solid under Screen-12 Mini-Boss 178..191, 1-tile pad around r=8
+    #     solid obstacles, clear r=6..7 head-bonk blocks over pits!)
     a.label("gp_floor")
     a.abs16(0x9C, ST_COL); a.abs16(0x9C, ST_PIT_RUN); a.imm16(0xA2, 9)
     a.label("gf_col_lp")
     a.abs16(0xBD, ST_GRID); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xF0, "gf_is_gnd")
-    a.abs16(0xAD, ST_STAGE_CNT); a.imm8(0x29, 0x03); a.rel8(0xF0, "gf_force_gnd")
     a.abs16(0xAD, ST_COL); a.imm8(0xC9, 2); a.rel8(0x90, "gf_force_gnd")
     a.imm8(0xC9, spec.SMW_MINIBOSS_FLOOR_COL); a.rel8(0xB0, "gf_force_gnd")
     a.abs16(0xBD, ST_GRID - 1)
     a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "gf_force_gnd")
     a.imm8(0xC9, spec.CLS_PIPE_R); a.rel8(0xF0, "gf_force_gnd")
+    a.abs16(0xBD, ST_GRID - 11); a.abs16(0x20, "sub_is_sol"); a.rel8(0xB0, "gf_force_gnd")
+    a.abs16(0xBD, ST_GRID + 9);  a.abs16(0x20, "sub_is_sol"); a.rel8(0xB0, "gf_force_gnd")
     a.abs16(0xAD, ST_PIT_RUN); a.imm8(0xC9, 2); a.rel8(0xB0, "gf_force_gnd")
-    a.abs16(0x9E, ST_GRID); a.abs16(0xEE, ST_PIT_RUN); a.rel8(0x80, "gf_next")
+    a.abs16(0x9E, ST_GRID)
+    a.abs16(0xBD, ST_GRID - 3); a.abs16(0x20, "sub_is_sol"); a.rel8(0x90, "gf_c7")
+    a.abs16(0x9E, ST_GRID - 3)
+    a.label("gf_c7")
+    a.abs16(0xBD, ST_GRID - 2); a.abs16(0x20, "sub_is_sol"); a.rel8(0x90, "gf_pinc")
+    a.abs16(0x9E, ST_GRID - 2)
+    a.label("gf_pinc")
+    a.abs16(0xEE, ST_PIT_RUN); a.rel8(0x80, "gf_next")
     a.label("gf_force_gnd")
     a.imm8(0xA9, spec.CLS_GROUND); a.abs16(0x9D, ST_GRID)
     a.label("gf_is_gnd")
@@ -898,17 +893,12 @@ def build_smw_65816_payload(
 
     # Giovanni-style 4-Stages-per-World pacing: world = ((stage_cnt - 1) >> 2) & 3 (ALWAYS fg=$00!)
     #   World 1 (1-4): Emerald Forest | World 2 (5-8): Azure Sky | World 3 (9-12): Highlands | World 4 (13-16): Storm
-    #   Every x-4 World Boss stage overrides music with SMW Boss Battle ($12)!
-    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT); a.op(0xA8)  # Y = stage_cnt
+    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT)
     a.op(0x3A); a.op(0x4A); a.op(0x4A); a.imm8(0x29, 0x03); a.op(0xAA)  # X = world (0..3)
     a.long24(0xBF, "tbl_biome_bg");  a.abs16(0x8D, 0x192E)
     a.abs16(0x9C, 0x192F)
     a.long24(0xBF, "tbl_biome_sky"); a.abs16(0x8D, 0x1930)
-    a.op(0x98); a.imm8(0x29, 0x03); a.rel8(0xF0, "mus_boss")
-    a.long24(0xBF, "tbl_biome_mus"); a.rel8(0x80, "mus_store")
-    a.label("mus_boss")
-    a.imm8(0xA9, spec.SMW_MUSIC_BOSS)
-    a.label("mus_store")
+    a.long24(0xBF, "tbl_biome_mus")
     a.abs16(0x8D, spec.SMW_MUSIC_PORT); a.abs16(0x8D, spec.SMW_MUSIC_BACKUP)
     a.op(0xAB)                    # PLB (restore DBR=$7F)
 
@@ -927,28 +917,56 @@ def build_smw_65816_payload(
 
     # ==================================================================
     # NATIVE 65C816 TRUE ENDLESS HOOK (Shared by GM $0B Death & GM $0C Goal Tape!)
-    # Directly reloads exact Level $0106 (YI2) in ~53 frames with ZERO Overworld bounce!
+    # Normal stages: reloads Level $0106 (YI2) -> 12-screen Neural Forge!
+    # Every 4th stage (x-4, when ST_STAGE_CNT & 3 == 3): warps straight into a
+    # REAL 1990 SMW Boss Room! ($0195 Reznor -> $00CC Morton -> $0193 Wendy -> $01C7 Bowser)
     # ==================================================================
     a.label("endless_gm0b_hook")
     a.imm8(0xE2, 0x30)
     a.abs16(0x20, "sub_chk_magic"); a.rel8(0xD0, "gm0b_normal")
-    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT); a.rel8(0xF0, "gm0b_normal")
-    a.op(0x8B); a.op(0xDA)                 # PHB; PHX
-    a.imm8(0xA9, 0x7E); a.op(0x48); a.op(0xAB)  # DBR = $7E for compact 2/3-byte STA/STZ!
-    a.imm8(0xA5, 0x95); a.imm8(0x29, 0x1F); a.op(0xAA)  # X = Mario screen X clamped < 32
-    a.imm8(0xA9, 0x01); a.abs16(0x8D, 0x1F11); a.abs16(0x8D, 0x141A)  # YI submap + bypass $7E:D000!
-    a.imm8(0xA9, 0x06); a.abs16(0x9D, 0x19B8)              # Level $0106 (Yoshi's Island 2)
-    a.abs16(0x9E, 0x19D8)                                  # Secondary exit = 0
-    a.imm8(0x64, 0x71)                                     # STZ $0071 (player animation)
-    for zreg in (0x1B93, 0x0109, 0x1425, 0x13CE, 0x1493, 0x0DD5):
-        a.abs16(0x9C, zreg)
-    a.imm8(0xA9, 0x2A); a.abs16(0x8D, 0x13BF)              # translevel = $2A (YI2)
-    a.imm8(0xA9, 0x04); a.abs16(0x8D, 0x0DBE)              # Keep 5 lives for endless play
-    a.imm8(0xA9, 0x10); a.abs16(0x8D, 0x0100)              # GM $10 -> Load Level -> GM $12 -> GM $14!
-    a.op(0xFA); a.op(0xAB)                 # PLX; PLB
-    a.imm8(0xA9, 0x01); a.op(0x6B)
+    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT); a.rel8(0xD0, "gm0b_go")
     a.label("gm0b_normal")
     a.imm8(0xA9, 0x00); a.op(0x6B)
+    a.label("gm0b_go")
+    a.op(0x8B); a.op(0xDA); a.op(0x5A)                 # PHB; PHX; PHY
+    a.imm8(0xA9, 0x7E); a.op(0x48); a.op(0xAB)         # DBR = $7E
+    a.imm8(0xA5, 0x95); a.imm8(0x29, 0x1F); a.op(0xAA) # X = Mario screen X clamped < 32
+    a.imm8(0xA9, 0x01); a.abs16(0x8D, 0x1F11); a.abs16(0x8D, 0x141A)
+    # Check if next stage is a real x-4 SMW Boss Room (current ST_STAGE_CNT & 3 == 3)
+    a.long24(0xAF, 0x7F0000 | ST_STAGE_CNT)
+    a.op(0xA8)                                         # Y = current stage_cnt
+    a.imm8(0x29, 0x03); a.imm8(0xC9, 0x03); a.rel8(0xD0, "gm0b_neural")
+    # Real 1990 SMW Boss Room! Increment ST_STAGE_CNT (3->4, 7->8, 11->12, 15->16) & select boss
+    a.op(0x98); a.op(0x1A); a.long24(0x8F, 0x7F0000 | ST_STAGE_CNT)
+    a.op(0x98); a.op(0x4A); a.op(0x4A); a.imm8(0x29, 0x03); a.op(0xA8)  # Y = boss_idx (0..3)
+    a.op(0xDA); a.op(0x98); a.op(0xAA)                 # PHX; X = boss_idx (0..3)
+    a.long24(0xBF, "tbl_boss_lo"); a.op(0x48)          # PHA (lvl_lo)
+    a.long24(0xBF, "tbl_boss_hi"); a.op(0xA8)          # Y = lvl_hi
+    a.op(0x68); a.op(0xFA)                             # PLA (lvl_lo); PLX (scr)
+    a.abs16(0x9D, 0x19B8)
+    a.op(0x98); a.abs16(0x9D, 0x19D8)
+    a.rel8(0x80, "gm0b_common")
+    a.label("gm0b_neural")
+    a.imm8(0xA9, 0x06); a.abs16(0x9D, 0x19B8)          # Level $0106 (Yoshi's Island 2)
+    a.abs16(0x9E, 0x19D8)                              # Secondary exit = 0
+    a.label("gm0b_common")
+    a.imm8(0x64, 0x71)                                 # STZ $0071 (player animation)
+    for zreg in (0x1B93, 0x0109, 0x1425, 0x13CE, 0x1493, 0x0DD5, 0x13C6):
+        a.abs16(0x9C, zreg)
+    a.imm8(0xA9, 0x2A); a.abs16(0x8D, 0x13BF)          # translevel = $2A
+    a.imm8(0xA9, 0x04); a.abs16(0x8D, 0x0DBE); a.abs16(0x8D, 0x0F31)  # Keep 5 lives + fresh 400 timer for Boss Rooms!
+    a.imm8(0xA9, 0x10); a.abs16(0x8D, 0x0100)          # GM $10 -> Load Level!
+    a.op(0x7A); a.op(0xFA); a.op(0xAB)                 # PLY; PLX; PLB
+    a.imm8(0xA9, 0x01); a.op(0x6B)
+
+    # Carry=1 if A is solid obstacle (1..5, 7, 8), Carry=0 otherwise
+    a.label("sub_is_sol")
+    a.imm8(0xC9, 1); a.rel8(0x90, "sis_no")
+    a.imm8(0xC9, spec.CLS_COIN); a.rel8(0xF0, "sis_no")
+    a.imm8(0xC9, spec.CLS_ENEMY); a.rel8(0xB0, "sis_no")
+    a.op(0x38); a.op(0x60)
+    a.label("sis_no")
+    a.op(0x18); a.op(0x60)
 
     # Compact helper subroutines (DBR=$7F)
     a.label("sub_boss_pw")
@@ -1056,6 +1074,9 @@ def build_smw_65816_payload(
     a.label("tbl_biome_bg");  a.raw([0, 1, 2, 5])
     a.label("tbl_biome_sky"); a.raw([7, 1, 2, 5])
     a.label("tbl_biome_mus"); a.raw([0x02, 0x01, 0x08, 0x06])
+    # Real 1990 SMW Boss Rooms (rotated every x-4 stage): $0195 Reznor, $00CC Morton, $0193 Wendy, $01C7 Bowser!
+    a.label("tbl_boss_lo");   a.raw([0x95, 0xCC, 0x93, 0xC7])
+    a.label("tbl_boss_hi");   a.raw([0x01, 0x00, 0x01, 0x01])
     a.label("tbl_sp_cgram"); a.raw(splash_data["cgram"])  # type: ignore[arg-type]
     a.label("tbl_sp_font"); a.raw(splash_data["font_1bpp"])  # type: ignore[arg-type]
     a.label("tbl_sp_emblem"); a.raw(splash_data["emblem_2bpp"])  # type: ignore[arg-type]
@@ -1093,7 +1114,7 @@ def simulate_smw_stage_python(
         from .train_smw_neural import rollout_stage_exact
     except ImportError:
         from train_smw_neural import rollout_stage_exact
-    is_boss = (stage_cnt & 3) == 0
+    is_boss = False  # x-4 stages warp natively to real 1990 SMW Boss Rooms (Reznor/Morton/Wendy/Bowser)
     _, rep, edits, lfsr = rollout_stage_exact(
         seed_u16, payload.w1, payload.b1, payload.w2, payload.b2, is_boss=is_boss
     )

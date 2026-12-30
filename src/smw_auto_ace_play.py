@@ -117,6 +117,7 @@ emu.addMemoryCallback(function(addr)
     emu.write(0x0F34, 0x00, W); emu.write(0x0F35, 0x00, W); emu.write(0x0F36, 0x00, W) -- Clean 0 score
     emu.write(0x0019, 0x00, W)
     emu.write(0x187A, 0x00, W)
+    emu.write(0x0DC1, 0x00, W)
     emu.write(0x0100, 0x10, W)
     emu.setState({{ ["cpu.k"] = 0x00, ["cpu.pc"] = 0x806D, ["cpu.sp"] = 0x01FF, ["cpu.dbr"] = 0x00, ["cpu.d"] = 0x0000 }})
     neural_active = true

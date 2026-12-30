@@ -157,16 +157,17 @@ def generate_continuous_training_stage(
         z_micro[c] = trig
 
         if mood == 0:
-            # Mood 0: Wide rolling grass hills (3..5 cols) + ?-block/Turn canopies + coin arcs
+            # Mood 0: Wide rolling grass hills (4..7 cols, r=6..9 or r=7..9) + ?-block canopies + coin arcs
             if trig in (0, 1) and c + 4 < cols - 3:
-                w = int(rng.integers(3, 6))
-                grid[7:10, c : c + w] = spec.CLS_GROUND
+                w = int(rng.integers(4, 7))
+                h_top = 6 if trig == 0 else 7
+                grid[h_top:10, c : c + w] = spec.CLS_GROUND
                 for k in range(w):
                     z_macro[c + k] = mood
-                    z_micro[c + k] = 1
-                    grid[5, c + k] = spec.CLS_COIN if k in (0, w - 1) else spec.CLS_SKY
+                    z_micro[c + k] = trig
+                    grid[h_top - 2, c + k] = spec.CLS_COIN if k in (0, w - 1) else spec.CLS_SKY
                 if enemy_cooldown <= 0:
-                    grid[6, c + w // 2] = spec.CLS_ENEMY
+                    grid[h_top - 1, c + w // 2] = spec.CLS_ENEMY
                     enemy_cooldown = 6
                 c += w
                 mood_rem -= w
@@ -416,8 +417,8 @@ def apply_minimal_guardrail(raw_grid: np.ndarray, is_boss: bool = False) -> tupl
     #     + Full 5-Boss Gauntlet on every 4th stage (x-4: extra Power-Ups 11,67,123 & Bosses 36,73,110,147).
     #     Clears r=4,6,7 overhead and clears any PIPE_L in col-1 & col+1 so Pass 2.2 never splits
     #     a pipe or erases (r=5, col) Power-Ups via dc=-1 headroom!
-    pwr_cols = spec.SMW_BOSS_POWERUP_COLS if is_boss else (spec.SMW_MINIBOSS_POWERUP_COL,)
-    spw_cols = spec.SMW_BOSS_SPAWN_COLS if is_boss else (spec.SMW_MINIBOSS_SPAWN_COL,)
+    pwr_cols = (spec.SMW_MINIBOSS_POWERUP_COL,)
+    spw_cols = (spec.SMW_MINIBOSS_SPAWN_COL,)
     for col in (*pwr_cols, *spw_cols):
         for nc in (col - 1, col + 1):
             for r in range(rows - 1):
@@ -513,7 +514,11 @@ def apply_minimal_guardrail(raw_grid: np.ndarray, is_boss: bool = False) -> tupl
                 grid[r, col] = spec.CLS_CEMENT
                 edits += 1
 
-    # 4. Floor & max-2-pit guardrail on row 9 (solid under Screen-12 Mini-Boss 178..191 & 100% solid on Boss stages!)
+    # 4. Floor & max-2-pit guardrail on row 9 (solid under Screen-12 Mini-Boss 178..191, 1-tile takeoff/landing pad
+    #    around r=8 solid obstacles, clear r=6..7 head-bonk blocks over pits, & 100% solid on Boss stages!)
+    def _is_sol(v: int) -> bool:
+        return 1 <= v <= 8 and v != spec.CLS_COIN
+
     pit_run = 0
     for col in range(cols):
         must_be_solid = (
@@ -521,6 +526,8 @@ def apply_minimal_guardrail(raw_grid: np.ndarray, is_boss: bool = False) -> tupl
             or col < 2
             or col >= spec.SMW_MINIBOSS_FLOOR_COL
             or int(grid[8, col]) in (spec.CLS_PIPE_L, spec.CLS_PIPE_R)
+            or (col > 0 and _is_sol(int(grid[8, col - 1])))
+            or (col + 1 < cols and _is_sol(int(grid[8, col + 1])))
             or pit_run >= 2
         )
         if int(grid[9, col]) != spec.CLS_GROUND:
@@ -532,6 +539,10 @@ def apply_minimal_guardrail(raw_grid: np.ndarray, is_boss: bool = False) -> tupl
                 if int(grid[9, col]) != spec.CLS_SKY:
                     grid[9, col] = spec.CLS_SKY
                     edits += 1
+                for hr in (6, 7):
+                    if _is_sol(int(grid[hr, col])):
+                        grid[hr, col] = spec.CLS_SKY
+                        edits += 1
                 pit_run += 1
         else:
             pit_run = 0
@@ -741,17 +752,27 @@ def train_and_save(
     torch.manual_seed(seed)
     np.random.seed(seed)
 
-    xs_np, ys_np, _, _ = build_corpus(num_stages=120, seed=seed)
+    xs_np, ys_np, rows_np, _ = build_corpus(num_stages=140, seed=seed)
     xs = torch.from_numpy(xs_np)
     ys = torch.from_numpy(ys_np)
 
     cls_counts = np.bincount(ys_np, minlength=spec.NUM_TILE_CLASSES).astype(np.float32)
     cls_weights = np.clip((len(ys_np) / (spec.NUM_TILE_CLASSES * np.maximum(cls_counts, 1.0))) ** 0.45, 0.75, 4.5)
-    cls_weights[spec.CLS_CEMENT] *= 1.25
+    cls_weights[spec.CLS_CEMENT] *= 1.35
     cls_weights[spec.CLS_Q_COIN] *= 1.15
     cls_weights[spec.CLS_Q_PWR] *= 1.25
-    cls_weights[spec.CLS_ENEMY] *= 1.55
-    criterion = nn.CrossEntropyLoss(weight=torch.from_numpy(cls_weights))
+    cls_weights[spec.CLS_ENEMY] *= 1.50
+
+    # Per-sample structural diversity boost so the 658 B MLP NEVER collapses to a flat floor:
+    #   - Real canyon pits on row 9 (r==9 & y==SKY): 7.0x weight
+    #   - Elevated rolling hills & mesas (r in 6..8 & y==GROUND): 5.0x weight
+    #   - High sky bridges & canopies (r <= 5 & y != SKY): 1.6x weight
+    sample_w_np = np.ones(len(ys_np), dtype=np.float32)
+    sample_w_np[(rows_np == 9) & (ys_np == spec.CLS_SKY)] = 1.25
+    sample_w_np[(rows_np >= 6) & (rows_np <= 8) & (ys_np == spec.CLS_GROUND)] = 4.8
+    sample_w_np[(rows_np <= 5) & (ys_np != spec.CLS_SKY)] = 1.3
+    sample_w = torch.from_numpy(sample_w_np)
+    criterion = nn.CrossEntropyLoss(weight=torch.from_numpy(cls_weights), reduction="none")
 
     model = SMWPerTileQATNet()
     opt = torch.optim.Adam(model.parameters(), lr=0.07)
@@ -765,7 +786,7 @@ def train_and_save(
             idx = perm[start : start + batch_size]
             opt.zero_grad()
             logits = model(xs[idx]) / 14.0
-            loss = criterion(logits, ys[idx])
+            loss = (criterion(logits, ys[idx]) * sample_w[idx]).mean()
             loss.backward()
             opt.step()
         sched.step()

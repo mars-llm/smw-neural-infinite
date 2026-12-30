@@ -607,8 +607,13 @@ def draw_live_stage_panel(
         sub1 = "12 screens (2,304 tiles) forged by 658 B AI."
         sub2 = "8 rotating enemies + Screen-12 Mini-Boss Chuck!"
     elif is_boss:
-        sub1 = f"World {w_idx + 1}-4 Boss · 5 distinct 3-HP Chucks!"
-        sub2 = "4 Power-Up ?-blocks + SMW Boss Music ($12)."
+        b_names = [
+            ("Reznor Fortress Mid-Boss ($0195)!", "4 fire-breathing Reznors on rotating lava wheel."),
+            ("Morton Koopa Jr. Castle Boss ($00CC)!", "Real 1990 SMW wall-climbing Koopaling battle."),
+            ("Wendy / Lemmy Pipe Boss ($0193)!", "7 golden pipes over boiling castle lava."),
+            ("Bowser's Rooftop Final Boss ($01C7)!", "Real 1990 Bowser descending in his Clown Car!"),
+        ]
+        sub1, sub2 = b_names[w_idx & 3]
     elif s_in_w == 1:
         cut_lbl = "Goal clear" if chain_reason == 1 else "GM $0C chain"
         sub1 = f"{cut_lbl} -> World {w_idx + 1} ({w_name.title()})!"
@@ -771,11 +776,26 @@ def draw_viewport_bezels(
         ov_bg, ov_bd, ov_fg = (21, 128, 61), SMW_GOLD, SMW_WHITE
         ov_title = "NEURAL ENGINE LIVE!  ·  HANDING CONTROL TO PLAYER"
         ov_sub = "Live 1990 SNES PPU Splash + Pixel-Bot Giovanni — Press START to play!"
+    elif stage_cnt == 4:
+        ov_bg = SMW_RED if pulse else (153, 27, 27)
+        ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
+        ov_title = ">> WORLD 1-4 MID-BOSS  ·  REZNOR FORTRESS ($0195) <<"
+        ov_sub = "Native 65C816 hook chains straight into the real 1990 Reznor Mid-Boss!"
+    elif stage_cnt == 8:
+        ov_bg = SMW_RED if pulse else (153, 27, 27)
+        ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
+        ov_title = ">> WORLD 2-4 CASTLE BOSS  ·  MORTON KOOPA JR. ($00CC) <<"
+        ov_sub = "Every 4th stage (x-4) rotates real 1990 SMW Bosses — Morton Koopa Jr.!"
+    elif stage_cnt == 16:
+        ov_bg = SMW_RED if pulse else (153, 27, 27)
+        ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
+        ov_title = ">> WORLD 4-4 FINAL BOSS  ·  BOWSER'S ROOFTOP ($01C7) <<"
+        ov_sub = "Real 1990 Bowser in his Clown Car — defeat him to loop endlessly!"
     elif stage_cnt >= 4 and (stage_cnt & 3) == 0:
         ov_bg = SMW_RED if pulse else (153, 27, 27)
         ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = f">> WORLD {w_idx + 1}-4 · {WORLD_NAMES[w_idx]} BOSS GAUNTLET! (5x 3-HP CHUCKS) <<"
-        ov_sub = "Every 4th stage (x-4): 5 distinct 3-HP Boss Chucks + SMW Boss Music ($12)!"
+        ov_title = f">> WORLD {w_idx + 1}-4 · REAL 1990 SMW BOSS ROOM! <<"
+        ov_sub = "Every 4th stage (x-4) warps natively into a real 1990 SMW Boss Room!"
     elif stage_cnt == 1 and (end_t > 0 or mx >= 3120):
         ov_bg, ov_bd, ov_fg = (21, 128, 61), SMW_GOLD, SMW_GOLD_LIGHT
         ov_title = "GOAL TAPE CLEARED!  ->  DIRECT NEXT STAGE (0 OW BOUNCE)"
@@ -961,9 +981,9 @@ def render_end_card(
             ),
             (
                 124, 396, SMW_RED, (132, 26, 24),
-                "3. ROTATING ENEMIES & BOSSES",
-                "8 SMW enemies + Screen-12 3-HP Mini-Boss every stage,",
-                "plus 5-Chuck World Boss Gauntlets ($12) every x-4!",
+                "3. REAL 1990 SMW BOSSES",
+                "Reznor Mid-Boss · Morton Koopa · Wendy · Bowser!",
+                "Native 65C816 GM $0C boss rotation every 4th stage!",
             ),
             (
                 656, 396, SMW_GOLD, (124, 84, 14),
@@ -1151,7 +1171,24 @@ emu.addEventCallback(function()
     elseif gm == 0x14 then
       local end_t = emu.read(0x1493, W)
       local p_anim = emu.read(0x0071, W)
-      if end_t == 0 and p_anim == 0 then
+      local cur_c = emu.read(0x10000 + 0x{ST_STAGE_CNT:04X}, W)
+      if end_t == 0 and p_anim == 0 and (cur_c == 4 or cur_c == 8 or cur_c == 16) then
+        -- Safe, lively Boss-Arena showcase control for real 1990 SMW Bosses (Reznor, Morton, Bowser)!
+        local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
+        if cur_c == 4 then
+          -- Reznor Fortress ($0195): sprint right onto safe center bridge immediately & dodge fireballs!
+          if mx < 84 then inp.right = true; inp.y = true elseif mx > 108 then inp.left = true end
+          if mx >= 60 and (f % 48) < 16 then inp.b = true end
+        elseif cur_c == 8 then
+          -- Morton Koopa Castle ($00CC): stay nimble on left half & spin-jump whenever Morton approaches!
+          if mx < 36 then inp.right = true elseif mx > 76 then inp.left = true else inp.left = ((f % 90) < 45); inp.right = not inp.left end
+          if (f % 36) < 18 then inp.a = true end
+        else
+          -- Bowser's Rooftop ($01C7): patrol the battlements & dodge while Bowser descends in Clown Car!
+          if mx < 48 then inp.right = true elseif mx > 132 then inp.left = true else inp.right = ((f % 140) < 70); inp.left = not inp.right end
+          if (f % 56) < 16 then inp.b = true end
+        end
+      elseif end_t == 0 and p_anim == 0 then
         local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
         local my = emu.read(0x0096, W) + emu.read(0x0097, W) * 256
         local vx = emu.read(0x007B, W); if vx >= 128 then vx = vx - 256 end
@@ -1164,8 +1201,10 @@ emu.addEventCallback(function()
                         or is_solid(read_tile(col + 1, foot_row - 2))
                         or is_solid(read_tile(col + 2, foot_row - 1))
                         or is_solid(read_tile(col + 2, foot_row - 2))
+                        or is_solid(read_tile(col + 3, foot_row - 1))
         local pit_ahead  = (not is_solid(read_tile(col + 1, 24)))
                         or (not is_solid(read_tile(col + 2, 24)))
+                        or (not is_solid(read_tile(col + 3, 24)))
         local drop_ahead = (foot_row < 24) and ((not is_solid(read_tile(col + 1, foot_row))) or (not is_solid(read_tile(col + 2, foot_row))))
         local pwr_above  = (read_tile(col, foot_row - 4) == 0x011F) or (read_tile(col + 1, foot_row - 4) == 0x011F)
         local enemy_ahead = false
@@ -1190,7 +1229,7 @@ emu.addEventCallback(function()
               if is_boss_s then boss_ahead = true end
             end
             if dx > -8 and dx < 52 and dy > -40 and dy < 36 then enemy_close = true end
-            if (not on_ground) and (not is_boss_s) and dx > -4 and dx < 56 and dy >= -36 and dy <= 28 then enemy_air_block = true end
+            if (not on_ground) and (not is_boss_s) and vy <= 0 and dx > -4 and dx < 48 and dy >= -18 and dy <= 24 then enemy_air_block = true end
             if dx >= -32 and dx <= -4 and math.abs(dy) < 36 then enemy_behind = true end
             if (not on_ground) and vy > 0 and dx > -12 and dx < 16 and dy >= 28 and dy <= 52 then stomp_below = true end
           end
@@ -1219,21 +1258,18 @@ emu.addEventCallback(function()
         if backoff_f > 0 then
           backoff_f = backoff_f - 1
           inp.left = true
-        elseif enemy_air_block and (not wall_ahead) and safe_brake and (not enemy_behind) then
-          inp.left = true
-        elseif on_ground and prev_j and enemy_close and safe_brake and (not enemy_behind) and (not boss_ahead) then
-          inp.left = true
         else
           inp.right = true
-          if pit_ahead or drop_ahead or wall_ahead or boss_ahead or (jump_hold > 0) or (col >= 176) then inp.y = true end
+          if pit_ahead or drop_ahead or wall_ahead or boss_ahead or (jump_hold > 0) or (col >= 60) then inp.y = true end
         end
+        if on_ground and vy >= 0 and jump_hold < 20 then jump_hold = 0 end
         if backoff_f == 0 and on_ground and (not prev_j) then
           if wall_ahead or pit_ahead or drop_ahead or enemy_ahead or pwr_above then
             jump_hold = boss_ahead and 32 or 28
-            spin_jump = (col >= 176) or boss_ahead or (enemy_ahead and (not wall_ahead))
+            spin_jump = (col >= 176) or boss_ahead or enemy_ahead
           end
         end
-        if jump_hold > 0 or stomp_below or (boss_ahead and (not on_ground) and vy > 0) then
+        if jump_hold > 0 or stomp_below or ((not on_ground) and vy < 0) or (boss_ahead and (not on_ground) and vy > 0) then
           if spin_jump or boss_ahead then inp.a = true else inp.b = true end
           if jump_hold > 0 then jump_hold = jump_hold - 1 end
         end
@@ -1283,16 +1319,20 @@ emu.addEventCallback(function()
   if cnt >= 1 and cnt <= 16 and gm == 0x14 and end_t > 0 and (goal_f[cnt] or 0) == 0 then goal_f[cnt] = f end
 
   -- Track any visible bot death across all showcase stages (strictly forbidden in the final cut!)
-  if (cnt == 1 or cnt == 5 or cnt == 9 or cnt == 16) and gm == 0x14 and emu.read(0x0071, W) == 0x09 and (f - death_frame_seen) > 120 then
+  if (cnt == 1 or cnt == 4 or cnt == 5 or cnt == 8 or cnt == 9 or cnt == 16) and gm == 0x14 and emu.read(0x0071, W) == 0x09 and (f - death_frame_seen) > 120 then
     death_frame_seen = f
     bot_deaths = bot_deaths + 1
     local mx_d = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
     print(string.format("BOT_DEATH cnt=%d f=%d mx=%d col=%d", cnt, f, mx_d, math.floor((mx_d + 8) / 16)))
   end
 
-  -- Showcase ALL 4 WORLDS live from the 65C816 Neural Engine:
-  --   W1-1 (cnt=1, Emerald Forest): FULL 12-screen run -> Screen-12 Mini-Boss -> REAL Goal Tape -> GM $0C!
-  --   cnt=2 (silent jump) -> W2-1 (cnt=5, Azure Sky, 6.0s) -> W3-1 (cnt=9, Highlands, 6.0s) -> W4-4 (cnt=16, Storm Boss Gauntlet, 10.0s)!
+  -- Showcase ALL WORLDS + REAL 1990 SMW BOSSES natively via endless_gm0b_hook:
+  --   W1-1 (cnt=1, Emerald Forest): FULL 12-screen neural stage -> Screen-12 Mini-Boss -> REAL Goal Tape -> GM $0C!
+  --   cnt=2 (silent) -> sets cnt=3 so GM $0C triggers REAL W1-4 REZNOR MID-BOSS ($0195, cnt=4, 5.0s)!
+  --   W1-4 -> GM $0C natively returns to W2-1 Azure Sky (cnt=5, 4.5s)!
+  --   W2-1 -> sets cnt=7 so GM $0C triggers REAL W2-4 MORTON KOOPA BOSS ($00CC, cnt=8, 4.5s)!
+  --   W2-4 -> GM $0C natively returns to W3-1 Highlands (cnt=9, 4.0s)!
+  --   W3-1 -> sets cnt=15 so GM $0C triggers REAL W4-4 BOWSER'S ROOFTOP ($01C7, cnt=16, 6.0s)!
   local s_st = stg_start_f[cnt] or 0
   local g_st = goal_f[cnt] or 0
   if cnt == 1 and (not chained[1]) and ((g_st > 0 and (f - g_st) >= 60) or (s_st > 0 and (f - s_st) >= 3600)) then
@@ -1303,26 +1343,31 @@ emu.addEventCallback(function()
     emu.write(0x0100, 0x0C, W)
   elseif cnt == 2 and (not chained[2]) and s_st > 0 and (f - s_st) >= 8 then
     chained[2] = true
+    chain_reason[4] = 2
+    emu.write(0x0DC1, 0x00, W) -- Clear YI2 Yoshi carry-over before entering Reznor Boss Room!
+    emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 3, W) -- endless_gm0b_hook sees 3 -> warps to REAL REZNOR ($0195, cnt=4)!
+    emu.write(0x0100, 0x0C, W)
+  elseif cnt == 4 and (not chained[4]) and s_st > 0 and (f - s_st) >= 240 then
+    chained[4] = true
     chain_reason[5] = 2
-    emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 4, W) -- GM $0C increments 4 -> 5 (W2-1 Azure Sky)
-    emu.write(0x0100, 0x0C, W)
-  elseif cnt == 5 and (not chained[5]) and s_st > 0 and (f - s_st) >= 360 then
+    emu.write(0x0100, 0x0C, W) -- endless_gm0b_hook natively returns from Reznor to W2-1 Azure Sky (cnt=5)!
+  elseif cnt == 5 and (not chained[5]) and s_st > 0 and (f - s_st) >= 240 then
     chained[5] = true
-    chain_reason[9] = 2
-    emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 8, W) -- GM $0C increments 8 -> 9 (W3-1 Highlands)
+    chain_reason[8] = 2
+    emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 7, W) -- endless_gm0b_hook sees 7 -> warps to REAL MORTON KOOPA ($00CC, cnt=8)!
     emu.write(0x0100, 0x0C, W)
-  elseif cnt == 9 and (not chained[9]) and s_st > 0 and (f - s_st) >= 330 then
+  elseif cnt == 8 and (not chained[8]) and s_st > 0 and (f - s_st) >= 240 then
+    chained[8] = true
+    chain_reason[9] = 2
+    emu.write(0x0100, 0x0C, W) -- endless_gm0b_hook natively returns from Morton to W3-1 Highlands (cnt=9)!
+  elseif cnt == 9 and (not chained[9]) and s_st > 0 and (f - s_st) >= 240 then
     chained[9] = true
     chain_reason[16] = 2
-    emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 15, W) -- GM $0C increments 15 -> 16 (W4-4 Storm Boss Gauntlet!)
+    emu.write(0x10000 + 0x{ST_STAGE_CNT:04X}, 15, W) -- endless_gm0b_hook sees 15 -> warps to REAL BOWSER ($01C7, cnt=16)!
     emu.write(0x0100, 0x0C, W)
   end
 
   -- Clean, honest speed pacing:
-  --   Act 1: 6x FAST-FORWARD (step=12, starting on bright Title Screen f=228) -> 1x REAL-TIME approaching glitch
-  --   Act 3: 1x REAL-TIME SMW Splash + Giovanni
-  --   Act 4 W1-1: 1x (Screens 0..2) -> 6x SWEEP (Screens 3..10) -> 1x (Screens 11..13 Mini-Boss + Goal Tape!)
-  --   Act 4 W2-1 Azure Sky, W3-1 Highlands, W4-4 Storm Boss Gauntlet: 1x REAL-TIME!
   local step = 2
   local spd = "1X"
   if f < 220 then
@@ -1347,6 +1392,9 @@ emu.addEventCallback(function()
     else
       step = 2; spd = "1X"
     end
+  elseif cnt == 16 and s_st > 0 and (f - s_st) < 220 then
+    -- Skip Bowser's empty pre-descent frames so Clown Car descent is immediate!
+    step = 0
   else
     step = 2; spd = "1X"
   end
@@ -1384,7 +1432,7 @@ emu.addEventCallback(function()
     end
   end
 
-  if (stg_start_f[16] or 0) > 0 and (f - stg_start_f[16]) >= 480 then emu.stop(0) end
+  if (stg_start_f[16] or 0) > 0 and (f - stg_start_f[16]) >= 580 then emu.stop(0) end
   if f >= 16000 then emu.stop(0) end
 end, emu.eventType.endFrame)
 """
@@ -1442,7 +1490,7 @@ end, emu.eventType.endFrame)
         vid_idx = 0
         splash_frames = 0
         glitch_freeze_frames = 0
-        stage_frames: dict[int, int] = {1: 0, 5: 0, 9: 0, 16: 0}
+        stage_frames: dict[int, int] = {1: 0, 4: 0, 5: 0, 8: 0, 9: 0, 16: 0}
 
         last_bright_snes = None
         bot_deaths_seen = 0
@@ -1472,8 +1520,8 @@ end, emu.eventType.endFrame)
                 h = len(raw) // (SNES_W * 3)
                 snes_arr = np.frombuffer(raw, dtype=np.uint8).reshape((h, SNES_W, 3))
 
-                # Eliminate ALL dark/black & dim intro fade frames (guarantees crisp Frame 0 & 0 blackdetect!)
-                min_luma = 32.0 if (not in_yi2_ace) else 14.0
+                # Eliminate ALL dark/black & dim intro fade frames (Bowser's Rooftop night sky is ~16 mean -> threshold 8.0)
+                min_luma = 32.0 if (not in_yi2_ace) else (8.0 if cnt == 16 else 14.0)
                 if not is_ace_freeze and float(snes_arr.mean()) < min_luma:
                     continue
                 if is_ace_freeze and float(snes_arr.mean()) < 30.0 and last_bright_snes is not None:
