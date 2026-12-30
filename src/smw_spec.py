@@ -43,22 +43,23 @@ SMW_SCREEN_COLS: int = 16
 SMW_SCREEN_ROWS: int = 27
 SMW_FLOOR_ROW: int = 24               # Row 24 = grass top, Rows 25..26 = dirt fill
 
-# 10-screen neural stage layout (Screens 0..9):
-#   Screen 0    : Safe grass spawn pad (Mario enters & player takes control)
-#   Screens 1..7: 7 phase-free per-tile neural screens (112 cols x 10 playable rows = 1,120
-#                 direct neural tile+enemy inferences + auto-dirt rows 25..26 = 1,344 Map16 tiles)
-#   Screen 8    : Authentic SMW Giant Goal Gate ($039/$03A/$03C/$03D) + moving Goal Tape ($7B)
-#   Screen 9    : Flat victory walkout runway after Goal Tape
+# 15-screen neural stage layout (Screens 0..14, safely inside YI2's 20 screens):
+#   Screen 0     : Safe grass spawn pad (Mario enters & player takes control)
+#   Screens 1..12: 12 phase-free per-tile neural screens (192 cols x 10 playable rows = 1,920
+#                  direct neural tile+enemy inferences + 384 auto-dirt rows 25..26 = 2,304 Map16 tiles)
+#                  with a guaranteed Screen-12 Power-Up (col 179) & 1v1 Mini-Boss Chuck (col 184)
+#   Screen 13    : Authentic SMW Giant Goal Gate ($039/$03A/$03C/$03D) + moving Goal Tape ($7B)
+#   Screen 14    : Flat victory walkout runway after Goal Tape
 SMW_FORGE_FIRST_SCREEN: int = 1
-SMW_FORGE_NUM_SCREENS: int = 7
-SMW_GOAL_SCREEN: int = 8
-SMW_TOTAL_PLAY_SCREENS: int = 10
-SMW_FORGE_COLS: int = SMW_FORGE_NUM_SCREENS * SMW_SCREEN_COLS  # 112 columns
+SMW_FORGE_NUM_SCREENS: int = 12
+SMW_GOAL_SCREEN: int = 13
+SMW_TOTAL_PLAY_SCREENS: int = 15
+SMW_FORGE_COLS: int = SMW_FORGE_NUM_SCREENS * SMW_SCREEN_COLS  # 192 columns
 SMW_FORGE_ROW_MIN: int = 15           # Rows 15..24 (10 playable rows predicted directly per tile)
 SMW_FORGE_ROW_MAX: int = 24           # Row 24 = ground/pit floor; rows 25..26 auto-fill dirt under ground
 SMW_FORGE_PLAY_ROWS: int = SMW_FORGE_ROW_MAX - SMW_FORGE_ROW_MIN + 1  # 10 rows
-SMW_FORGE_WRITE_ROWS: int = 12        # Rows 15..26 written to Map16 WRAM (1,344 tiles = 2,688 B)
-SMW_TOTAL_NEURAL_TILES: int = SMW_FORGE_COLS * SMW_FORGE_PLAY_ROWS    # 1,120 direct neural inferences
+SMW_FORGE_WRITE_ROWS: int = 12        # Rows 15..26 written to Map16 WRAM (2,304 tiles = 4,608 B)
+SMW_TOTAL_NEURAL_TILES: int = SMW_FORGE_COLS * SMW_FORGE_PLAY_ROWS    # 1,920 direct neural inferences
 
 # Persistent untouched WRAM region (empirically verified 0-write $7FA000-$7FC7FF = 10 KiB)
 SMW_WRAM_CODE_BASE: int = 0x7FA000    # $7FA000-$7FAFFF: 65C816 code + weights (<= 4,096 B)
@@ -98,19 +99,33 @@ TILE_GOAL_RB: int = 0x003D            # Giant Goal Gate right post body (rows 16
 SPR_GREEN_KOOPA: int = 0x04
 SPR_RED_KOOPA: int = 0x05
 SPR_BLUE_KOOPA: int = 0x06
+SPR_YELLOW_KOOPA: int = 0x07
+SPR_FLYING_PARA: int = 0x08
 SPR_BOUNCING_PARA: int = 0x09
 SPR_GOOMBA: int = 0x0F
+SPR_SLIDING_KOOPA: int = 0xBD
 SPR_GOAL_TAPE: int = 0x7B
-# Verified 100% clean 3-HP SMW Mini-Boss / Boss sprites in stock YI2 ($1931=$00)
+# Verified 100% clean 3-HP SMW Mini-Boss / World-Boss sprites in stock YI2 ($1931=$00)
 SPR_CHARGIN_CHUCK: int = 0x91
 SPR_SPLITTIN_CHUCK: int = 0x92
 SPR_BOUNCIN_CHUCK: int = 0x93
+SPR_CLAPIN_CHUCK: int = 0x95
 SPR_PITCHIN_CHUCK: int = 0x97
+SPR_PUNTIN_CHUCK: int = 0x98
 
-# Dedicated Boss Stage cadence (every 4th stage: Stage 4, 8, 12...)
+# World cadence (4 stages per world) & Boss encounters:
+#   - Every stage: guaranteed solid Screen-12 approach (cols 178..191), Power-Up (col 179),
+#     and clean 1v1 rotating 3-HP Mini-Boss Chuck (col 184) right before Screen-13 Goal Gate.
+#   - Every 4th stage (x-4 World Boss): adds 3 extra Power-Ups + 4 extra Boss bays (5 Bosses total),
+#     100% solid arena floor, and SMW Boss Battle music ($12).
 SMW_BOSS_INTERVAL: int = 4
-SMW_BOSS_POWERUP_COLS: tuple[int, ...] = (4, 36, 68)
-SMW_BOSS_SPAWN_COLS: tuple[int, ...] = (11, 31, 51, 71, 91)
+SMW_MINIBOSS_FLOOR_COL: int = 178
+SMW_MINIBOSS_POWERUP_COL: int = 179
+SMW_MINIBOSS_SPAWN_COL: int = 184
+SMW_BOSS_EXTRA_POWERUP_COLS: tuple[int, ...] = (11, 67, 123)
+SMW_BOSS_EXTRA_SPAWN_COLS: tuple[int, ...] = (36, 73, 110, 147)
+SMW_BOSS_POWERUP_COLS: tuple[int, ...] = (11, 67, 123, 179)
+SMW_BOSS_SPAWN_COLS: tuple[int, ...] = (36, 73, 110, 147, 184)
 
 # 10 Direct Per-Tile Neural Output Classes (ZERO column templates, ZERO col_phase!)
 TILE_CLASS_NAMES: tuple[str, ...] = (

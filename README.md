@@ -11,9 +11,14 @@ This project runs a **658-byte neural network** on the 1990 Super Nintendo (SNES
 
 ## How It Works
 
-- **Tiny 65C816 neural network (`658 B` weights):** A 2-layer causal per-tile MLP (`16 -> 24 ReLU -> 10`, quantized INT7/INT5 weights, trained on synthetic procedural stages) predicts each `(row, col)` Map16 tile and neural enemy spot across 7 screens (`1,120` neural tile inferences + `224` deterministic auto-dirt/sky foundation cells = `1,344` Map16 tiles). Layer 2 uses the stock SNES Ricoh 5A22 8×8 hardware multiplier (`$4202/$4203 -> $4216/$4217`); Layer 1 uses binary zero-skip add/subtract.
-- **Minimal 65C816 safety guardrail:** A compact post-pass repairs impossible pits, malformed pipes, and elevated hill foundations (emitting verified 4-side-solid foreground hill walls `$0145/$0148/$014B/$014C` + Row-24 `$0100` floor so Mario never falls through raised terrain), editing `1.90%` of the `1,120` neural cells across the 32-seed evaluation suite.
-- **SMW-style SNES PPU splash, 4 biomes & Boss Stages:** On Yoshi's Island 2 entry, our 65C816 payload switches the SNES PPU into Mode 0 (`VRAM $2000/$3000`), draws a vibrant Super Mario World-styled splash screen + 16×16 **Pixel-Bot Giovanni** Easter Egg (`SUPER MARIO WORLD / NEURAL ENDLESS / GIOVANNI INSIDE! / PRESS START!`), and rotates 4 palette and soundtrack combinations (`$7E:1DFB`: `$02` Emerald Forest / `$01` Azure Sky / `$08` Misty Highlands / `$12` SMW Boss Battle) with locked foreground palette (`$192F=0`) for crisp gold coins (`$002B`) and Mushroom/Fire Flower `?`-blocks (`$011F`). Every 4th stage (Stage 4, 8, 12...) generates a dedicated **Boss Arena** with 3 guaranteed Power-Up bays and 3-HP Chargin'/Pitchin'/Splittin'/Bouncin' Chucks (`$91/$97/$92/$93`). Clearing a Goal Tape (`GM $0C`) or losing a life (`GM $0B`) chains directly into the next neural stage in ~53 frames with **0 Overworld bounce** (stage counter saturates at 255).
+- **Tiny 65C816 neural network (`658 B` weights):** A 2-layer causal per-tile MLP (`16 -> 24 ReLU -> 10`, quantized INT7/INT5 weights, trained on synthetic procedural stages) predicts each `(row, col)` Map16 tile and neural enemy spot across **12 screens** (`192` columns × `10` playable rows = `1,920` neural tile inferences + `384` deterministic auto-dirt/sky foundation cells = **`2,304` Map16 tiles**, followed by the Screen-13 Giant Goal Gate + Goal Tape `$7B` and Screen-14 victory walkout inside YI2's 20-screen buffer). Layer 2 uses the stock SNES Ricoh 5A22 8×8 hardware multiplier (`$4202/$4203 -> $4216/$4217`); Layer 1 uses binary zero-skip add/subtract.
+- **Minimal 65C816 safety guardrail:** A compact post-pass repairs impossible pits, malformed pipes, and elevated hill foundations (emitting verified 4-side-solid foreground hill walls `$0145/$0148/$014B/$014C` + Row-24 `$0100` floor so Mario never falls through raised terrain), editing `1.94%` of the `1,920` neural cells across the 32-seed evaluation suite.
+- **SMW-style SNES PPU splash, 4-stages-per-world pacing & rotating Bosses/Enemies:** On Yoshi's Island 2 entry, our 65C816 payload switches the SNES PPU into Mode 0 (`VRAM $2000/$3000`), draws a vibrant Super Mario World-styled splash screen + 16×16 **Pixel-Bot Giovanni** Easter Egg (`SUPER MARIO WORLD / NEURAL ENDLESS / 65816 AI LIVE! / 4 WORLDS AND BOSSES / GIOVANNI INSIDE! / PRESS START!`), and rotates **4 steady Worlds** (`world = ((stage_cnt - 1) >> 2) & 3`, 4 stages per world) with locked foreground palette (`$192F=0`) for crisp gold coins (`$002B`) and Mushroom/Fire Flower `?`-blocks (`$011F`):
+  - **World 1 (`1-1..1-4`):** Emerald Forest (`bg=0, sky=7, mus=$02`)
+  - **World 2 (`2-1..2-4`):** Azure Sky (`bg=1, sky=1, mus=$01`)
+  - **World 3 (`3-1..3-4`):** Misty Highlands (`bg=2, sky=2, mus=$08`)
+  - **World 4 (`4-1..4-4`):** Twilight/Storm (`bg=5, sky=5, mus=$06`)
+- **Screen-12 Mini-Boss every stage + `x-4` World Boss Gauntlet + 14-sprite rotating roster:** Regular enemies rotate across 8 verified clean-GFX YI2 sprites (`$04` Green Koopa, `$05` Red Koopa, `$06` Blue Koopa, `$07` Yellow Koopa, `$08` Flying Paratroopa, `$09` Bouncing Paratroopa, `$0F` Goomba, `$BD` Sliding Blue Koopa; elevated platforms keep `$05` Red Koopa). Every single stage finishes with a solid Screen-12 approach (`cols 178..191`), a guaranteed Power-Up `?`-block (`col 179`), and a clean 1v1 **Mini-Boss Chuck** (`col 184`) rotating across all 6 verified 3-HP SMW Chucks (`$91` Chargin', `$92` Splittin', `$93` Bouncin', `$95` Clapin', `$97` Pitchin', `$98` Puntin'). Every 4th stage (`x-4` World Boss) upgrades to a full **5-Boss Gauntlet** (100% solid floor, 4 Power-Up bays at `cols 11, 67, 123, 179`, 5 distinct 3-HP Chucks at `cols 36, 73, 110, 147, 184`, and SMW Boss Battle music `$12`). Clearing a Goal Tape (`GM $0C`) or losing a life (`GM $0B`) chains directly into the next neural stage in ~53 frames with **0 Overworld bounce** (stage counter saturates at 255).
 
 ---
 
@@ -21,9 +26,9 @@ This project runs a **658-byte neural network** on the 1990 Super Nintendo (SNES
 
 | Mode | ROM Bytes Written | How It Works |
 | --- | --- | --- |
-| **Mode 1 — ACE + Mesen 2 WRAM Bridge** (`./scripts/play.sh --ace`) | `0 / 524,288 B` | Pure controller inputs run the 1990 Yoshi's Island 2 Arbitrary Code Execution (ACE) sprite glitch (`PC = $00:4A15`) on an unmodified USA ROM in Mesen 2. Because Mesen 2's open-bus slide differs from `lsnes`/TAStm32 NMI MDR timing, Mesen Lua catches `exec $00:4A15`, loads the `3,852 B` payload into untouched work RAM (WRAM `$7F:A000`), jumps directly into Level `$0106` -> SMW-style splash screen (`0` Overworld bounce), hooks `GM $12` + `GM $0C`/`GM $0B` endless chaining, and hands 100% live control to you on `START`. |
-| **Mode 2 — Standalone Patched ROM** (`src/patch_smw.py` & `web/index.html`) | 6 B `GM` hooks (`$0B/$0C/$12`) + 26 B Bank `$00` triple trampoline (`$00:F9F5`) + 3,852 B payload in first suitable `$FF` cave across Banks `$0F`..`$06` + 4 B LoROM checksum/complement | Validates the input LoROM checksum (rejecting already-patched ROMs), locates `GM $0B`, `GM $0C`, & `GM $12` handlers, relocates the `3,852 B` payload into unused `$FF` space, and updates the checksum. Both Goal Tape clears (`GM $0C`) and deaths (`GM $0B`) chain directly into Level `$0106` in ~53 frames with `0` Overworld bounce, rotating 4 biomes & Stage-4 Boss Arenas endlessly. |
-| **Mode 3 — Controller-Only `.r16m` ACE Movie PoC** (`src/build_smw_pure_ace_r16m.py`) | `0 / 524,288 B` | Single-stage prototype combining the MIT-licensed `tewtal/snes-pcm-streaming` prefix (`data/smw_ace_prefix.r16m`), a Stage-1 `$4218` bootloader, and a Stage-2 `$4016` serial stream (`lsnes`/TASBot format). Build determinism is verified; end-to-end `lsnes` replay and a persistent endless WRAM hook are still pending. |
+| **Mode 1 — ACE + Mesen 2 WRAM Bridge** (`./scripts/play.sh --ace`) | `0 / 524,288 B` | Pure controller inputs run the 1990 Yoshi's Island 2 Arbitrary Code Execution (ACE) sprite glitch (`PC = $00:4A15`) on an unmodified USA ROM in Mesen 2. Because Mesen 2's open-bus slide differs from `lsnes`/TAStm32 NMI MDR timing, Mesen Lua catches `exec $00:4A15`, loads the `3,814 B` payload into untouched work RAM (WRAM `$7F:A000`), jumps directly into Level `$0106` -> SMW-style splash screen (`0` Overworld bounce), hooks `GM $12` + `GM $0C`/`GM $0B` endless chaining, and hands 100% live control to you on `START`. |
+| **Mode 2 — Standalone Patched ROM** (`src/patch_smw.py` & `web/index.html`) | 6 B `GM` hooks (`$0B/$0C/$12`) + 26 B Bank `$00` triple trampoline (`$00:F9F5`) + 3,814 B payload in first suitable `$FF` cave across Banks `$0F`..`$06` + 4 B LoROM checksum/complement | Validates the input LoROM checksum (rejecting already-patched ROMs), locates `GM $0B`, `GM $0C`, & `GM $12` handlers, relocates the `3,814 B` payload into unused `$FF` space, and updates the checksum. Both Goal Tape clears (`GM $0C`) and deaths (`GM $0B`) chain directly into Level `$0106` in ~53 frames with `0` Overworld bounce, rotating 4 Worlds (4 stages each), Screen-12 Mini-Bosses, and `x-4` World Boss Gauntlets endlessly. |
+| **Mode 3 — Controller-Only `.r16m` ACE Movie PoC** (`src/build_smw_pure_ace_r16m.py`) | `0 / 524,288 B` | Single-stage prototype (`91,616 B`, `5,726` polls) combining the MIT-licensed `tewtal/snes-pcm-streaming` prefix (`data/smw_ace_prefix.r16m`), a Stage-1 `$4218` bootloader, and a Stage-2 `$4016` serial stream (`lsnes`/TASBot format). Build determinism is verified; end-to-end `lsnes` replay and a persistent endless WRAM hook are still pending. |
 
 ---
 
@@ -35,19 +40,20 @@ See [docs/VERIFICATION.md](docs/VERIFICATION.md) for full reproduction commands,
 
 | Metric | Value | Method & Sample |
 | --- | --- | --- |
-| Held-out per-tile accuracy | `92.2%` (`+13.3 pp` vs. `78.9%` same-split row-majority; `10.0%` uniform) | `src/train_smw_neural.py --eval-only`, 10 held-out synthetic stages, `10/10` classes |
-| Closed-loop terrain reachability | `10/32 (31.2%)` raw → `32/32 (100.0%)` repaired | 32-seed swept parabolic Big-Mario **terrain-only** BFS (excludes enemies & full SMW physics) |
-| Pipe integrity | `23/32 (71.9%)` raw → `32/32 (100.0%)` repaired | 32-seed structural pipe-pair & foundation check |
-| Guardrail edit rate | `1.90%` of `1,120` neural cells (`+224` deterministic auto-dirt/sky = `1,344` Map16) | 32-seed exact rollout (`raw != rep` cell count, incl. Pass 2.3b hill grounding) |
-| Screen novelty vs. training corpus | `224/224 (100.0%)` unique, `0/224` exact aligned or stride-1 overlap, `24.4/160` mean stride-1 NN Hamming distance | 224 generated screens (32 seeds × 7 screens) vs. 120-stage training corpus; `6.3` spawned enemies/stage (`111` elevated) |
+| Held-out per-tile accuracy | `92.0%` (`+13.6 pp` vs. `78.4%` same-split row-majority; `10.0%` uniform) | `src/train_smw_neural.py --eval-only`, 10 held-out synthetic 12-screen stages, `10/10` classes |
+| Closed-loop terrain reachability | `2/32 (6.2%)` raw → `32/32 (100.0%)` repaired (`128/128` Normal + `128/128` Boss sweep) | 32-seed swept parabolic Big-Mario **terrain-only** BFS across 12 screens (excludes enemies & full SMW physics) |
+| Pipe integrity | `22/32 (68.8%)` raw → `32/32 (100.0%)` repaired | 32-seed structural pipe-pair & foundation check |
+| Guardrail edit rate | `1.94%` of `1,920` neural cells (`+384` deterministic auto-dirt/sky = `2,304` Map16) | 32-seed exact 192-col rollout (`raw != rep` cell count, incl. Pass 2.1b Screen-12 Mini-Boss & Pass 2.3b hill grounding) |
+| Screen novelty vs. training corpus | `384/384 (100.0%)` unique, `0/384` exact aligned or stride-1 overlap, `24.2/160` mean stride-1 NN Hamming distance | 384 generated screens (32 seeds × 12 screens) vs. 120-stage training corpus; `11.2` spawned enemies/stage (`173` elevated) |
 
 ### 2. Mesen 2 SNES Emulator Observations (USA Rev 0)
 
 | Metric | Value | Method & Sample |
 | --- | --- | --- |
-| Python ↔ 65C816 Map16 parity | `1,344/1,344` Map16 tiles (`2,688 B`) + final 16-bit LFSR + `0` stray stock tiles (`rows 0..14`) + crisp `1×1` mosaic (`$0DB0=$00`, `$0DAE=$0F`) | Stage 4 (4 WRAM-injected stages incl. Boss Stage 4) & Stage 5 (2 native Mode 2 stages) in Mesen 2 |
-| Stage 2+ forge latency | `~1.31 s` (`~28.2M` master cycles @ 21.48 MHz) | Stage 4 Mesen 2 measurement (`~1.62 s` on Stage 1 incl. initial splash) |
-| Mode 2 Goal Tape → Direct Stage 2 | Unassisted Stage 1 Goal clear → direct `GM $0C -> $10 -> $12 -> $14` Stage 2 (`0` Overworld bounce, `0` Lua memory writes) | Stage 5 Mesen 2 playtest on real USA Rev 0 ROM |
+| Python ↔ 65C816 Map16 parity | `2,304/2,304` Map16 tiles (`4,608 B`) + final 16-bit LFSR + `0` stray stock tiles (`rows 0..14`, Screens `1..14`) + crisp `1×1` mosaic (`$0DB0=$00`, `$0DAE=$0F`) | Stage 4 (5 WRAM-injected stages: `W1-1..W1-4` Boss + `W2-1`) & Stage 5 (2 native Mode 2 stages) in Mesen 2 |
+| World pacing & Screen-12 Mini-Boss parity | Exact `$192E/$192F/$1930/$1DFB` (`W1` Emerald Forest x4 w/ `$12` Boss Music on `1-4` → `W2-1` Azure Sky) & rotating Mini-Boss Chuck (`$91/$92/$93/$95/$97`) | Stage 4 Mesen 2 verification (`src/smw_mesen_runner.py`) |
+| Stage 2+ forge latency | `2.27–2.31 s` (`~49M` master cycles @ 21.48 MHz for `1,920` neural tiles; `2.59 s` on Stage 1 incl. splash) | Stage 4 Mesen 2 measurement (`src/smw_mesen_runner.py`, Stages `1..5`) |
+| Mode 2 Goal Tape → Direct Stage 2 | Unassisted 12-screen Stage 1 Goal clear → direct `GM $0C -> $10 -> $12 -> $14` Stage 2 (`0` Overworld bounce, `0` Lua memory writes) | Stage 5 Mesen 2 playtest on real USA Rev 0 ROM |
 | Yoshi's Island 2 ACE trigger | Observed `PC = $00:4A15` at `f=3338` → direct SMW Splash handover (`f=3352`) | Mode 1 launcher / showcase recorder on unmodified USA Rev 0 (not in 6-stage script) |
 | Physical SNES-001 hardware | **Pending** | All live runs were verified in cycle-accurate Mesen 2; real console testing has not been run yet |
 
@@ -55,10 +61,11 @@ See [docs/VERIFICATION.md](docs/VERIFICATION.md) for full reproduction commands,
 
 | Component | Verified Value |
 | --- | --- |
-| 65C816 payload (`src/smw_inram_65816.py`) | `3,852 B` total (`2,684 B` code + `658 B` weights + `510 B` tables & SMW-style splash data, `0 B` column templates; fits Bank `$0E` `<= 3,856 B` & WRAM `$7FA000` `<= 4,096 B`) |
-| Relocatable web bundle (`web/smw_patch_payload.bin`) | `3,996 B` (`SMW2` header + `37×16b`/`23×24b` relocs + payload); bit-for-bit `cmp -s` verified in Stage 5 |
-| Browser patcher & rollout (`web/index.html`) | `0`-diff vs. Python across `patchSmwBytes`, double-patch rejection, and `3,360`-cell (3-seed × 112-col) neural rollout in Node.js Stage 5; CSP + SHA-384 SRI on opt-in `nostalgist@0.17.1` JS wrapper (which fetches Snes9x WASM on Play) |
-| Multi-region relocation | Real USA Rev 0 verified live in Mesen 2; JP Bank-`$0E` and headered PAL `.smc` tested on synthetic USA-derived fixtures (`--self-test-regions`) |
+| 65C816 payload (`src/smw_inram_65816.py`) | `3,814 B` total (`2,635 B` code + `658 B` weights + `521 B` tables & SMW-style splash data, `0 B` column templates; fits Bank `$0E` `<= 3,856 B` with `42 B` spare & WRAM `$7FA000` `<= 4,096 B` with `282 B` spare) |
+| Relocatable web bundle (`web/smw_patch_payload.bin`) | `3,962 B` (`SMW2` header + `41×16b`/`21×24b` relocs + `3,814 B` payload); bit-for-bit `cmp -s` verified in Stage 5 |
+| Autonomous ACE Lua bridge (`web/smw_auto_ace_mesen.lua`) | `34,859 B` (clean-room generated by `src/smw_auto_ace_play.py`) |
+| Browser patcher & rollout (`web/index.html`) | `0`-diff vs. Python across `patchSmwBytes`, double-patch rejection, and `11,520`-cell (3-seed × Normal+Boss × `192`-col) neural rollout in Node.js Stage 5; CSP + SHA-384 SRI on opt-in `nostalgist@0.17.1` JS wrapper (which fetches Snes9x WASM on Play) |
+| Multi-region relocation | Real USA Rev 0 verified live in Mesen 2; JP Bank-`$0E` (`$0EF0F0`) and headered PAL `.smc` tested on synthetic USA-derived fixtures (`--self-test-regions`) |
 
 ---
 

@@ -130,7 +130,7 @@ def build_splash_data() -> dict[str, bytes | int]:
         (7, 7, "SUPER MARIO WORLD", 0),
         (9, 9, "NEURAL ENDLESS", 1),
         (13, 9, "65816 AI LIVE!", 2),
-        (15, 6, "4 BIOMES AND BOSSES", 0),
+        (15, 6, "4 WORLDS AND BOSSES", 0),
         (17, 8, "GIOVANNI INSIDE!", 2),
         (22, 10, "PRESS START!", 1),
     ]
@@ -146,6 +146,9 @@ def build_splash_data() -> dict[str, bytes | int]:
 
     emblem_2bpp = build_emblem_2bpp_tiles()
 
+    # Unified command stream: (vaddr_hi, vaddr_lo, attr_hi, count_or_rle, payload...) + 0x00 end
+    #   bit 7 of count == 0: literal run of `count` tiles
+    #   bit 7 of count == 1: RLE repeat of 1 following tile `(count & 0x7F)` times
     cmds = bytearray()
     TMAP_BASE = 0x2000
 
@@ -153,133 +156,135 @@ def build_splash_data() -> dict[str, bytes | int]:
         vaddr = TMAP_BASE + row * 32 + col
         attr_hi = (pal & 7) << 2
         tiles = [char_to_tile[ch] for ch in text]
-        cmds.extend((vaddr & 0xFF, (vaddr >> 8) & 0xFF, attr_hi, len(tiles)))
+        cmds.extend(((vaddr >> 8) & 0xFF, vaddr & 0xFF, attr_hi, len(tiles)))
         cmds.extend(tiles)
 
     def add_emblem(row: int, col: int) -> None:
         attr_hi = 3 << 2
         for ty in range(2):
             vaddr = TMAP_BASE + (row + ty) * 32 + col
-            cmds.extend((vaddr & 0xFF, (vaddr >> 8) & 0xFF, attr_hi, 2))
+            cmds.extend(((vaddr >> 8) & 0xFF, vaddr & 0xFF, attr_hi, 2))
             cmds.extend([emblem_base + ty * 2 + tx for tx in range(2)])
 
     def add_star(row: int, col: int, pal: int) -> None:
         vaddr = TMAP_BASE + row * 32 + col
-        cmds.extend((vaddr & 0xFF, (vaddr >> 8) & 0xFF, (pal & 7) << 2, 1, star_tile))
+        cmds.extend(((vaddr >> 8) & 0xFF, vaddr & 0xFF, (pal & 7) << 2, 1, star_tile))
 
+    def add_rail(row: int, pal: int) -> None:
+        vaddr = TMAP_BASE + row * 32 + 2
+        cmds.extend(((vaddr >> 8) & 0xFF, vaddr & 0xFF, (pal & 7) << 2, 0x80 | 28, border_tile))
+
+    for row, pal in ((2, 2), (11, 0), (19, 2)):
+        add_rail(row, pal)
     add_star(4, 12, 1)
     add_emblem(4, 15)
     add_star(4, 19, 1)
     for r, c, txt, pal in lines:
         add_text(r, c, txt, pal)
-    cmds.extend((0x00, 0x00, 0x00, 0x00))
+    cmds.append(0x00)
 
-    # 3 SMW riveted horizontal rails (vaddr_lo, vaddr_hi, attr_hi) drawn by compact 18 B loop!
-    bars = bytearray()
-    for row, pal in ((2, 2), (11, 0), (19, 2)):
-        va = TMAP_BASE + row * 32 + 2
-        bars.extend((va & 0xFF, (va >> 8) & 0xFF, (pal & 7) << 2))
+    if len(font_1bpp) > 255 or len(emblem_2bpp) > 255 or len(cmds) > 255:
+        raise ValueError(
+            f"Splash table exceeds 8-bit X limit: font={len(font_1bpp)}, emb={len(emblem_2bpp)}, cmds={len(cmds)}"
+        )
 
     return {
         "cgram": bytes(cgram),
         "font_1bpp": bytes(font_1bpp),
         "emblem_2bpp": emblem_2bpp,
         "cmds": bytes(cmds),
-        "bars": bytes(bars),
         "border_tile": border_tile,
     }
 
 
 def emit_splash_65816(a, splash_data: dict[str, bytes | int]) -> None:
-    """Emit ultra-compact zero-WRAM-scratch 65C816 subroutine `show_neural_splash`."""
-    border_tile = int(splash_data["border_tile"])
+    """Emit ultra-compact zero-WRAM-scratch 65C816 subroutine `show_neural_splash`.
+
+    Uses D = $2100 (2-byte DP writes to all SNES PPU registers $21xx) and DBR = $00
+    (3-byte abs16 access to $42xx CPU/Joypad registers), restoring both on exit.
+    """
     a.label("show_neural_splash")
     a.op(0x8B)                                    # PHB (save DBR=$7F)
-    a.imm8(0xA9, 0x00); a.op(0x48); a.op(0xAB)    # DBR = $00 (all PPU/MMIO regs are 3-byte abs16!)
+    a.op(0x0B)                                    # PHD (save D=$0000)
+    a.imm8(0xA9, 0x00); a.op(0x48); a.op(0xAB)    # DBR = $00
+    a.imm16(0xF4, 0x2100); a.op(0x2B)             # PEA $2100; PLD -> D = $2100!
 
     # 1. Force blank & configure Mode 0 (BG1 tilemap @ VRAM $2000, CHR @ VRAM $3000)
-    a.imm8(0xA9, 0x80); a.abs16(0x8D, 0x2100)
-    for reg in (0x2105, 0x2106, 0x2123, 0x420C, 0x210D, 0x210D, 0x210E, 0x210E):
-        a.abs16(0x9C, reg)
+    a.imm8(0xA9, 0x80); a.imm8(0x85, 0x00)        # STA $2100 (INIDISP = force blank)
+    a.abs16(0x9C, 0x420C)                         # STZ $420C (HDMAEN = 0)
+    for dp_reg in (0x05, 0x06, 0x23, 0x0D, 0x0D, 0x0E, 0x0E):
+        a.imm8(0x64, dp_reg)                      # STZ $21xx
     a.imm8(0xA2, 4)
-    a.label("sp_zreg_lp"); a.abs16(0x9E, 0x212D); a.op(0xCA); a.rel8(0x10, "sp_zreg_lp")
-    a.imm8(0xA9, 0x20); a.abs16(0x8D, 0x2107)     # BG1SC = VRAM $2000 (32x32)
-    a.imm8(0xA9, 0x03); a.abs16(0x8D, 0x210B)     # BG12NBA = BG1 CHR @ VRAM $3000
-    a.imm8(0xA9, 0x01); a.abs16(0x8D, 0x212C)     # TM = BG1 only
-    a.imm8(0xA9, 0x80); a.abs16(0x8D, 0x2115)     # VMAIN = inc +1 after $2119
+    a.label("sp_zreg_lp"); a.imm8(0x74, 0x2D); a.op(0xCA); a.rel8(0x10, "sp_zreg_lp")
+    a.imm8(0xA9, 0x20); a.imm8(0x85, 0x07)        # BG1SC = VRAM $2000 (32x32)
+    a.imm8(0xA9, 0x03); a.imm8(0x85, 0x0B)        # BG12NBA = BG1 CHR @ VRAM $3000
+    a.imm8(0xA9, 0x01); a.imm8(0x85, 0x2C)        # TM = BG1 only
+    a.imm8(0xA9, 0x80); a.imm8(0x85, 0x15)        # VMAIN = inc +1 after $2119
 
     # 2. Upload 32-byte SMW CGRAM palette ($2121 = 0)
-    a.abs16(0x9C, 0x2121); a.imm8(0xA2, 0x00)
+    a.imm8(0x64, 0x21); a.imm8(0xA2, 0x00)
     a.label("sp_pal_lp")
-    a.long24(0xBF, "tbl_sp_cgram"); a.abs16(0x8D, 0x2122)
+    a.long24(0xBF, "tbl_sp_cgram"); a.imm8(0x85, 0x22)
     a.op(0xE8); a.imm8(0xE0, len(splash_data["cgram"])); a.rel8(0xD0, "sp_pal_lp")  # type: ignore[arg-type]
 
-    # 3. Clear BG1 tilemap VRAM $2000..$23FF (1,024 words)
-    a.abs16(0x9C, 0x2116); a.imm8(0xA9, 0x20); a.abs16(0x8D, 0x2117)
-    a.imm8(0xA0, 0x04)
-    a.label("sp_clr_pg")
-    a.imm8(0xA2, 0x00)
+    # 3. Clear BG1 tilemap VRAM $2000..$23FF (1,024 words via 16-bit X)
+    a.imm8(0x64, 0x16); a.imm8(0xA9, 0x20); a.imm8(0x85, 0x17)
+    a.imm8(0xC2, 0x10)                            # REP #$10 (16-bit X)
+    a.imm16(0xA2, 1024)
     a.label("sp_clr_lp")
-    a.abs16(0x9C, 0x2118); a.abs16(0x9C, 0x2119); a.op(0xE8); a.rel8(0xD0, "sp_clr_lp")
-    a.op(0x88); a.rel8(0xD0, "sp_clr_pg")
+    a.imm8(0x64, 0x18); a.imm8(0x64, 0x19); a.op(0xCA); a.rel8(0xD0, "sp_clr_lp")
+    a.imm8(0xE2, 0x10)                            # SEP #$10 (8-bit X/Y for Steps 4..8!)
 
     # 4. Upload 8x7 1bpp font -> 8x8 2bpp outlined arcade typography at VRAM $3000!
-    a.abs16(0x9C, 0x2116); a.imm8(0xA9, 0x30); a.abs16(0x8D, 0x2117)
-    a.imm8(0xC2, 0x10)                            # REP #$10 (16-bit X/Y)
-    a.imm16(0xA2, 0x0000)
+    a.imm8(0x64, 0x16); a.imm8(0xA9, 0x30); a.imm8(0x85, 0x17)
+    a.imm8(0xA2, 0x00)
     a.label("sp_fnt_g")
-    a.imm16(0xA0, 7)
+    a.imm8(0xA0, 7)
     a.label("sp_fnt_lp")
     a.long24(0xBF, "tbl_sp_font")
     a.op(0x48); a.op(0x4A); a.imm8(0x03, 0x01)    # PHA; LSR A; ORA $01,S (1px shadow!)
-    a.abs16(0x8D, 0x2118)
-    a.op(0x68); a.abs16(0x8D, 0x2119)
+    a.imm8(0x85, 0x18)
+    a.op(0x68); a.imm8(0x85, 0x19)
     a.op(0xE8); a.op(0x88); a.rel8(0xD0, "sp_fnt_lp")
-    a.abs16(0x9C, 0x2118); a.abs16(0x9C, 0x2119)
-    a.imm16(0xE0, len(splash_data["font_1bpp"])); a.rel8(0xD0, "sp_fnt_g")  # type: ignore[arg-type]
+    a.imm8(0x64, 0x18); a.imm8(0x64, 0x19)
+    a.imm8(0xE0, len(splash_data["font_1bpp"])); a.rel8(0xD0, "sp_fnt_g")  # type: ignore[arg-type]
 
     # 5. Upload 6 2bpp tiles (16x16 Pixel-Bot Giovanni + SMW rail + Star = 96 B)
-    a.imm16(0xA2, 0x0000)
+    a.imm8(0xA2, 0x00)
     a.label("sp_emb_lp")
-    a.long24(0xBF, "tbl_sp_emblem"); a.abs16(0x8D, 0x2118); a.op(0xE8)
-    a.long24(0xBF, "tbl_sp_emblem"); a.abs16(0x8D, 0x2119); a.op(0xE8)
-    a.imm16(0xE0, len(splash_data["emblem_2bpp"])); a.rel8(0xD0, "sp_emb_lp")  # type: ignore[arg-type]
+    a.long24(0xBF, "tbl_sp_emblem"); a.imm8(0x85, 0x18); a.op(0xE8)
+    a.long24(0xBF, "tbl_sp_emblem"); a.imm8(0x85, 0x19); a.op(0xE8)
+    a.imm8(0xE0, len(splash_data["emblem_2bpp"])); a.rel8(0xD0, "sp_emb_lp")  # type: ignore[arg-type]
 
-    # 6a. Draw 3 SMW riveted horizontal rails (28 tiles each) from compact 9-byte table!
-    a.imm16(0xA2, 0x0000)
-    a.label("sp_bar_lp")
-    a.long24(0xBF, "tbl_sp_bars"); a.abs16(0x8D, 0x2116); a.op(0xE8)
-    a.long24(0xBF, "tbl_sp_bars"); a.abs16(0x8D, 0x2117); a.op(0xE8)
-    a.long24(0xBF, "tbl_sp_bars"); a.op(0x48); a.op(0xE8)  # Push attr ($01,S)
-    a.imm16(0xA0, 28)
-    a.label("sp_b28_lp")
-    a.imm8(0xA9, border_tile); a.abs16(0x8D, 0x2118)
-    a.imm8(0xA3, 0x01); a.abs16(0x8D, 0x2119)
-    a.op(0x88); a.rel8(0xD0, "sp_b28_lp")
-    a.op(0x68); a.imm16(0xE0, len(splash_data["bars"])); a.rel8(0xD0, "sp_bar_lp")  # type: ignore[arg-type]
-
-    # 6b. Execute compact tilemap command stream -> VRAM $2000..$23FF (stack-relative attr + Y len!)
-    a.imm16(0xA2, 0x0000)
+    # 6. Execute unified literal + bit-7 RLE tilemap command stream -> VRAM $2000..$23FF
+    a.imm8(0xA2, 0x00)
     a.label("sp_cmd_lp")
-    a.long24(0xBF, "tbl_sp_cmds"); a.abs16(0x8D, 0x2116); a.op(0xE8)
-    a.long24(0xBF, "tbl_sp_cmds"); a.abs16(0x8D, 0x2117); a.op(0xE8)
+    a.long24(0xBF, "tbl_sp_cmds"); a.rel8(0xF0, "sp_cmd_done")  # vaddr_hi == 0 -> end!
+    a.op(0x48); a.op(0xE8)                        # Push vaddr_hi
+    a.long24(0xBF, "tbl_sp_cmds"); a.imm8(0x85, 0x16); a.op(0xE8)  # Canonical $2116 first!
+    a.op(0x68); a.imm8(0x85, 0x17)                # Pull & write $2117 second!
     a.long24(0xBF, "tbl_sp_cmds"); a.op(0x48); a.op(0xE8)  # Push attr ($01,S)
-    a.long24(0xBF, "tbl_sp_cmds"); a.op(0xE8)
-    a.imm8(0xC9, 0x00); a.rel8(0xF0, "sp_cmd_done")
-    a.imm8(0xC2, 0x20); a.imm16(0x29, 0x00FF); a.op(0xA8); a.imm8(0xE2, 0x20)
+    a.long24(0xBF, "tbl_sp_cmds"); a.op(0xE8)     # count (bit 7 = RLE)
+    a.op(0x48); a.imm8(0x29, 0x7F); a.op(0xA8); a.op(0x68)  # Y = count & $7F; N = bit 7!
+    a.rel8(0x30, "sp_rle_lp")
     a.label("sp_tile_lp")
-    a.long24(0xBF, "tbl_sp_cmds"); a.abs16(0x8D, 0x2118); a.op(0xE8)
-    a.imm8(0xA3, 0x01); a.abs16(0x8D, 0x2119)
+    a.long24(0xBF, "tbl_sp_cmds"); a.imm8(0x85, 0x18); a.op(0xE8)
+    a.imm8(0xA3, 0x01); a.imm8(0x85, 0x19)
     a.op(0x88); a.rel8(0xD0, "sp_tile_lp")
+    a.rel8(0x80, "sp_cmd_next")
+    a.label("sp_rle_lp")
+    a.long24(0xBF, "tbl_sp_cmds"); a.imm8(0x85, 0x18)
+    a.imm8(0xA3, 0x01); a.imm8(0x85, 0x19)
+    a.op(0x88); a.rel8(0xD0, "sp_rle_lp")
+    a.op(0xE8)
+    a.label("sp_cmd_next")
     a.op(0x68); a.rel8(0x80, "sp_cmd_lp")
 
     a.label("sp_cmd_done")
-    a.op(0x68)
-    a.imm8(0xE2, 0x10)                            # SEP #$10 (8-bit X/Y)
 
     # 7. Turn screen ON ($0F) + enable AutoJoy ($4200 = $01, NMI stays off!)
     a.imm8(0xA9, 0x01); a.abs16(0x8D, 0x4200)
-    a.imm8(0xA9, 0x0F); a.abs16(0x8D, 0x2100)
+    a.imm8(0xA9, 0x0F); a.imm8(0x85, 0x00)
 
     # 8. VBlank-synced display loop using 8-bit X as frame counter (zero WRAM scratch!)
     a.imm8(0xA2, 0x00)
@@ -288,17 +293,16 @@ def emit_splash_65816(a, splash_data: dict[str, bytes | int]) -> None:
     a.label("sp_wait_vbl_on")
     a.abs16(0x2C, 0x4212); a.rel8(0x10, "sp_wait_vbl_on")   # BIT $4212; BPL
 
-    a.imm8(0xA9, 0x07); a.abs16(0x8D, 0x2121)
+    a.imm8(0xA9, 0x07); a.imm8(0x85, 0x21)
     a.op(0x8A); a.imm8(0x29, 0x10); a.rel8(0xF0, "sp_pulse_hi")
     gold_c = rgb888_to_bgr555(248, 192, 16)
-    a.imm8(0xA9, gold_c & 0xFF); a.abs16(0x8D, 0x2122)
-    a.imm8(0xA9, (gold_c >> 8) & 0xFF); a.abs16(0x8D, 0x2122)
-    a.rel8(0x80, "sp_pulse_done")
+    a.imm8(0xA9, gold_c & 0xFF); a.imm8(0xA0, (gold_c >> 8) & 0xFF)
+    a.rel8(0x80, "sp_pulse_wr")
     a.label("sp_pulse_hi")
     hi_c = rgb888_to_bgr555(255, 252, 224)
-    a.imm8(0xA9, hi_c & 0xFF); a.abs16(0x8D, 0x2122)
-    a.imm8(0xA9, (hi_c >> 8) & 0xFF); a.abs16(0x8D, 0x2122)
-    a.label("sp_pulse_done")
+    a.imm8(0xA9, hi_c & 0xFF); a.imm8(0xA0, (hi_c >> 8) & 0xFF)
+    a.label("sp_pulse_wr")
+    a.imm8(0x85, 0x22); a.imm8(0x84, 0x22)
 
     a.op(0xE8)
     a.imm8(0xE0, 0x2D); a.rel8(0x90, "sp_wait_vbl_off")
@@ -308,7 +312,8 @@ def emit_splash_65816(a, splash_data: dict[str, bytes | int]) -> None:
     a.imm8(0xE0, 0x96); a.rel8(0x90, "sp_wait_vbl_off")
 
     a.label("sp_exit")
-    a.imm8(0xA9, 0x80); a.abs16(0x8D, 0x2100)
+    a.imm8(0xA9, 0x80); a.imm8(0x85, 0x00)
     a.abs16(0x9C, 0x4200)
+    a.op(0x2B)                                    # PLD (restore D=$0000)
     a.op(0xAB)                                    # PLB (restore DBR=$7F)
     a.op(0x60)

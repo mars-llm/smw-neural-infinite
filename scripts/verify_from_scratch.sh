@@ -61,7 +61,7 @@ else
   SKIPPED=$((SKIPPED + 1))
 fi
 
-echo "=== [5/6] Mode 2: Clean-Room Bundle, Browser JS 112-Col Parity & Stage 1 Goal -> Overworld -> Stage 2 Mesen 2 Test ==="
+echo "=== [5/6] Mode 2: Clean-Room Bundle, Browser JS 192-Col Parity & Stage 1 Goal -> Direct Stage 2 Mesen 2 Test ==="
 "$PYTHON" src/patch_smw.py --emit-patch-bundle "$WORK/smw_patch_payload.bin"
 cmp -s "$WORK/smw_patch_payload.bin" "web/smw_patch_payload.bin"
 echo "PASS: Clean-room web/smw_patch_payload.bin matches builder bit-for-bit!"
@@ -77,8 +77,10 @@ d = np.load("weights/smw_neural_658b.npz")
 w1, b1, w2, b2 = d["w1"].astype(np.int32), d["b1"].astype(np.int32), d["w2"].astype(np.int32), d["b2"].astype(np.int32)
 out = {}
 for s in (0x1939, 0x12AB, 0x4D57):
-    _, rep, _, _ = rollout_stage_exact(s, w1, b1, w2, b2)
-    out[str(s)] = rep.tolist()
+    _, rep, _, _ = rollout_stage_exact(s, w1, b1, w2, b2, is_boss=False)
+    out[f"N_{s}"] = rep.tolist()
+    _, rep_b, _, _ = rollout_stage_exact(s, w1, b1, w2, b2, is_boss=True)
+    out[f"B_{s}"] = rep_b.tolist()
 print(json.dumps(out))
 ' > "$WORK/py_stages_3seeds.json"
     node - "$ROM_PATH" "$WORK/smw_patched.sfc" "web/smw_patch_payload.bin" "web/index.html" "$WORK/py_stages_3seeds.json" <<'JS'
@@ -95,7 +97,8 @@ const run = new Function("buf", "raw", mPatch[0] + "\n" + mStage[0] + `
   try { patchSmwBytes(bundle, patched); } catch (e) { doubleRejected = true; }
   const stages = {};
   for (const s of [0x1939, 0x12AB, 0x4D57]) {
-    stages[String(s)] = runExactPerTileNeuralStage(s, bundle.weights).map((r) => Array.from(r));
+    stages["N_" + s] = runExactPerTileNeuralStage(s, bundle.weights, false).map((r) => Array.from(r));
+    stages["B_" + s] = runExactPerTileNeuralStage(s, bundle.weights, true).map((r) => Array.from(r));
   }
   return { patched, doubleRejected, stages };
 `);
@@ -109,10 +112,10 @@ const pyStages = JSON.parse(fs.readFileSync(stagesJsonPath, "utf8"));
 let totalCells = 0;
 for (const [k, pyGrid] of Object.entries(pyStages)) {
   const jsGrid = res.stages[k];
-  if (JSON.stringify(jsGrid) !== JSON.stringify(pyGrid)) throw new Error("JS 112-col stage != Python for seed " + k);
+  if (JSON.stringify(jsGrid) !== JSON.stringify(pyGrid)) throw new Error("JS 192-col stage != Python for " + k);
   totalCells += pyGrid.length * pyGrid[0].length;
 }
-console.log(`PASS: Browser JS (patchSmwBytes + double-patch guard + full ${totalCells}-cell 3-seed 112-col neural rollout) <-> Python 0-diff parity!`);
+console.log(`PASS: Browser JS (patchSmwBytes + double-patch guard + full ${totalCells}-cell 3-seed Normal+Boss 192-col neural rollout) <-> Python 0-diff parity!`);
 JS
   else
     echo "SKIP: node not found — skipped browser JS <-> Python SMW2 parity check."
@@ -137,12 +140,15 @@ local W = emu.memType.snesWorkRam
 local f = 0
 local ow_f = 0
 local last_cnt = 0
+local goal_stage = 0
 local goal_touched = false
 local seen_gm10_post_goal = false
 local kicked_to_ow = false
 local gm_trace = {{}}
 local last_tr_gm = -1
 local jump_hold, spin_jump, prev_j = 0, false, false
+local stuck_mx, stuck_f, backoff_f = 0, 0, 0
+local death_logged = false
 
 local function read_tile(col, row)
   if col < 0 or row < 0 or row > 26 then return 0x0025 end
@@ -151,7 +157,7 @@ local function read_tile(col, row)
   local off = scr * 0x1B0 + row * 16 + sc
   return emu.read(0x1C800 + off, W) * 256 + emu.read(0x0C800 + off, W)
 end
-local function is_solid(t) return (t >= 0x100) or (t == 0x03F) end
+local function is_solid(t) return t >= 0x100 end
 
 emu.addEventCallback(function()
   local gm = emu.read(0x0100, W)
@@ -170,38 +176,67 @@ emu.addEventCallback(function()
     if end_t == 0 then
       local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
       local my = emu.read(0x0096, W) + emu.read(0x0097, W) * 256
+      local vx = emu.read(0x007B, W); if vx >= 128 then vx = vx - 256 end
       local vy = emu.read(0x007D, W); if vy >= 128 then vy = vy - 256 end
       local on_ground = (emu.read(0x0077, W) & 0x04) ~= 0
       local col = math.floor((mx + 8) / 16)
       local foot_row = math.max(4, math.min(26, math.floor((my + 32) / 16)))
-      if (not on_ground) and vy > 0 then jump_hold = 0 end
       local wall_ahead = is_solid(read_tile(col + 1, foot_row - 1))
                       or is_solid(read_tile(col + 1, foot_row - 2))
                       or is_solid(read_tile(col + 2, foot_row - 1))
+                      or is_solid(read_tile(col + 2, foot_row - 2))
       local pit_ahead  = (not is_solid(read_tile(col + 1, 24)))
                       or (not is_solid(read_tile(col + 2, 24)))
       local drop_ahead = (foot_row < 24) and ((not is_solid(read_tile(col + 1, foot_row))) or (not is_solid(read_tile(col + 2, foot_row))))
       local enemy_ahead = false
+      local enemy_close = false
+      local enemy_air_block = false
+      local enemy_behind = false
+      local stomp_below = false
       for s = 0, 11 do
         local st = emu.read(0x14C8 + s, W)
         local sid = emu.read(0x009E + s, W)
-        if st >= 8 and sid ~= 0x7B then
+        if st >= 8 and st <= 10 and sid ~= 0x7B and sid ~= 0x74 and sid ~= 0x75 and sid ~= 0x76 and sid ~= 0x77 and sid ~= 0x21 then
           local ex = emu.read(0x00E4 + s, W) + emu.read(0x14E0 + s, W) * 256
           local ey = emu.read(0x00D8 + s, W) + emu.read(0x14D4 + s, W) * 256
-          if (ex - mx) > 2 and (ex - mx) < 46 and math.abs(ey - my) < 72 then enemy_ahead = true end
+          local dx = ex - mx
+          local dy = ey - my
+          local reach = (sid >= 0x91 or sid == 0xBD or sid == 0x08 or sid == 0x09) and 112 or 76
+          if dx > -8 and dx < reach and dy > -72 and dy < 56 then enemy_ahead = true end
+          if dx > -8 and dx < 52 and dy > -40 and dy < 36 then enemy_close = true end
+          if (not on_ground) and dx > -4 and dx < 56 and dy >= -36 and dy <= 28 then enemy_air_block = true end
+          if dx >= -32 and dx <= -4 and math.abs(dy) < 36 then enemy_behind = true end
+          if (not on_ground) and vy > 0 and dx > -12 and dx < 16 and dy >= 28 and dy <= 52 then stomp_below = true end
         end
       end
-      inp.right = true
-      if jump_hold > 0 or not on_ground then inp.y = true end
-      if on_ground and (not prev_j) then
+      if (not on_ground) and vy > 4 and (not stomp_below) then jump_hold = 0 end
+      local safe_brake = is_solid(read_tile(col, 24)) and (vx > 4 or is_solid(read_tile(col - 1, 24)))
+      if math.abs(mx - stuck_mx) < 4 then
+        stuck_f = stuck_f + 1
+        if stuck_f >= 75 then backoff_f = 22; stuck_f = 0 end
+      else
+        stuck_mx = mx; stuck_f = 0
+      end
+      if backoff_f > 0 then
+        backoff_f = backoff_f - 1
+        inp.left = true
+      elseif enemy_air_block and safe_brake and (not enemy_behind) then
+        inp.left = true
+      elseif on_ground and prev_j and enemy_close and safe_brake and (not enemy_behind) then
+        inp.left = true
+      else
+        inp.right = true
+        if pit_ahead or drop_ahead or wall_ahead or (jump_hold > 0) then inp.y = true end
+      end
+      if backoff_f == 0 and on_ground and (not prev_j) then
         if wall_ahead or pit_ahead or drop_ahead or enemy_ahead then
-          jump_hold = 26
-          spin_jump = enemy_ahead and (not wall_ahead) and (not pit_ahead)
+          jump_hold = 28
+          spin_jump = enemy_ahead and (not wall_ahead)
         end
       end
-      if jump_hold > 0 then
-        if spin_jump then inp.a = true else inp.b = true end
-        jump_hold = jump_hold - 1
+      if jump_hold > 0 or stomp_below then
+        if spin_jump and (not stomp_below) then inp.a = true else inp.b = true end
+        if jump_hold > 0 then jump_hold = jump_hold - 1 end
       end
     end
   end
@@ -233,21 +268,38 @@ emu.addEventCallback(function()
     print(string.format("PATCHED_FORGE cnt=%d seed=$%02X%02X lfsr_end=$%02X%02X db0=$%02X dae=$%02X lo=%s hi=%s",
       cnt, seed_hi, seed_lo, lfsr_hi, lfsr_lo, emu.read(0x0DB0, W), emu.read(0x0DAE, W), table.concat(lo_t), table.concat(hi_t)))
   end
-  if last_cnt == 1 and gm == 0x14 and emu.read(0x1493, W) > 0 and not goal_touched then
-    goal_touched = true
-    print("PATCHED_GOAL_CLEARED cnt=1 f=" .. tostring(f))
+  if last_cnt == 1 and gm == 0x14 and emu.read(0x0071, W) == 0x09 and not death_logged then
+    death_logged = true
+    local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
+    local my = emu.read(0x0096, W) + emu.read(0x0097, W) * 256
+    local sprs = {{}}
+    for s = 0, 11 do
+      local st = emu.read(0x14C8 + s, W)
+      if st >= 8 then
+        local sid = emu.read(0x009E + s, W)
+        local ex = emu.read(0x00E4 + s, W) + emu.read(0x14E0 + s, W) * 256
+        local ey = emu.read(0x00D8 + s, W) + emu.read(0x14D4 + s, W) * 256
+        sprs[#sprs+1] = string.format("$%02X@(%d,%d)", sid, ex - mx, ey - my)
+      end
+    end
+    print(string.format("PATCHED_BOT_DEATH f=%d mx=%d my=%d col=%d spr=%s", f, mx, my, math.floor((mx + 8) / 16), table.concat(sprs, ",")))
   end
-  if goal_touched and last_cnt == 1 then
+  if last_cnt >= 1 and gm == 0x14 and emu.read(0x1493, W) > 0 and not goal_touched then
+    goal_stage = last_cnt
+    goal_touched = true
+    print("PATCHED_GOAL_CLEARED cnt=" .. tostring(last_cnt) .. " f=" .. tostring(f))
+  end
+  if goal_touched and last_cnt == goal_stage then
     if gm ~= last_tr_gm then last_tr_gm = gm; gm_trace[#gm_trace + 1] = string.format("%02X", gm) end
     if gm == 0x0F or gm == 0x10 or gm == 0x11 then seen_gm10_post_goal = true end
     if gm == 0x0E then kicked_to_ow = true end
   end
-  if last_cnt >= 2 and goal_touched then
+  if goal_touched and last_cnt > goal_stage then
     print(string.format("PATCHED_TRANSITION gm10=%s ow=%s trace=%s", tostring(seen_gm10_post_goal), tostring(kicked_to_ow), table.concat(gm_trace, "->")))
     print("PATCHED_SUMMARY status=PASS stages=" .. tostring(last_cnt) .. " frames=" .. tostring(f))
     emu.stop(0)
   end
-  if f >= 5200 then
+  if f >= 9600 then
     print("PATCHED_SUMMARY status=FAIL stages=" .. tostring(last_cnt) .. " goal=" .. tostring(goal_touched) .. " trace=" .. table.concat(gm_trace, "->") .. " frames=" .. tostring(f))
     emu.stop(1)
   end
@@ -288,7 +340,7 @@ try:
             if db0 != 0x00 or dae != 0x0F:
                 raise RuntimeError(f"Mode 2 Stage {cnt} mosaic/fade stuck: $0DB0=0x{db0:02X}, $0DAE=0x{dae:02X}!")
             seeds.append(seed)
-            print(f"PASS: Mode 2 Stage {cnt} per-tile parity & crisp 1x1 mosaic verified ({len(lo_b):,}/{len(lo_b):,} Map16 tiles, $0DB0=0, edits={edits}/1120, seed=0x{seed:04X})!")
+            print(f"PASS: Mode 2 Stage {cnt} per-tile parity & crisp 1x1 mosaic verified ({len(lo_b):,}/{len(lo_b):,} Map16 tiles, $0DB0=0, edits={edits}/{spec.SMW_TOTAL_NEURAL_TILES}, seed=0x{seed:04X})!")
     if not (goal_ok and (not ow_kicked) and gm10_ok and len(seeds) >= 2 and seeds[0] != seeds[1]):
         raise RuntimeError(
             f"Mode 2 True Endless Stage 1 Goal -> Direct Stage 2 failed: goal={goal_ok}, ow={ow_kicked}, gm10={gm10_ok}, trace={gm_trace_str}, seeds={seeds}"

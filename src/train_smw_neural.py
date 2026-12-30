@@ -4,8 +4,8 @@
 
 Zero column templates AND zero fixed 4-column phase counters!
 The 65C816 neural network predicts every individual (row, col) Map16 tile AND
-neural enemy placement directly across all 7 screens (112 cols x 10 rows =
-1,120 direct neural inferences per stage) from a true 2D causal neighborhood
+neural enemy placement directly across all 12 screens (192 cols x 10 rows =
+1,920 direct neural inferences per stage) from a true 2D causal neighborhood
 plus a geometrically evolving latent mood/trigger stream.
 
 Architecture (658 B quantized weights, bit-exact with our 65C816 kernel):
@@ -405,38 +405,40 @@ def apply_minimal_guardrail(raw_grid: np.ndarray, is_boss: bool = False) -> tupl
     edits = 0
     rows, cols = grid.shape
 
-    # 1. Clear entry (cols 0..1) and exit (cols 110..111) rows 0..8
+    # 1. Clear entry (cols 0..1) and exit (cols 190..191) rows 0..8
     for col in (0, 1, cols - 2, cols - 1):
         for r in range(rows - 1):
             if int(grid[r, col]) != spec.CLS_SKY:
                 grid[r, col] = spec.CLS_SKY
                 edits += 1
 
-    # 1b. Boss Arena overlay (Stage 4, 8, 12...): Power-Up ?-blocks & Boss spawn bays
-    #     Clears r=4 overhead (prevents Big-Mario jump pin) and clears any PIPE_L in col-1 & col+1
-    #     so Pass 2.2 never splits a pipe or erases (r=5, col) Power-Ups via dc=-1 headroom!
-    if is_boss:
-        for col in (*spec.SMW_BOSS_POWERUP_COLS, *spec.SMW_BOSS_SPAWN_COLS):
-            for nc in (col - 1, col + 1):
-                for r in range(rows - 1):
-                    if int(grid[r, nc]) == spec.CLS_PIPE_L:
-                        grid[r, nc] = spec.CLS_SKY
-                        edits += 1
-            for r in (4, 6, 7):
-                if int(grid[r, col]) != spec.CLS_SKY:
-                    grid[r, col] = spec.CLS_SKY
+    # 1b. Guaranteed Screen-12 Mini-Boss on EVERY stage (Power-Up col 179 + Mini-Boss col 184)
+    #     + Full 5-Boss Gauntlet on every 4th stage (x-4: extra Power-Ups 11,67,123 & Bosses 36,73,110,147).
+    #     Clears r=4,6,7 overhead and clears any PIPE_L in col-1 & col+1 so Pass 2.2 never splits
+    #     a pipe or erases (r=5, col) Power-Ups via dc=-1 headroom!
+    pwr_cols = spec.SMW_BOSS_POWERUP_COLS if is_boss else (spec.SMW_MINIBOSS_POWERUP_COL,)
+    spw_cols = spec.SMW_BOSS_SPAWN_COLS if is_boss else (spec.SMW_MINIBOSS_SPAWN_COL,)
+    for col in (*pwr_cols, *spw_cols):
+        for nc in (col - 1, col + 1):
+            for r in range(rows - 1):
+                if int(grid[r, nc]) == spec.CLS_PIPE_L:
+                    grid[r, nc] = spec.CLS_SKY
                     edits += 1
-            if col in spec.SMW_BOSS_POWERUP_COLS:
-                if int(grid[5, col]) != spec.CLS_Q_PWR:
-                    grid[5, col] = spec.CLS_Q_PWR
-                    edits += 1
-                if int(grid[8, col]) != spec.CLS_SKY:
-                    grid[8, col] = spec.CLS_SKY
-                    edits += 1
-            else:
-                if int(grid[8, col]) != spec.CLS_ENEMY:
-                    grid[8, col] = spec.CLS_ENEMY
-                    edits += 1
+        for r in (4, 6, 7):
+            if int(grid[r, col]) != spec.CLS_SKY:
+                grid[r, col] = spec.CLS_SKY
+                edits += 1
+        if col in pwr_cols:
+            if int(grid[5, col]) != spec.CLS_Q_PWR:
+                grid[5, col] = spec.CLS_Q_PWR
+                edits += 1
+            if int(grid[8, col]) != spec.CLS_SKY:
+                grid[8, col] = spec.CLS_SKY
+                edits += 1
+        else:
+            if int(grid[8, col]) != spec.CLS_ENEMY:
+                grid[8, col] = spec.CLS_ENEMY
+                edits += 1
 
     # 2. Pipe pairing, grounding & pipe-top headroom pass (prevents overlapping pipes!)
     for col in range(cols):
@@ -511,13 +513,13 @@ def apply_minimal_guardrail(raw_grid: np.ndarray, is_boss: bool = False) -> tupl
                 grid[r, col] = spec.CLS_CEMENT
                 edits += 1
 
-    # 4. Floor & max-2-pit guardrail on row 9 (100% solid arena floor on Boss stages!)
+    # 4. Floor & max-2-pit guardrail on row 9 (solid under Screen-12 Mini-Boss 178..191 & 100% solid on Boss stages!)
     pit_run = 0
     for col in range(cols):
         must_be_solid = (
             is_boss
             or col < 2
-            or col >= cols - 2
+            or col >= spec.SMW_MINIBOSS_FLOOR_COL
             or int(grid[8, col]) in (spec.CLS_PIPE_L, spec.CLS_PIPE_R)
             or pit_run >= 2
         )
@@ -638,7 +640,7 @@ def check_stage_playable(grid: np.ndarray, big_mario: bool = True) -> bool:
 
 
 def count_spawned_enemies_pass3(grid: np.ndarray, max_per_scr: int = 2) -> tuple[int, int]:
-    """Exact mirror of Pass 3 65C816 neural enemy spawner -> (total_spawned, elevated_spawned)."""
+    """Exact mirror of Pass 3 65C816 neural enemy + Screen-12 Mini-Boss spawner -> (total_spawned, elevated_spawned)."""
     total = 0
     elevated = 0
     cd = 4
@@ -647,12 +649,11 @@ def count_spawned_enemies_pass3(grid: np.ndarray, max_per_scr: int = 2) -> tuple
         for sc in range(spec.SMW_SCREEN_COLS):
             col = scr * 16 + sc
             for r in range(spec.SMW_FORGE_PLAY_ROWS - 1):
-                if (
-                    int(grid[r, col]) == spec.CLS_ENEMY
-                    and cd == 0
-                    and scr_en < max_per_scr
-                    and int(grid[r + 1, col]) in SOLID_CLASSES
-                ):
+                if int(grid[r, col]) != spec.CLS_ENEMY:
+                    continue
+                if col >= 176 and (col != spec.SMW_MINIBOSS_SPAWN_COL or r != 8):
+                    continue
+                if cd == 0 and scr_en < max_per_scr and int(grid[r + 1, col]) in SOLID_CLASSES:
                     total += 1
                     if r < 8:
                         elevated += 1
@@ -895,7 +896,8 @@ def evaluate_quantized_weights(
         f"classes={len(classes_seen)}/{spec.NUM_TILE_CLASSES}, "
         f"terrain_bfs_raw={raw_play}/{n_eval} ({raw_play/n_eval*100:.1f}%) -> rep={rep_play}/{n_eval}, "
         f"pipe_ok_raw={raw_pipe_ok}/{n_eval} ({raw_pipe_ok/n_eval*100:.1f}%) -> rep={rep_pipe_ok}/{n_eval}, "
-        f"guardrail_edits={edit_rate*100:.2f}% of 1,120 neural tiles (+224 auto-dirt/sky = 1,344 Map16)"
+        f"guardrail_edits={edit_rate*100:.2f}% of {spec.SMW_TOTAL_NEURAL_TILES:,} neural tiles "
+        f"(+{spec.SMW_FORGE_COLS * 2} auto-dirt/sky = {spec.SMW_FORGE_COLS * spec.SMW_FORGE_WRITE_ROWS:,} Map16)"
     )
     print(
         f"  Novelty : unique_screens={unique_screens}/{len(gen_screens)} ({unique_screens/len(gen_screens)*100:.1f}%), "
@@ -934,20 +936,20 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1990)
     args = parser.parse_args()
     # Regression self-checks: 3-tile pit under continuous low ceiling must be unreachable, overlapping pipes must repair cleanly
-    pit_test = np.zeros((10, 112), dtype=np.int32)
+    pit_test = np.zeros((spec.SMW_FORGE_PLAY_ROWS, spec.SMW_FORGE_COLS), dtype=np.int32)
     pit_test[9, :] = spec.CLS_GROUND
     pit_test[9, 10:13] = spec.CLS_SKY
     pit_test[6, :] = spec.CLS_GROUND
     if check_stage_playable(pit_test, big_mario=True):
         raise RuntimeError("BFS regression: crossed 3-tile pit under low ceiling!")
-    ov_test = np.zeros((10, 112), dtype=np.int32)
+    ov_test = np.zeros((spec.SMW_FORGE_PLAY_ROWS, spec.SMW_FORGE_COLS), dtype=np.int32)
     ov_test[9, :] = spec.CLS_GROUND
     ov_test[7, 10] = spec.CLS_PIPE_L
     ov_test[6, 11] = spec.CLS_PIPE_L
     ov_rep, _ = apply_minimal_guardrail(ov_test)
     if not check_pipe_integrity(ov_rep):
         raise RuntimeError("Guardrail regression: overlapping PIPE_L produced malformed pipe!")
-    rp_test = np.zeros((10, 112), dtype=np.int32)
+    rp_test = np.zeros((spec.SMW_FORGE_PLAY_ROWS, spec.SMW_FORGE_COLS), dtype=np.int32)
     rp_test[9, :] = spec.CLS_GROUND
     rp_test[8, 10] = spec.CLS_PIPE_L; rp_test[8, 11] = spec.CLS_PIPE_R
     rp_test[9, 11] = spec.CLS_SKY

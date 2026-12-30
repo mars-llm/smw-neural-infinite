@@ -539,34 +539,34 @@
       </h1>
 
       <p class="lead">
-        Play new <strong>Super Mario World</strong> levels, 4 rotating biomes, and dedicated <strong>Stage-4 Boss Arenas</strong> generated on a 1990 SNES CPU
-        by a <strong>658-byte neural network</strong> (inside a 3,852 B 65C816 payload with a vibrant SMW-style splash screen &amp; 16×16 Pixel-Bot Giovanni Easter Egg).
+        Play new 12-screen <strong>Super Mario World</strong> stages across 4 Worlds (4 stages/world), with a Screen-12 <strong>Mini-Boss</strong> every stage and 5-Boss <strong>World Boss Gauntlets</strong> every 4th stage — generated live on a 1990 SNES CPU
+        by a <strong>658-byte neural network</strong> (inside a 3,814 B 65C816 payload with a vibrant SMW-style splash screen &amp; 16×16 Pixel-Bot Giovanni Easter Egg).
         Drop your legally dumped <code>.sfc</code> or <code>.smc</code> ROM below to patch locally, or use the 0-byte Mesen 2 ACE script.
       </p>
 
       <div class="spec-strip" aria-label="65C816 payload specifications">
         <div class="spec-tile">
           <span>65C816 Payload</span>
-          <strong>3,852 B Total</strong>
+          <strong>3,814 B Total</strong>
         </div>
         <div class="spec-tile">
           <span>Neural Weights</span>
           <strong>658 B · 16→24→10</strong>
         </div>
         <div class="spec-tile">
-          <span>Column Templates</span>
-          <strong style="color:var(--green);">0 B (Per-Tile)</strong>
+          <span>Stage Size</span>
+          <strong style="color:var(--green);">12 Scr · 2,304 Tiles</strong>
         </div>
         <div class="spec-tile">
-          <span>Endless &amp; Bosses</span>
-          <strong style="color:var(--cyan);">4 Biomes · Stg 4</strong>
+          <span>Worlds &amp; Bosses</span>
+          <strong style="color:var(--cyan);">4 Worlds · 6 Chucks</strong>
         </div>
       </div>
     </header>
 
     <section class="card" aria-labelledby="preview-heading">
       <div class="card-head">
-        <h2 id="preview-heading">1. Live Preview: SMW-Style 65C816 Splash &amp; 4 Biomes (+ Boss Stage)</h2>
+        <h2 id="preview-heading">1. Live Preview: SMW-Style 65C816 Splash &amp; 4 Worlds (+ Boss Gauntlet)</h2>
         <span class="step-tag">EXACT 658 B INT8 WEIGHTS</span>
       </div>
 
@@ -581,13 +581,13 @@
         </div>
         <div>
           <div class="crt-frame">
-            <canvas id="biome-canvas" class="pixel-crt" width="256" height="224" aria-label="4-Biome and Boss Arena Neural Stage Preview"></canvas>
+            <canvas id="biome-canvas" class="pixel-crt" width="256" height="224" aria-label="4-World and Boss Gauntlet Neural Stage Preview"></canvas>
           </div>
-          <div class="biome-bar" role="group" aria-label="Select neural biome">
-            <button type="button" class="pill active" data-biome="0">1. Emerald</button>
-            <button type="button" class="pill" data-biome="1">2. Azure Sky</button>
-            <button type="button" class="pill" data-biome="2">3. Highlands</button>
-            <button type="button" class="pill" data-biome="3">4. Boss Arena</button>
+          <div class="biome-bar" role="group" aria-label="Select neural world">
+            <button type="button" class="pill active" data-biome="0">W1 Emerald</button>
+            <button type="button" class="pill" data-biome="1">W2 Azure Sky</button>
+            <button type="button" class="pill" data-biome="2">W3 Highlands</button>
+            <button type="button" class="pill" data-biome="3">W4 Storm Boss</button>
             <button type="button" class="pill pill-forge" id="reroll-btn">⚡ Forge New Seed</button>
           </div>
           <div class="legend" aria-label="Neural tile class legend">
@@ -651,14 +651,14 @@
           <h3>A) 0-Byte Unmodified ROM ACE (Mesen 2 Bridge)</h3>
           <p>
             Run <code>./scripts/play.sh --ace</code> or load your unmodified USA ROM + <code>smw_auto_ace_mesen.lua</code> in Mesen 2.
-            Controller inputs reach the 1990 Yoshi's Island 2 ACE glitch (<code>$00:4A15</code>); Mesen Lua loads the 3,852 B payload into WRAM, launches the SMW-style splash directly, hands 100% live control to you on <code>START</code>, and chains stages endlessly (0 Overworld bounce, Boss Arena every 4th stage).
+            Controller inputs reach the 1990 Yoshi's Island 2 ACE glitch (<code>$00:4A15</code>); Mesen Lua loads the 3,814 B payload into WRAM, launches the SMW-style splash directly, hands 100% live control to you on <code>START</code>, and chains 12-screen stages endlessly (4 stages/world, Screen-12 Mini-Boss &amp; x-4 Boss Gauntlets, 0 Overworld bounce).
           </p>
         </div>
         <div class="mode-card cart">
           <h3>B) Standalone Patched 512 KiB ROM (Zero Lua)</h3>
           <p>
             Drop your stock ROM above to play in Snes9x WASM or download <code>smw_neural_infinite.sfc</code> for Mesen 2, bsnes, or a flash cart (real SNES hardware testing is still pending).
-            Enter Yoshi's Island 2 → press <code>START</code> → clear Goal Tapes to chain directly into 4 biomes &amp; Stage-4 Boss Arenas (0 Overworld bounce!).
+            Enter Yoshi's Island 2 → press <code>START</code> → clear Goal Tapes to chain directly through 4 Worlds, Screen-12 Mini-Bosses &amp; x-4 Boss Gauntlets (0 Overworld bounce!).
           </p>
         </div>
       </div>
@@ -733,7 +733,7 @@
 
         sctx.font = "bold 10px ui-monospace, Menlo, monospace";
         drawOutlined(sctx, "65816 AI LIVE!", 128, 112, "#e0ffb0", "#104018");
-        drawOutlined(sctx, "4 BIOMES AND BOSSES", 128, 128, "#fffcf0");
+        drawOutlined(sctx, "4 WORLDS AND BOSSES", 128, 128, "#fffcf0");
         drawOutlined(sctx, "GIOVANNI INSIDE!", 128, 144, "#e0ffb0", "#104018");
 
         const pulseCol = (reducedMotion || Math.floor(pulseTick / 16) % 2 === 0) ? "#fffce0" : "#f8c010";
@@ -745,14 +745,14 @@
       }
       drawSplashPreview();
 
-      // --- 2. Live 4-Biome & Boss Arena Per-Tile Neural Preview (runs the EXACT 658 B 65C816 weights!) ---
+      // --- 2. Live 4-World & Boss Gauntlet Per-Tile Neural Preview (runs the EXACT 658 B 65C816 weights across 192 cols!) ---
       const bCanvas = document.getElementById("biome-canvas");
       const bctx = bCanvas.getContext("2d");
       const BIOMES = [
-        { name: "STAGE #1 · EMERALD FOREST",   sky: "#1b5e20", hill: "#2e7d32", grass: "#22c55e", dirt: "#c29258" },
-        { name: "STAGE #2 · AZURE SKY",        sky: "#58a8f8", hill: "#3b82d6", grass: "#22c55e", dirt: "#c29258" },
-        { name: "STAGE #3 · MISTY HIGHLANDS",  sky: "#c2bfa6", hill: "#a8a48b", grass: "#22c55e", dirt: "#c29258" },
-        { name: "STAGE #4 · BOSS ARENA!",      sky: "#312456", hill: "#4c367c", grass: "#22c55e", dirt: "#c29258" },
+        { name: "WORLD 1-1 · EMERALD FOREST",  sky: "#1b5e20", hill: "#2e7d32", grass: "#22c55e", dirt: "#c29258", stageNum: 1 },
+        { name: "WORLD 2-1 · AZURE SKY",       sky: "#58a8f8", hill: "#3b82d6", grass: "#22c55e", dirt: "#c29258", stageNum: 5 },
+        { name: "WORLD 3-1 · MISTY HIGHLANDS", sky: "#c2bfa6", hill: "#a8a48b", grass: "#22c55e", dirt: "#c29258", stageNum: 9 },
+        { name: "WORLD 4-4 · STORM BOSS!",     sky: "#312456", hill: "#4c367c", grass: "#22c55e", dirt: "#c29258", stageNum: 16 },
       ];
       let curBiome = 0;
       let curSeed = 0x1939;
@@ -762,7 +762,7 @@
         let lfsr = (seedU16 & 0xffff) || 0x1990;
         let zMicro = 0;
         let zMacro = (lfsr >> 8) & 3;
-        const cols = 112;
+        const cols = 192;
         const grid = Array.from({ length: 10 }, () => new Uint8Array(cols));
         const x = new Uint8Array(16);
         const h = new Uint8Array(24);
@@ -804,26 +804,25 @@
             grid[r][col] = bestC;
           }
         }
-        // Exact production 112-column Pass-2 guardrail (bit-identical to train_smw_neural.py / 65C816)
+        // Exact production 192-column Pass-2 guardrail (bit-identical to train_smw_neural.py / 65C816)
         const isSolid = (t) => t >= 1 && t <= 5;
         for (const col of [0, 1, cols - 2, cols - 1]) {
           for (let r = 0; r < 9; r++) grid[r][col] = 0;
         }
-        // Step 1b: Boss Arena overlay (Stage 4, 8, 12...): Power-Up bays + Boss spawn bays
-        if (isBoss) {
-          const bossPwr = [4, 36, 68];
-          const bossSpw = [11, 31, 51, 71, 91];
-          for (const col of [...bossPwr, ...bossSpw]) {
-            for (const nc of [col - 1, col + 1]) {
-              for (let r = 0; r < 9; r++) if (grid[r][nc] === 7) grid[r][nc] = 0;
-            }
-            for (const r of [4, 6, 7]) grid[r][col] = 0;
-            if (bossPwr.includes(col)) {
-              grid[5][col] = 4;
-              grid[8][col] = 0;
-            } else {
-              grid[8][col] = 9;
-            }
+        // Step 1b: Guaranteed Screen-12 Mini-Boss on EVERY stage (179 Power-Up + 184 Chuck)
+        //          + 5-Boss Gauntlet on every 4th stage (x-4: extra Power-Ups 11,67,123 & Bosses 36,73,110,147)
+        const pwrCols = isBoss ? [11, 67, 123, 179] : [179];
+        const spwCols = isBoss ? [36, 73, 110, 147, 184] : [184];
+        for (const col of [...pwrCols, ...spwCols]) {
+          for (const nc of [col - 1, col + 1]) {
+            for (let r = 0; r < 9; r++) if (grid[r][nc] === 7) grid[r][nc] = 0;
+          }
+          for (const r of [4, 6, 7]) grid[r][col] = 0;
+          if (pwrCols.includes(col)) {
+            grid[5][col] = 4;
+            grid[8][col] = 0;
+          } else {
+            grid[8][col] = 9;
           }
         }
         for (let col = 0; col < cols; col++) {
@@ -888,7 +887,7 @@
         for (let col = 0; col < cols; col++) {
           const mustSolid =
             isBoss ||
-            col < 2 || col >= cols - 2 ||
+            col < 2 || col >= 178 ||
             grid[8][col] === 7 || grid[8][col] === 8 ||
             pitRun >= 2;
           if (grid[9][col] !== 1) {
@@ -896,7 +895,7 @@
             else { grid[9][col] = 0; pitRun++; }
           } else pitRun = 0;
         }
-        // Return complete 10x112 repaired stage grid (drawBiomePreview slices Screen 1 cols 0..15)
+        // Return complete 10x192 repaired stage grid (drawBiomePreview slices Screen 1 cols 0..15)
         return grid;
       }
 
@@ -971,7 +970,7 @@
         bctx.fillStyle = "#f0f6fc";
         bctx.font = "bold 9px ui-monospace, Menlo, monospace";
         bctx.textAlign = "left";
-        bctx.fillText(`${b.name}  (★ x ${curBiome + 1})`, 8, 14);
+        bctx.fillText(`${b.name}  (★ x ${b.stageNum})`, 8, 14);
         bctx.textAlign = "right";
         bctx.fillStyle = "#38bdf8";
         bctx.fillText(`$${curSeed.toString(16).toUpperCase().padStart(4, "0")}`, 248, 14);

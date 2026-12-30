@@ -7,14 +7,15 @@ Generates a Mesen 2 Lua script that:
      headerless .sfc and 524,800 B SMC-headered .smc dumps).
   2. Autonomously plays Title Screen -> Overworld -> Yoshi's Island 2 -> triggers
      the real 1990 Yoshi's Island 2 ACE Glitch (PC escapes ROM to $00:4A15).
-  3. Loads our 3,833 B 65C816 Neural Engine + SMW-Style Splash Screen + Pixel-Bot
-     Giovanni Easter Egg + 4-Biome & Boss Arena Engine into untouched WRAM ($7F:A000).
+  3. Loads our <= 3,856 B 65C816 12-Screen Neural Engine + SMW-Style Splash Screen +
+     Pixel-Bot Giovanni Easter Egg + 4-World & Rotating Boss Engine into untouched WRAM ($7F:A000).
   4. Immediately enters our SMW-style Splash Screen ("SUPER MARIO WORLD / NEURAL
      ENDLESS / PRESS START!") on the SNES PPU and hands 100% live controller input
      to the human player.
   5. Chains BOTH Goal Tape clears (GM $0C @ $00:A087) AND deaths (GM $0B @ $00:9F6F)
-     via the live 65C816 `endless_gm0b_hook` directly into the next neural stage
-     (Level $0106 in ~53 frames, 0 Overworld bounce, dedicated Boss Arena every 4th stage!).
+     via the live 65C816 `endless_gm0b_hook` directly into the next 12-screen neural stage
+     (Level $0106 in ~53 frames, 0 Overworld bounce, 4 stages/world, Screen-12 Mini-Boss
+     every stage & full 5-Boss Gauntlet every x-4 stage!).
 """
 
 from __future__ import annotations
@@ -136,7 +137,7 @@ emu.addMemoryCallback(function(addr)
     emu.setState({{ ["cpu.sp"] = sp - 3, ["cpu.k"] = 0x7F, ["cpu.pc"] = 0xA000 }})
     if not player_handed_over then
       player_handed_over = true
-      emu.displayMessage("YOUR TURN!", "NEURAL ENDLESS Splash live — press START for endless biomes & Stage 4 Bosses!")
+      emu.displayMessage("YOUR TURN!", "NEURAL ENDLESS Splash live — press START for 12-screen Worlds & Bosses!")
     end
   end
 end, emu.callbackType.exec, 0x00A59C, 0x00A59C)

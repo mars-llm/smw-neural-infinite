@@ -6,15 +6,16 @@
   - Act 1 (3x speed -> 1x glitch approach): Stock 1990 Super Mario World (USA) boots in Mesen 2
     and fast-forwards cleanly at 3x speed straight to the Yoshi's Island 2 ACE glitch (`3x SPEED`
     badge in top bezel, 0 black frames, 0 gameplay pixels covered).
-  - Act 2 (1x speed): Unmistakable glitch freeze at `PC=$00:4A15` with vibrant Super Mario World-styled
-    WRAM injection panel (Sky Blue, Sunny Gold, Yoshi Emerald, Mario Red), immediately transitioning
-    into the live Mode-0 SNES PPU SMW-Style Splash Screen + 16x16 Pixel-Bot Giovanni Easter Egg
-    ("SUPER MARIO WORLD / NEURAL ENDLESS / GIOVANNI INSIDE! / PRESS START!").
-  - Act 3 (1x speed): Clean, bug-free gameplay handover & multi-biome showcase across all 4 biomes
-    (1. Emerald Forest -> 2. Azure Sky -> 3. Misty Highlands -> 4. Dedicated Boss Arena with 3-HP
-    Chargin'/Pitchin' Chucks & Power-Ups), chained directly via our 65C816 GM $0C hook (0 OW bounce).
-  - Act 4 (End Card): Joyful, vibrant SMW-styled Endless End-Card making it 100% unmistakable that
-    from this point on the game runs endlessly with new neural stages, 4 biomes, and boss fights.
+  - Act 2 (1x speed): Unmistakable 2.5s glitch freeze at `PC=$00:4A15` with vibrant Super Mario
+    World-styled WRAM injection panel (Sky Blue, Sunny Gold, Yoshi Emerald, Mario Red), immediately
+    transitioning into the live 2.4s Mode-0 SNES PPU SMW-Style Splash Screen + 16x16 Pixel-Bot
+    Giovanni Easter Egg ("SUPER MARIO WORLD / NEURAL ENDLESS / 4 WORLDS AND BOSSES / PRESS START!").
+  - Act 3 (1x speed): Clean, bug-free 12-screen (`192`-col, `2,304` Map16 tiles) gameplay across
+    4-stages-per-world pacing: World 1-1, 1-2, 1-3 (steady Emerald Forest with rotating enemies &
+    Screen-12 Mini-Bosses) -> World 1-4 Boss Gauntlet (5 distinct 3-HP Chucks + Power-Ups + `$12`
+    Boss Music) -> World 2-1 Azure Sky, chained directly via our 65C816 GM $0C hook (0 OW bounce).
+  - Act 4 (End Card): Joyful, vibrant SMW-styled Endless End-Card (`12 SCREENS/STAGE · BOSS EVERY
+    12 SCREENS · 4 WORLDS`) with dynamic payload/weight counts.
 """
 
 from __future__ import annotations
@@ -58,19 +59,19 @@ BTN_Y = 1 << 4
 BTN_START = 1 << 5
 
 SHORT_NAMES = ("Sky", "Ground", "Turn", "?Coin", "?Power", "Cement", "Coin", "Pipe L", "Pipe R", "Enemy")
-# Matches exact 65C816 biome rotation in src/smw_inram_65816.py (tbl_biome_bg/sky/mus)!
-BIOME_NAMES = ("EMERALD FOREST", "AZURE SKY", "MISTY HIGHLANDS", "BOSS ARENA!")
-BIOME_MINIMAP_SKY = (
-    (36, 114, 52),   # 0: Emerald Forest
-    (68, 148, 224),  # 1: Azure Sky
-    (156, 160, 144), # 2: Misty Highlands
-    (48, 38, 88),    # 3: Dark Storm Boss Arena
+# Matches exact 65C816 4-stages-per-world rotation in src/smw_inram_65816.py (world = ((cnt - 1) >> 2) & 3)!
+WORLD_NAMES = ("EMERALD FOREST", "AZURE SKY", "MISTY HIGHLANDS", "TWILIGHT STORM")
+WORLD_MINIMAP_SKY = (
+    (36, 114, 52),   # World 1 (1-4): Emerald Forest
+    (68, 148, 224),  # World 2 (5-8): Azure Sky
+    (156, 160, 144), # World 3 (9-12): Misty Highlands
+    (48, 38, 88),    # World 4 (13-16): Twilight Storm
 )
-BIOME_ACCENTS = (
-    (34, 197, 94),   # 0: Yoshi Emerald
-    (56, 189, 248),  # 1: SMW Sky Blue
-    (250, 204, 21),  # 2: Sunny Gold
-    (239, 68, 68),   # 3: Mario Red (Boss!)
+WORLD_ACCENTS = (
+    (34, 197, 94),   # World 1: Yoshi Emerald
+    (56, 189, 248),  # World 2: SMW Sky Blue
+    (250, 204, 21),  # World 3: Sunny Gold
+    (192, 132, 252), # World 4: Twilight Violet
 )
 CLASS_COLORS = {
     0: (96, 165, 250),   # Sky
@@ -469,7 +470,7 @@ def draw_smw_injection_panel(
         ribbon_fg = SMW_GOLD_LIGHT
         headline = "LIVE SMW SPLASH + EASTER EGG"
         line1 = "Real 1990 SNES PPU + Pixel-Bot Giovanni!"
-        line2 = "658 B AI + 4 Biomes + Bosses live in WRAM."
+        line2 = "658 B AI · 12 screens · 4 Worlds + Bosses."
     elif in_yi2_ace:
         border_col = SMW_GOLD
         ribbon_bg = (194, 65, 12)
@@ -536,7 +537,7 @@ def draw_smw_injection_panel(
         draw_pixel_sprite(d, x0 + 34, cy0 + 18, GIOVANNI_ART, GIOVANNI_PAL, px=3)
         draw_outlined_text(d, (x0 + 96, cy0 + 20), "READY TO PLAY — PRESS START!", SMW_GOLD_LIGHT, fh)
         d.text((x0 + 96, cy0 + 48), "Hands 100% live control straight to you.", fill=(220, 252, 231), font=fs)
-        d.text((x0 + 96, cy0 + 70), "Zero Overworld bounce · 4 Biomes + Bosses!", fill=SMW_SKY_LIGHT, font=fxs)
+        d.text((x0 + 96, cy0 + 70), "0 OW bounce · 12 screens · 4 Worlds + Bosses!", fill=SMW_SKY_LIGHT, font=fxs)
     elif is_ace_freeze and ace_progress >= 0.85:
         d.rounded_rectangle([x0 + 22, cy0, x0 + w - 22, cy1], radius=9, fill=(22, 101, 52), outline=SMW_GOLD, width=3)
         draw_pixel_sprite(d, x0 + 34, cy0 + 18, GIOVANNI_ART, GIOVANNI_PAL, px=3)
@@ -574,42 +575,70 @@ def draw_live_stage_panel(
     fs,
     fxs,
 ) -> None:
-    """Vibrant SMW-styled Live Stage, Minimap & 658 B Neural Telemetry Panel."""
-    b_idx = (max(1, stage_cnt) - 1) & 3
+    """Vibrant SMW-styled Live 12-Screen Stage, 192-Col Minimap & 658 B Neural Telemetry Panel."""
+    s_safe = max(1, stage_cnt)
+    w_idx = ((s_safe - 1) >> 2) & 3
+    s_in_w = ((s_safe - 1) & 3) + 1
     is_boss = (stage_cnt >= 4) and ((stage_cnt & 3) == 0)
-    biome = BIOME_NAMES[b_idx]
-    accent = BIOME_ACCENTS[b_idx]
+    w_name = WORLD_NAMES[w_idx]
+    accent = SMW_RED if is_boss else WORLD_ACCENTS[w_idx]
 
-    draw_smw_box(d, x0, y0, x0 + w, y0 + h_box, fill=SMW_NAVY, border=SMW_GOLD if not is_boss else SMW_RED, rivets=True)
+    draw_smw_box(d, x0, y0, x0 + w, y0 + h_box, fill=SMW_NAVY, border=SMW_RED if is_boss else SMW_GOLD, rivets=True)
 
-    # 1. Vibrant SMW Stage & Biome Header Ribbon
-    ribbon_bg = SMW_RED if is_boss else (22, 128, 60) if b_idx == 0 else (26, 98, 178) if b_idx == 1 else (168, 114, 16)
+    # 1. Vibrant SMW World & Stage Header Ribbon
+    ribbon_bg = (
+        SMW_RED
+        if is_boss
+        else (22, 128, 60)
+        if w_idx == 0
+        else (26, 98, 178)
+        if w_idx == 1
+        else (168, 114, 16)
+        if w_idx == 2
+        else (88, 44, 138)
+    )
     d.rounded_rectangle([x0 + 18, y0 + 14, x0 + w - 18, y0 + 50], radius=7, fill=ribbon_bg, outline=SMW_INK, width=2)
-    hdr_txt = f"STAGE {stage_cnt} · {biome}"
+    hdr_txt = f"WORLD {w_idx + 1}-4 · BOSS GAUNTLET!" if is_boss else f"WORLD {w_idx + 1}-{s_in_w} · {w_name}"
     draw_outlined_text(d, (x0 + 28, y0 + 21), hdr_txt, SMW_GOLD_LIGHT if is_boss else SMW_WHITE, fbig)
     if is_boss:
-        draw_pixel_sprite(d, x0 + w - 46, y0 + 20, STAR_ART, STAR_PAL, px=2)
+        draw_pixel_sprite(d, x0 + w - 44, y0 + 20, STAR_ART, STAR_PAL, px=2)
 
     if stage_cnt == 1:
-        sub1 = "1,120 tiles + enemies forged by 658 B AI."
-        sub2 = "100% solid hills · gold coins · 0 glitches!"
+        sub1 = "12 screens (2,304 tiles) forged by 658 B AI."
+        sub2 = "8 rotating enemies + Screen-12 Mini-Boss Chuck!"
     elif is_boss:
-        sub1 = "Boss Arena (Stage 4) · 3-HP Chucks!"
-        sub2 = "Power-Up ?-blocks + SMW Boss Music ($12)."
+        sub1 = f"World {w_idx + 1}-4 Boss · 5 distinct 3-HP Chucks!"
+        sub2 = "4 Power-Up ?-blocks + SMW Boss Music ($12)."
+    elif s_in_w == 1:
+        cut_lbl = "Goal clear" if chain_reason == 1 else "GM $0C chain"
+        sub1 = f"{cut_lbl} -> World {w_idx + 1} ({w_name.title()})!"
+        sub2 = f"0 OW bounce · Seed ${seed_u16:04X} · 4 stages/world."
     else:
         cut_lbl = "Goal clear" if chain_reason == 1 else "GM $0C chain"
-        sub1 = f"{cut_lbl} -> 53f direct reload!"
-        sub2 = f"0 Overworld bounce · Seed ${seed_u16:04X} · new track."
+        sub1 = f"{cut_lbl} -> 53f reload (World {w_idx + 1} steady!)"
+        sub2 = f"0 OW bounce · Seed ${seed_u16:04X} · Screen-12 Boss."
     d.text((x0 + 22, y0 + 60), sub1, fill=SMW_WHITE, font=fh)
     d.text((x0 + 22, y0 + 82), sub2, fill=SMW_SKY_LIGHT, font=fs)
 
-    # 2. Large, crystal-clear 7-Screen Minimap (448px x 70px)
-    d.text((x0 + 22, y0 + 105), f"LIVE NEURAL STAGE MAP (SEED ${seed_u16:04X})", fill=SMW_GOLD, font=fxs)
-    sky_bg = BIOME_MINIMAP_SKY[b_idx]
-    mx0, my0, tw, th = x0 + 16, y0 + 134, 4, 7
-    d.rectangle([mx0 - 2, my0 - 2, mx0 + 112 * tw + 2, my0 + 10 * th + 2], fill=sky_bg, outline=SMW_GOLD, width=2)
+    # 2. Crisp 12-Screen (192-col) Minimap (tw=2 -> 384px + 12px Goal Gate = 396px centered!)
+    d.text((x0 + 22, y0 + 105), f"12-SCREEN NEURAL MAP (192 COLS · SEED ${seed_u16:04X})", fill=SMW_GOLD, font=fxs)
+    sky_bg = WORLD_MINIMAP_SKY[w_idx]
+    ncols = spec.SMW_FORGE_COLS  # 192
+    tw, th = 2, 7
+    map_w = ncols * tw  # 384
+    gate_pad = 12
+    mx0 = x0 + (w - (map_w + gate_pad)) // 2  # x0 + 40 (exact 40px symmetric margin!)
+    my0 = y0 + 134
+    d.rectangle([mx0 - 2, my0 - 2, mx0 + map_w + gate_pad + 2, my0 + 10 * th + 2], fill=sky_bg, outline=SMW_GOLD, width=2)
+    # Subtle vertical screen ticks every 16 columns (12 screens)
+    tick_col = tuple(min(255, c + 24) for c in sky_bg)
+    for scr_i in range(1, spec.SMW_FORGE_NUM_SCREENS):
+        sx_t = mx0 + scr_i * 16 * tw
+        d.line([(sx_t, my0), (sx_t, my0 + 10 * th - 1)], fill=tick_col, width=1)
+    # Highlight Screen-12 Mini-Boss zone (cols 178..191) with subtle warm tint
+    d.rectangle([mx0 + spec.SMW_MINIBOSS_FLOOR_COL * tw, my0, mx0 + map_w - 1, my0 + 10 * th - 1], fill=(min(255, sky_bg[0] + 22), max(0, sky_bg[1] - 12), max(0, sky_bg[2] - 12)))
     grid = chunks[0]["grid"]
-    for col in range(112):
+    for col in range(ncols):
         for r in range(10):
             cls = int(grid[r, col])
             if cls == 0:
@@ -617,12 +646,14 @@ def draw_live_stage_panel(
             tx, ty = mx0 + col * tw, my0 + r * th
             col_rgb = (34, 197, 94) if (cls == 1 and (r == 0 or grid[r - 1, col] != 1)) else CLASS_COLORS[cls]
             d.rectangle([tx, ty, tx + tw - 1, ty + th - 1], fill=col_rgb)
-    gx = mx0 + 112 * tw - 6
-    d.rectangle([gx, my0 + 6, gx + 3, my0 + 66], fill=(241, 245, 249))
-    d.rectangle([gx + 4, my0 + 6, gx + 6, my0 + 66], fill=SMW_GOLD)
+    # Screen-13 Giant Goal Gate & moving Goal Tape at right edge of minimap
+    gx = mx0 + map_w + 2
+    d.rectangle([gx, my0 + 6, gx + 2, my0 + 66], fill=(241, 245, 249))
+    d.rectangle([gx + 4, my0 + 28, gx + 7, my0 + 33], fill=SMW_GOLD)
+    d.rectangle([gx + 7, my0 + 6, gx + 9, my0 + 66], fill=(241, 245, 249))
     if mario_x >= 256:
-        prog = max(0.0, min(1.0, (mario_x - 256) / (7 * 256)))
-        px = int(mx0 + prog * (112 * tw))
+        prog = max(0.0, min(1.0, (mario_x - 256) / (spec.SMW_FORGE_NUM_SCREENS * 256)))
+        px = int(mx0 + prog * map_w)
         d.polygon([(px, my0 - 1), (px - 7, my0 - 11), (px + 7, my0 - 11)], fill=SMW_RED, outline=SMW_GOLD)
 
     # 3. Clean 2-Column Neural Net Logit Strip (6 key classes)
@@ -653,7 +684,7 @@ def draw_live_stage_panel(
 
     # Footer badge inside card
     d.rounded_rectangle([x0 + 18, y0 + h_box - 42, x0 + w - 18, y0 + h_box - 14], radius=6, fill=SMW_NAVY_DEEP, outline=accent, width=1)
-    d.text((x0 + 28, y0 + h_box - 35), "0 column templates · Endless chaining active (GM $0C/$0B)", fill=SMW_GOLD_LIGHT, font=fxs)
+    d.text((x0 + 28, y0 + h_box - 35), "12 screens/stage · Boss every 12 screens · 4 Worlds", fill=SMW_GOLD_LIGHT, font=fxs)
 
 
 def draw_viewport_bezels(
@@ -692,14 +723,17 @@ def draw_viewport_bezels(
     bot = Image.new("RGB", (VIEW_W, 24), SMW_BLUE_BAR)
     db = ImageDraw.Draw(bot)
     db.rectangle([0, 0, VIEW_W, 1], fill=SMW_GOLD)
+    s_safe = max(1, stage_cnt)
+    w_idx = ((s_safe - 1) >> 2) & 3
+    s_in_w = ((s_safe - 1) & 3) + 1
     if stage_cnt >= 4 and (stage_cnt & 3) == 0:
-        b_txt = "STAGE 4 BOSS ARENA · 3-HP CHARGIN'/PITCHIN' CHUCKS · POWER-UPS · SMW BOSS MUSIC ($12)"
+        b_txt = f"WORLD {w_idx + 1}-4 BOSS GAUNTLET · 5 DISTINCT 3-HP CHUCKS · 4 POWER-UPS · BOSS MUSIC ($12)"
         b_col = SMW_GOLD_LIGHT
     elif act == 3:
-        b_txt = "REAL 1990 SNES PPU MODE-0 SPLASH · 16x16 PIXEL-BOT GIOVANNI EASTER EGG · PRESS START!"
+        b_txt = "REAL 1990 SNES PPU MODE-0 SPLASH · 16x16 PIXEL-BOT GIOVANNI · 4 WORLDS AND BOSSES"
         b_col = SMW_EMERALD_LIGHT
     elif act == 4:
-        b_txt = f"ENDLESS STAGE #{stage_cnt} · 100% SOLID HILLS · REAL GOLD COINS · 0 OVERWORLD BOUNCE"
+        b_txt = f"WORLD {w_idx + 1}-{s_in_w} ({WORLD_NAMES[w_idx]}) · 12 SCREENS · SCREEN-12 MINI-BOSS · 0 OW BOUNCE"
         b_col = SMW_WHITE
     else:
         b_txt = "PURE CONTROLLER GLITCH (0 B ROM PATCHED) -> 658 B NEURAL NETWORK IN SNES WRAM"
@@ -820,7 +854,7 @@ def render_end_card(
         # Big SMW Rainbow Headline (mathematically centered!)
         title_s = "ENDLESS NEURAL MARIO WORLD!"
         draw_rainbow_title(d, (OUT_W - len(title_s) * 32) // 2, 146, title_s, f_xl, step=32)
-        sub_s = "FROM HERE ON, THE GAME RUNS ENDLESSLY ON 1990 SNES!"
+        sub_s = "12 SCREENS/STAGE · BOSS EVERY 12 SCREENS · 4 WORLDS!"
         sb = d.textbbox((0, 0), sub_s, font=f_lg)
         draw_outlined_text(
             d,
@@ -834,21 +868,21 @@ def render_end_card(
         tiles = [
             (
                 124, 260, SMW_EMERALD, (18, 96, 50),
-                "1. INFINITE NEURAL STAGES",
-                "Every Goal Tape chains directly into a brand-new",
-                "AI-generated stage in 53 frames — 0 Overworld bounce!",
+                "1. 12-SCREEN NEURAL STAGES",
+                "2,304 Map16 tiles forged per stage by a 658 B AI.",
+                "Goal Tape chains directly in 53f — 0 OW bounce!",
             ),
             (
                 656, 260, (56, 189, 248), (20, 74, 142),
-                "2. FOUR CLASSIC SMW BIOMES",
-                "Emerald Forest · Azure Sky · Misty Highlands · Storm",
-                "100% solid foreground hills, gold coins & crisp HUD.",
+                "2. 4 WORLDS (4 STAGES EACH)",
+                "Emerald Forest · Azure Sky · Highlands · Storm",
+                "Steady world pacing, 100% solid hills & gold coins.",
             ),
             (
                 124, 396, SMW_RED, (132, 26, 24),
-                "3. BOSS ARENA EVERY 4TH STAGE",
-                "Stage 4, 8, 12... spawn 3-HP Chargin' & Pitchin' Chucks,",
-                "guaranteed Power-Up ?-blocks & SMW Boss Music ($12)!",
+                "3. ROTATING ENEMIES & BOSSES",
+                "8 SMW enemies + Screen-12 3-HP Mini-Boss every stage,",
+                "plus 5-Chuck World Boss Gauntlets ($12) every x-4!",
             ),
             (
                 656, 396, SMW_GOLD, (124, 84, 14),
@@ -866,7 +900,7 @@ def render_end_card(
             d.text((tx + 22, ty + 80), l2, fill=SMW_SKY_LIGHT, font=f_sm)
 
         # Bottom Clean-Room & Technical Footer inside poster (centered, dynamic byte counts!)
-        foot_s = f"{tot_b:,} B 65C816 ENGINE · {wts_b} B PER-TILE NN · 0 COLUMN TEMPLATES · 100% CLEAN-ROOM"
+        foot_s = f"{tot_b:,} B 65C816 ENGINE · {wts_b} B PER-TILE NN · 12 SCREENS · 0 TEMPLATES · 100% CLEAN-ROOM"
         fb = d.textbbox((0, 0), foot_s, font=f_xs)
         d.text(((OUT_W - (fb[2] - fb[0])) // 2, 616), foot_s, fill=SMW_SKY_LIGHT, font=f_xs)
         _SMW_ENDCARD_CACHE = bg
@@ -923,10 +957,10 @@ local ace_done = false
 local ace_freeze_pending = false
 local neural_active = false
 local splash_vis_f = 0
-local stg_start_f = {{0, 0, 0, 0}}
-local goal_f = {{0, 0, 0, 0}}
-local chained = {{false, false, false}}
-local chain_reason = {{0, 0, 0, 0}}  -- 1=goal tape, 2=direct GM $0C demo cut
+local stg_start_f = {{0, 0, 0, 0, 0}}
+local goal_f = {{0, 0, 0, 0, 0}}
+local chained = {{false, false, false, false}}
+local chain_reason = {{0, 0, 0, 0, 0}}  -- 1=goal tape, 2=direct GM $0C demo cut
 local jump_hold, spin_jump, prev_j = 0, false, false
 local last_mask = 0
 local last_cnt = 0
@@ -1045,35 +1079,45 @@ emu.addEventCallback(function()
         local wall_ahead = is_solid(read_tile(col + 1, foot_row - 1))
                         or is_solid(read_tile(col + 1, foot_row - 2))
                         or is_solid(read_tile(col + 2, foot_row - 1))
+                        or is_solid(read_tile(col + 2, foot_row - 2))
         local pit_ahead  = (not is_solid(read_tile(col + 1, 24)))
                         or (not is_solid(read_tile(col + 2, 24)))
         local drop_ahead = (foot_row < 24) and ((not is_solid(read_tile(col + 1, foot_row))) or (not is_solid(read_tile(col + 2, foot_row))))
         local pwr_above  = (read_tile(col, foot_row - 4) == 0x011F) or (read_tile(col + 1, foot_row - 4) == 0x011F)
         local enemy_ahead = false
         local boss_ahead = false
+        local stomp_below = false
         for s = 0, 11 do
           local st = emu.read(0x14C8 + s, W)
           local sid = emu.read(0x009E + s, W)
           if st >= 8 and sid ~= 0x7B and sid ~= 0x74 and sid ~= 0x75 then
             local ex = emu.read(0x00E4 + s, W) + emu.read(0x14E0 + s, W) * 256
             local ey = emu.read(0x00D8 + s, W) + emu.read(0x14D4 + s, W) * 256
-            if (ex - mx) > -4 and (ex - mx) < 58 and math.abs(ey - my) < 76 then
+            local dx = ex - mx
+            local is_fast = (sid >= 0x91 and sid <= 0x98) or sid == 0xBD or sid == 0x08 or sid == 0x09
+            local look = is_fast and 96 or 72
+            if dx > -8 and dx < look and math.abs(ey - my) < 76 then
               enemy_ahead = true
               if sid >= 0x91 and sid <= 0x98 then boss_ahead = true end
+            end
+            if (not on_ground) and vy > 0 and dx > -16 and dx < 24 and (ey - my) > 0 and (ey - my) < 40 then
+              stomp_below = true
             end
           end
         end
         inp.right = true
-        if jump_hold > 0 or not on_ground then inp.y = true end
+        inp.y = true
         if on_ground and (not prev_j) then
           if wall_ahead or pit_ahead or drop_ahead or enemy_ahead or pwr_above then
-            jump_hold = boss_ahead and 30 or 26
-            spin_jump = (enemy_ahead or boss_ahead) and (not wall_ahead) and (not pit_ahead) and (not pwr_above)
+            jump_hold = boss_ahead and 30 or 28
+            spin_jump = false
           end
         end
         if jump_hold > 0 then
           if spin_jump then inp.a = true else inp.b = true end
           jump_hold = jump_hold - 1
+        elseif stomp_below then
+          inp.b = true
         end
       end
     end
@@ -1117,13 +1161,13 @@ emu.addEventCallback(function()
   local in_splash = (neural_active and gm == 0x12 and cnt == 1)
 
   local end_t = emu.read(0x1493, W)
-  if cnt >= 1 and cnt <= 4 and gm == 0x14 and stg_start_f[cnt] == 0 then stg_start_f[cnt] = f end
-  if cnt >= 1 and cnt <= 3 and gm == 0x14 and end_t > 0 and goal_f[cnt] == 0 then goal_f[cnt] = f end
+  if cnt >= 1 and cnt <= 5 and gm == 0x14 and stg_start_f[cnt] == 0 then stg_start_f[cnt] = f end
+  if cnt >= 1 and cnt <= 4 and gm == 0x14 and end_t > 0 and goal_f[cnt] == 0 then goal_f[cnt] = f end
 
-  -- Showcase pacing across all 4 Biomes (Stage 1: 11s -> Stage 2: 6.5s -> Stage 3: 3.5s -> Stage 4 Boss: 8.5s)
+  -- Showcase 12-screen World pacing: W1-1 (9.5s) -> W1-2 (5.0s) -> W1-3 (2.5s) -> W1-4 Boss (8.5s) -> W2-1 Azure Sky (5.5s)
   -- Every stage transition triggers REAL GM $0C -> our 65C816 endless_gm0b_hook -> ~53f direct reload!
-  local cut_limits = {{660, 390, 210}}
-  for s_i = 1, 3 do
+  local cut_limits = {{570, 300, 150, 510}}
+  for s_i = 1, 4 do
     if cnt == s_i and (not chained[s_i]) and (
       (goal_f[s_i] > 0 and (f - goal_f[s_i]) >= 45) or
       (stg_start_f[s_i] > 0 and (f - stg_start_f[s_i]) >= cut_limits[s_i])
@@ -1171,12 +1215,12 @@ emu.addEventCallback(function()
       end
       local t = {{}}
       for i = 1, #buf do t[i] = string.format("%06X", buf[i] & 0xFFFFFF) end
-      local cr = (cnt >= 1 and cnt <= 4) and chain_reason[cnt] or 0
+      local cr = (cnt >= 1 and cnt <= 5) and chain_reason[cnt] or 0
       print(string.format(
         "VFRAME %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %s %s",
         f, gm, cnt, seed_u16, mx, end_t, last_mask,
         in_yi2_ace and 1 or 0, ace_done and 1 or 0,
-        stg_start_f[1], stg_start_f[2], stg_start_f[4],
+        stg_start_f[1], stg_start_f[4], stg_start_f[5],
         is_ace_freeze and 1 or 0,
         in_splash and 1 or 0,
         cpu_k, cpu_pc, cr,
@@ -1186,8 +1230,8 @@ emu.addEventCallback(function()
     end
   end
 
-  if stg_start_f[4] > 0 and (f - stg_start_f[4]) >= 510 then emu.stop(0) end
-  if f >= 9500 then emu.stop(0) end
+  if stg_start_f[5] > 0 and (f - stg_start_f[5]) >= 330 then emu.stop(0) end
+  if f >= 11000 then emu.stop(0) end
 end, emu.eventType.endFrame)
 """
         lua_path = tdir / "capture_snes.lua"
@@ -1242,7 +1286,7 @@ end, emu.eventType.endFrame)
         vid_idx = 0
         splash_frames = 0
         glitch_freeze_frames = 0
-        stage_frames: dict[int, int] = {1: 0, 2: 0, 3: 0, 4: 0}
+        stage_frames: dict[int, int] = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}
 
         for line in proc.stdout:
             if line.startswith(("ACE_EVT ", "FORGE_EVT ")):
@@ -1294,7 +1338,7 @@ end, emu.eventType.endFrame)
                 elif act == 4 and cnt in stage_frames:
                     stage_frames[cnt] += 1
 
-                cur_chunk = max(0, min(27, (mx - 256) // 64)) if (chunks and mx >= 256) else 0
+                cur_chunk = max(0, min(len(chunks) - 1, (mx - 256) // 64)) if (chunks and mx >= 256) else 0
                 repeats = 75 if is_ace_freeze else 1  # 2.5s crisp SMW-styled ACE injection reveal
 
                 for rep_i in range(repeats):
