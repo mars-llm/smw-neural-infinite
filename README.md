@@ -7,6 +7,8 @@ SPDX-License-Identifier: MIT
 
 This project runs a **658-byte neural network** on the 1990 Super Nintendo (SNES) 65C816 CPU to generate playable *Super Mario World* stages and enemy placements without column templates at inference time. It ships with two usable ways to play using your own legally dumped ROM: a **0-byte unmodified-ROM emulator bridge** (Mode 1, triggered via a real Yoshi's Island 2 controller glitch in Mesen 2) and a **standalone 512 KiB ROM patcher** (Mode 2, running natively with zero Lua in Mesen 2, Snes9x, or a browser).
 
+> **Video Demonstration:** Because this repository is strictly clean-room and hosts **no Nintendo ROMs, sprites, audio, or gameplay footage**, the live Mesen 2 demonstration video is published separately on X *(link to be added upon X launch)*. To reproduce the exact demo locally, bring your own legally dumped ROM and follow [Setup & Quickstart](#setup--quickstart).
+
 ---
 
 ## How It Works
@@ -119,12 +121,13 @@ bash scripts/verify_from_scratch.sh --strict
 | `src/build_smw_pure_ace_r16m.py`, `data/smw_ace_prefix.r16m` | Mode 3 pure-controller `.r16m` PoC builder and third-party MIT prefix | Build determinism checked in Stage 6 |
 | `web/index.html`, `web/smw_patch_payload.bin`, `web/smw_auto_ace_mesen.lua` | Clean-room browser UI + generated bundle & Lua bridge | Regenerate via `./scripts/play.sh --web --rebuild-web`; bundle drift checked by `cmp -s` in Stage 5 |
 | `scripts/verify_from_scratch.sh`, `scripts/check_clean_room.py`, `scripts/play.sh` | 6-stage verification pipeline, clean-room auditor, and launcher | Authoritative source |
+| `AGENTS.md`, `docs/VERIFICATION.md` | Agent/developer architecture guide, supported-ROM matrix, and full verification dossier | Authoritative source |
 | `scripts/record_smw_showcase.py` | Mesen 2 + FFmpeg showcase video recorder (writes gitignored `roms/smw_neural_x_60s.mp4`) | Authoritative source |
 
 ---
 
-## Clean-Room Policy & License
+## Clean-Room Policy, Copyright & License
 
-This repository is intended to remain strictly clean-room: users must supply their own legally dumped *Super Mario World* ROM locally. Automated checks in `scripts/check_clean_room.py` verify tracked and non-ignored untracked files, all nested `.gitignore` files on disk (including inside ignored directories), and staged Git index blobs for forbidden ROM/archive extensions, known USA ROM SHA-1/CRC32 hashes (both raw and 512-byte SMC-headered), `.gitignore` negation rules, MIT headers, and local home paths (note that automated hash/extension checks cannot formally prove the absence of arbitrary embedded byte fragments).
-
-Licensed under the [MIT License](LICENSE) (`Copyright (c) 2026 Marsmensch`). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party TAS input attribution.
+- **Nintendo Copyright & Trademark Notice:** *Super Mario World*, *Super Nintendo Entertainment System (SNES)*, *Mario*, *Yoshi*, and all related characters, graphics, music, and trademarks are the property of **Nintendo Co., Ltd.** This independent, non-commercial research project is not affiliated with, endorsed by, or sponsored by Nintendo.
+- **Bring Your Own ROM (Clean-Room Policy):** This repository intentionally contains **zero copyrighted Nintendo ROM bytes, tiles, sprites, audio, gameplay videos, or level data**. Users must supply their own legally dumped *Super Mario World* ROM locally. Automated checks in `scripts/check_clean_room.py` verify tracked and non-ignored untracked files, all nested `.gitignore` files on disk (including inside ignored directories), and staged Git index blobs for forbidden ROM/archive extensions, known USA ROM SHA-1/CRC32 hashes (both raw and 512-byte SMC-headered), `.gitignore` negation rules, MIT headers, and local home paths (note that automated hash/extension checks cannot formally prove the absence of arbitrary embedded byte fragments).
+- **Code License & Third-Party Attribution:** All original source code in this repository is licensed under the [MIT License](LICENSE) (`Copyright (c) 2026 Marsmensch`). Third-party open-source TAS input attribution (`tewtal/snes-pcm-streaming`, MIT) is documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). See [AGENTS.md](AGENTS.md) for full methodology, invariants, and supported-ROM details.

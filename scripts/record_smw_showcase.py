@@ -962,6 +962,7 @@ local goal_f = {{0, 0, 0, 0, 0}}
 local chained = {{false, false, false, false}}
 local chain_reason = {{0, 0, 0, 0, 0}}  -- 1=goal tape, 2=direct GM $0C demo cut
 local jump_hold, spin_jump, prev_j = 0, false, false
+local stuck_mx, stuck_f, backoff_f = 0, 0, 0
 local last_mask = 0
 local last_cnt = 0
 
@@ -1105,9 +1106,20 @@ emu.addEventCallback(function()
             end
           end
         end
-        inp.right = true
-        inp.y = true
-        if on_ground and (not prev_j) then
+        if math.abs(mx - stuck_mx) < 4 then
+          stuck_f = stuck_f + 1
+          if stuck_f >= 60 then backoff_f = 20; stuck_f = 0 end
+        else
+          stuck_mx = mx; stuck_f = 0
+        end
+        if backoff_f > 0 then
+          backoff_f = backoff_f - 1
+          inp.left = true
+        else
+          inp.right = true
+          inp.y = true
+        end
+        if backoff_f == 0 and on_ground and (not prev_j) then
           if wall_ahead or pit_ahead or drop_ahead or enemy_ahead or pwr_above then
             jump_hold = boss_ahead and 30 or 28
             spin_jump = false
@@ -1164,9 +1176,9 @@ emu.addEventCallback(function()
   if cnt >= 1 and cnt <= 5 and gm == 0x14 and stg_start_f[cnt] == 0 then stg_start_f[cnt] = f end
   if cnt >= 1 and cnt <= 4 and gm == 0x14 and end_t > 0 and goal_f[cnt] == 0 then goal_f[cnt] = f end
 
-  -- Showcase 12-screen World pacing: W1-1 (9.5s) -> W1-2 (5.0s) -> W1-3 (2.5s) -> W1-4 Boss (8.5s) -> W2-1 Azure Sky (5.5s)
+  -- Showcase 12-screen World pacing: W1-1 (9.5s) -> silent GM$0C advance through W1-2/W1-3 -> W1-4 Boss (11.0s) -> W2-1 Azure Sky (6.5s)
   -- Every stage transition triggers REAL GM $0C -> our 65C816 endless_gm0b_hook -> ~53f direct reload!
-  local cut_limits = {{570, 300, 150, 510}}
+  local cut_limits = {{570, 20, 20, 660}}
   for s_i = 1, 4 do
     if cnt == s_i and (not chained[s_i]) and (
       (goal_f[s_i] > 0 and (f - goal_f[s_i]) >= 45) or
@@ -1191,6 +1203,8 @@ emu.addEventCallback(function()
     else step = 2; spd = "1X" end
   elseif in_splash then
     step = 2; spd = "1X"
+  elseif cnt == 2 or cnt == 3 then
+    step = 0
   elseif gm == 0x10 or gm == 0x11 or gm == 0x12 or gm == 0x13 or gm == 0x0B or gm == 0x0C then
     step = 0
   else
@@ -1230,7 +1244,7 @@ emu.addEventCallback(function()
     end
   end
 
-  if stg_start_f[5] > 0 and (f - stg_start_f[5]) >= 330 then emu.stop(0) end
+  if stg_start_f[5] > 0 and (f - stg_start_f[5]) >= 390 then emu.stop(0) end
   if f >= 11000 then emu.stop(0) end
 end, emu.eventType.endFrame)
 """
@@ -1252,7 +1266,9 @@ end, emu.eventType.endFrame)
             [
                 "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                 "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{OUT_W}x{OUT_H}", "-r", "30", "-i", "-",
+                "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
                 "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "128k", "-shortest",
                 "-movflags", "+faststart",
                 str(args.out),
             ],
@@ -1307,8 +1323,9 @@ end, emu.eventType.endFrame)
                 h = len(raw) // (SNES_W * 3)
                 snes_arr = np.frombuffer(raw, dtype=np.uint8).reshape((h, SNES_W, 3))
 
-                # Eliminate ALL dark/black fade frames (guarantees 0 blackdetect hits!)
-                if not is_ace_freeze and float(snes_arr.mean()) < 14.0:
+                # Eliminate ALL dark/black & dim intro fade frames (guarantees crisp Frame 0 & 0 blackdetect!)
+                min_luma = 32.0 if (not in_yi2_ace) else 14.0
+                if not is_ace_freeze and float(snes_arr.mean()) < min_luma:
                     continue
                 # Crop/center cleanly to 224 scanlines if 239-line overscan buffer returned
                 if h > SNES_H:
