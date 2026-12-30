@@ -604,11 +604,10 @@ def build_smw_65816_payload(
     a.imm8(0xE2, 0x20); a.abs16(0x9D, ST_H_VEC)
     a.op(0x88); a.op(0x88); a.op(0xCA); a.rel8(0x10, "fc1_relu")
 
-    # 4. Layer 2 (FC2: 24 -> 10 + signed 16-bit argmax) with D=$4200 fast DP Ricoh 5A22 multiply!
+    # 4. Layer 2 (FC2: 24 -> 10 + signed 16-bit argmax) — keep D=$0000 at all times so active NMI in GM $14 is 100% safe!
     for st_z in (ST_OUT_J, ST_W_IDX_LO, ST_W_IDX_HI, ST_BEST_CLS, ST_BEST_LO):
         a.abs16(0x9C, st_z)
     a.imm8(0xA9, 0x80); a.abs16(0x8D, ST_BEST_HI)
-    a.imm16(0xF4, 0x4200); a.op(0x2B)
 
     a.label("fc2_c_lp")
     a.abs16(0x20, "sub_j_to_x")
@@ -618,18 +617,18 @@ def build_smw_65816_payload(
     a.imm16(0xA0, 0x0000); a.abs16(0xAE, ST_W_IDX_LO)
     a.label("fc2_j_lp")
     a.abs16(0xB9, ST_H_VEC); a.rel8(0xF0, "fc2_j_next")
-    a.imm8(0x85, 0x02)
+    a.long24(0x8F, 0x004202)
     a.long24(0xBF, "tbl_w2"); a.rel8(0xF0, "fc2_j_next"); a.rel8(0x30, "fc2_w_neg")
 
-    a.imm8(0x85, 0x03)
+    a.long24(0x8F, 0x004203)
     a.imm8(0xC2, 0x20); a.op(0x18); a.abs16(0xAD, ST_ACC_LO)
-    a.imm8(0x65, 0x16); a.rel8(0x80, "fc2_st_acc")
+    a.long24(0x6F, 0x004216); a.rel8(0x80, "fc2_st_acc")
 
     a.label("fc2_w_neg")
     a.imm8(0x49, 0xFF); a.op(0x1A)
-    a.imm8(0x85, 0x03)
+    a.long24(0x8F, 0x004203)
     a.imm8(0xC2, 0x20); a.op(0x38); a.abs16(0xAD, ST_ACC_LO)
-    a.imm8(0xE5, 0x16)
+    a.long24(0xEF, 0x004216)
     a.label("fc2_st_acc")
     a.abs16(0x8D, ST_ACC_LO); a.imm8(0xE2, 0x20)
 
@@ -652,7 +651,6 @@ def build_smw_65816_payload(
     a.rel16(0x82, "fc2_c_lp")
 
     a.label("fc2_done")
-    a.imm16(0xF4, 0x0000); a.op(0x2B)             # Restore D = $0000!
     a.abs16(0xAE, ST_GRID_IDX_LO); a.abs16(0xAD, ST_BEST_CLS); a.abs16(0x9D, ST_GRID)
     a.op(0xCA); a.abs16(0x8E, ST_GRID_IDX_LO)
     a.imm8(0xE2, 0x10)                            # Restore SEP #$30!

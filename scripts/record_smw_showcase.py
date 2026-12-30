@@ -1043,7 +1043,7 @@ def render_end_card(
         # Big SMW Rainbow Headline (mathematically centered!)
         title_s = "ENDLESS NEURAL MARIO WORLD!"
         draw_rainbow_title(d, (OUT_W - len(title_s) * 32) // 2, 146, title_s, f_xl, step=32)
-        sub_s = "12 SCREENS/STAGE · MINI-BOSS + REAL 1990 WORLD BOSSES · 4 WORLDS!"
+        sub_s = "60-FPS STREAMING · 1-FRAME MVN WRAP · CYBER-BUSTER BOSS · REAL GAME OVER!"
         sb = d.textbbox((0, 0), sub_s, font=f_lg)
         draw_outlined_text(
             d,
@@ -1467,8 +1467,8 @@ emu.addEventCallback(function()
     print(string.format("BOT_DEATH cnt=%d f=%d mx=%d my=%d col=%d t24=$%04X t23=$%04X gen=%d", cnt, f, mx_cur, emu.read(0x0096,W)+emu.read(0x0097,W)*256, math.floor((mx_cur + 8) / 16), read_tile(47,24), read_tile(47,23), gen_col))
   end
 
-  -- After 3.5s (210 SNES frames) of seamless Lap 2 running, demonstrate REAL GAME OVER at 0 lives!
-  if wrap_seen_f > 0 and (f - wrap_seen_f) >= 210 and not gameover_trig then
+  -- After 2.7s (160 SNES frames) of seamless Lap 2 running, demonstrate REAL GAME OVER at 0 lives!
+  if wrap_seen_f > 0 and (f - wrap_seen_f) >= 160 and not gameover_trig then
     gameover_trig = true
     emu.write(0x0DBE, 0x00, W); emu.write(0x0019, 0x00, W)
     emu.write(0x1497, 0x00, W); emu.write(0x0071, 0x09, W); emu.write(0x1496, 0x30, W)
@@ -1539,7 +1539,7 @@ emu.addEventCallback(function()
     end
   end
 
-  if gameover_seen_f > 0 and (f - gameover_seen_f) >= 130 then emu.stop(0) end
+  if gameover_seen_f > 0 and (f - gameover_seen_f) >= 240 then emu.stop(0) end
   if f >= 12000 then emu.stop(0) end
 end, emu.eventType.endFrame)
 """
