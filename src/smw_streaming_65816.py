@@ -213,7 +213,7 @@ def emit_streaming_65816(a) -> None:
     a.abs16(0xAD, ST_ROW); a.imm8(0xC9, 9); a.rel8(0xF0, "sc_w_gtop")
     a.abs16(0xAD, ST_ROW); a.rel8(0xF0, "sc_w_gtop")
     a.abs16(0xBD, ST_GRID - 1); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "sc_w_gtop")
-    a.imm8(0xA9, spec.CLS_CEMENT); a.rel8(0x80, "sc_w_emit")  # 4-side-solid cement support under elevated hills!
+    a.imm8(0xA9, 10); a.rel8(0x80, "sc_w_emit")  # Authentic SMW dirt fill ($003F) under elevated green grass hills!
     a.label("sc_w_gtop"); a.imm8(0xA9, spec.CLS_GROUND)
 
     a.label("sc_w_emit")
@@ -357,12 +357,12 @@ def emit_streaming_65816(a) -> None:
     a.abs16(0xAD, ST_LFSR_LO); a.abs16(0x4D, ST_WRAP_CNT); a.imm8(0x29, 0x03)
     a.abs16(0x8D, ST_LAST_BOSS)
     a.rel8(0xD0, "gm14_boss_smw")
-    # --- Spawn MEGA-MAN-INSPIRED 24x24 CYBER-BUSTER v2 BOSS at col 184 ($0B80, $0168, 5 HP + Phase-2 Enrage)! ---
+    # --- Spawn MASSIVE 32x32 CYBER-BUSTER v3 MEGA-BOSS at col 184 ($0B80, $0160, 6 HP + Phase-2 Enrage)! ---
     a.imm8(0xA9, 0x01); a.abs16(0x8D, CB_STATE)
-    a.imm8(0xA9, 0x05); a.abs16(0x8D, CB_HP)
+    a.imm8(0xA9, 0x06); a.abs16(0x8D, CB_HP)
     a.imm8(0xA9, 0x80); a.abs16(0x8D, CB_X_LO)
     a.imm8(0xA9, 0x0B); a.abs16(0x8D, CB_X_HI)
-    a.imm8(0xA9, 0x68); a.abs16(0x8D, CB_Y_LO)
+    a.imm8(0xA9, 0x60); a.abs16(0x8D, CB_Y_LO)
     a.imm8(0xA9, 0x01); a.abs16(0x8D, CB_Y_HI)
     a.imm8(0xA2, 17)
     a.label("cb_clr_lp"); a.abs16(0x9E, CB_VY); a.op(0xCA); a.rel8(0x10, "cb_clr_lp")
@@ -440,14 +440,14 @@ def emit_streaming_65816(a) -> None:
     # Live 1-Frame Lap Biome Shift: switch music + write full 16-B BGR555 Sky/Cloud Palette to Hardware CGRAM ($00 & $10) in VBlank!
     a.abs16(0xAD, ST_WRAP_CNT); a.imm8(0x29, 0x03); a.op(0xAA)
     a.long24(0xBF, "tbl_biome_mus"); a.long24(0x8F, 0x7E1DFB)
-    a.op(0x8A); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.abs16(0x8D, ST_TMP)  # ST_TMP = biome * 16
+    a.op(0x8A); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.abs16(0x8D, ST_TMP)  # ST_TMP = biome * 8
     a.imm8(0xA9, 0x04); a.long24(0x8F, 0x7E0F31)
     a.label("wr_vbl")
     a.long24(0xAF, 0x004212); a.rel8(0x10, "wr_vbl")
     a.imm8(0xA9, 0x00)                                                      # Pass 1: CGADD=$00, Pass 2: CGADD=$10
     a.label("wr_cg_pass")
     a.op(0x48); a.long24(0x8F, 0x002121)
-    a.abs16(0xAE, ST_TMP); a.imm8(0xA0, 16)
+    a.abs16(0xAE, ST_TMP); a.imm8(0xA0, 8)
     a.label("wr_cg_lp")
     a.long24(0xBF, "tbl_wrap_pal"); a.long24(0x8F, 0x002122)
     a.op(0xE8); a.op(0x88); a.rel8(0xD0, "wr_cg_lp")

@@ -193,7 +193,7 @@ emu.addEventCallback(function()
     end
     if saw_cb_active and cb_state == 1 and emu.read(0x1B0BC, W) ~= 0 and not saw_cb_shot then
       saw_cb_shot = true
-      print(string.format("MODE2_CB_LIVE body_t=$%02X shot_t=$%02X", emu.read(0x0382, W), emu.read(0x03B2, W)))
+      print(string.format("MODE2_CB_LIVE body_t=$%02X shot_t=$%02X", emu.read(0x0382, W), emu.read(0x0392, W)))
     end
     if saw_cb_shot and cb_state == 1 then
       emu.write(0x1497, 0x20, W)
@@ -261,7 +261,7 @@ with tempfile.TemporaryDirectory(prefix="smw_stage5_") as td:
         raise RuntimeError(f"Mode 2 streaming verification missing checks: {missing}")
     if "db0=$00" not in seen["MODE2_BOOT"] or "gen_col=48" not in seen["MODE2_BOOT"]:
         raise RuntimeError("Bad MODE2_BOOT state: " + seen["MODE2_BOOT"])
-    if "body_t=$F5" not in seen["MODE2_CB_LIVE"] or "shot_t=$FE" not in seen["MODE2_CB_LIVE"]:
+    if "body_t=$E0" not in seen["MODE2_CB_LIVE"] or "shot_t=$FE" not in seen["MODE2_CB_LIVE"]:
         raise RuntimeError("Bad Cyber-Buster OAM: " + seen["MODE2_CB_LIVE"])
     if "orb_t=$FF" not in seen["MODE2_CB_EXPLODE"]:
         raise RuntimeError("Bad Cyber-Buster explosion OAM: " + seen["MODE2_CB_EXPLODE"])

@@ -755,6 +755,8 @@ def draw_viewport_bezels(
 
     if is_ace_freeze:
         pill_bg, pill_fg, pill_txt = SMW_RED, SMW_GOLD_LIGHT, "GLITCH · $00:4A15"
+    elif "8X" in spd_label:
+        pill_bg, pill_fg, pill_txt = SMW_GOLD, SMW_INK, ">> 8x FAST-FWD"
     elif "6X" in spd_label:
         pill_bg, pill_fg, pill_txt = SMW_GOLD, SMW_INK, ">> 6x FAST-FWD"
     elif "4X" in spd_label:
@@ -816,8 +818,8 @@ def draw_viewport_bezels(
     elif mx >= 2688:
         ov_bg = SMW_RED if pulse else (185, 28, 28)
         ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = ">> SCREEN 12 BOSS ARENA · CYBER-BUSTER v2 (5 HP) <<"
-        ov_sub = "Active arena patrol · Phase-2 Enrage @ 2 HP · 5-segment Mega-Man HP bar!"
+        ov_title = ">> SCREEN 12 BOSS ARENA · 32x32 CYBER-BUSTER v3 (6 HP) <<"
+        ov_sub = "Massive 32x32 Mega-Boss · Phase-2 Enrage @ 3 HP · 6-segment Mega-Man HP bar!"
     else:
         ov_bg, ov_bd, ov_fg = SMW_NAVY, WORLD_ACCENTS[w_idx], SMW_WHITE
         ov_title = f"LAP {lap_no} · {WORLD_NAMES[w_idx]}  ·  LIVE 658 B AI"
@@ -1235,8 +1237,8 @@ emu.addEventCallback(function()
       elseif dt >= 90 and (dt % 16) < 4 then inp.a = true; inp.b = true end
     end
   else
-    -- Press START after ~2.4s (144 visible SNES frames) of live SMW Splash so viewer sees full splash + START!
-    if gm == 0x12 and splash_vis_f > 0 and (f - splash_vis_f) >= 147 then
+    -- Press START after ~2.0s (120 visible SNES frames) of live SMW Splash so viewer sees full splash + START!
+    if gm == 0x12 and splash_vis_f > 0 and (f - splash_vis_f) >= 120 then
       inp.start = true
     elseif gm == 0x14 then
       local p_anim = emu.read(0x0071, W)
@@ -1452,8 +1454,8 @@ emu.addEventCallback(function()
     print(string.format("BOT_DEATH cnt=%d f=%d mx=%d my=%d col=%d t24=$%04X t23=$%04X gen=%d", cnt, f, mx_cur, emu.read(0x0096,W)+emu.read(0x0097,W)*256, math.floor((mx_cur + 8) / 16), read_tile(47,24), read_tile(47,23), gen_col))
   end
 
-  -- After 2.7s (160 SNES frames) of seamless Lap 2 running, demonstrate REAL GAME OVER at 0 lives!
-  if wrap_seen_f > 0 and (f - wrap_seen_f) >= 160 and not gameover_trig then
+  -- After ~24s (1440 SNES frames) of seamless Lap 2 running in Azure Sky, demonstrate REAL GAME OVER at 0 lives!
+  if wrap_seen_f > 0 and (f - wrap_seen_f) >= 1440 and not gameover_trig then
     gameover_trig = true
     emu.write(0x0DBE, 0x00, W); emu.write(0x0019, 0x00, W)
     emu.write(0x1497, 0x00, W); emu.write(0x0071, 0x09, W); emu.write(0x1496, 0x30, W)
@@ -1464,18 +1466,17 @@ emu.addEventCallback(function()
     print(string.format("REAL_GAMEOVER_EVT f=%d gm=$%02X", f, gm))
   end
 
-  -- Clean, honest speed pacing: 4X fast-forward ONLY before the 1990 glitch;
-  -- ONCE THE GLITCH HITS -> ONE CONTINUOUS, UNINTERRUPTED 1X REAL-TIME TAKE (ZERO speed jumps, ZERO mid-gameplay cuts)!
+  -- Fast, punchy 8X boot -> glitch (~7s total!), then ONE continuous, uninterrupted 1X REAL-TIME take (~80s)!
   local step = 2
   local spd = "1X"
   if f < 220 then
     step = 0
-  elseif f < 270 then
+  elseif f < 250 then
     step = 2; spd = "1X"
   elseif not in_yi2_ace then
-    step = 8; spd = "4X"
+    step = 16; spd = "8X"
   elseif not ace_done then
-    if f < 3210 then step = 8; spd = "4X"
+    if f < 3260 then step = 16; spd = "8X"
     else step = 2; spd = "1X" end
   elseif in_splash then
     step = 2; spd = "1X"
@@ -1637,7 +1638,7 @@ end, emu.eventType.endFrame)
                 ff.stdin.write(card_bytes)
                 vid_idx += 1
 
-        emit_chapter("act1")
+        # Start directly in the live 1990 SNES game (0 wasted intro-card seconds!)
 
         for line in proc.stdout:
             if line.startswith(("ACE_EVT ", "FORGE_EVT ", "BOT_DEATH ", "CYBER_BUSTER_", "MVN_WRAP_EVT ", "GAMEOVER_", "REAL_GAMEOVER_EVT ")):
@@ -1695,7 +1696,7 @@ end, emu.eventType.endFrame)
                     act = 4
 
                 if is_ace_freeze:
-                    print(f"GLITCH_FREEZE_EVT mean={float(snes_arr.mean()):.1f} repeats=75")
+                    print(f"GLITCH_FREEZE_EVT mean={float(snes_arr.mean()):.1f} repeats=36")
                 if in_splash:
                     splash_frames += 1
                 elif act == 4 and phase_id in phase_frames:
@@ -1705,7 +1706,7 @@ end, emu.eventType.endFrame)
                     phase_frames[phase_id] += 1
 
                 cur_chunk = max(0, min(len(chunks) - 1, (mx - 256) // 64)) if (chunks and mx >= 256) else 0
-                repeats = 75 if is_ace_freeze else 1
+                repeats = 36 if is_ace_freeze else 1
 
                 for rep_i in range(repeats):
                     if is_ace_freeze:
@@ -1736,14 +1737,14 @@ end, emu.eventType.endFrame)
             ff.stdin.close()
             ff.wait()
             raise SystemExit(f"Mesen failed (rc={proc.returncode}, vid_idx={vid_idx}): {err_txt}")
-        if glitch_freeze_frames != 75:
+        if glitch_freeze_frames != 36:
             ff.stdin.close()
             ff.wait()
-            raise SystemExit(f"Expected 75 glitch freeze frames, got {glitch_freeze_frames}")
-        if splash_frames < 65:
+            raise SystemExit(f"Expected 36 glitch freeze frames, got {glitch_freeze_frames}")
+        if splash_frames < 50:
             ff.stdin.close()
             ff.wait()
-            raise SystemExit(f"Expected >= 65 visible live splash frames, got {splash_frames}")
+            raise SystemExit(f"Expected >= 50 visible live splash frames, got {splash_frames}")
         if bot_deaths_seen > 0:
             ff.stdin.close()
             ff.wait()
