@@ -1,24 +1,24 @@
 # Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com>
 # SPDX-License-Identifier: MIT
-"""100% Original Clean-Room 32x32 8-Color 'Cyber-Buster v4' Mega-Boss (65C816 SNES OAM + AI).
+"""100% Original Clean-Room 32x32 8-Color Armored 'Battle Mech' Boss (65C816 SNES OAM + AI).
 
-Inspired by classic 16-bit blue cyber-hero boss duels — zero copyrighted Capcom or
-Nintendo sprites. Uses 18 hand-authored 3bpp tiles (16 tiles for a massive 32x32
-boss rendered as 4 native SNES 16x16 OAM quadrants at $E0/$E2/$E4/$E6 + $FE Plasma
-Buster shot + $FF Energy Orb / 6-segment Boss HP bar / Teleport Beam).
+Original 16-bit heavy armored walker boss — zero copyrighted third-party sprites.
+Uses 18 hand-authored 3bpp tiles (16 tiles for a massive 32x32 Battle Mech rendered
+as 4 native SNES 16x16 OAM quadrants at $E0/$E2/$E4/$E6 + $FE Rail-Cannon Plasma
+Shot + $FF Reactor Core / 6-segment Armor Bar / Drop-Beam).
 
 Gameplay behavior (60 FPS inside gm14_stream_hook):
-  - STATE 3 (Teleport Beam-In): Drops from the top of the screen as a vertical cyan
-    energy beam, materializes on the arena floor, and triggers boss fanfare!
-  - STATE 1 (Active 32x32 Mega-Boss, 6 HP, visible 6-segment Mega-Man HP bar):
-      * Animated walking stride (alternating leg-quadrant H-flip while moving).
-      * High-speed Arena Dash-Slide (+/-3 px/f burst across the 132px arena).
-      * High Jump-Arcs with Aimed Diagonal Jump-Shots (mid-air shots angle downward
+  - STATE 3 (Jet-Drop Arrival): Drops from the top of the screen on a vertical
+    thruster beam, slams onto the arena floor, and triggers boss fanfare!
+  - STATE 1 (Active 32x32 Battle Mech, 6 HP, visible 6-segment Armor Bar):
+      * Heavy hydraulic mech stomp stride (alternating leg-quadrant H-flip while moving).
+      * High-speed Thruster-Boost Dash (+/-3 px/f burst across the 132px arena).
+      * Jump-Jet Salvos with Aimed Diagonal Rail-Shots (mid-air shots angle downward
         at vy=+2 px/f toward Mario; grounded shots fire horizontal +/-3 px/f!).
-      * Phase 2 ENRAGED at HP <= 3: 2x patrol/dash speed, 2x jump frequency, and
+      * Phase 2 OVERDRIVE at HP <= 3: 2x thruster speed, 2x jump-jet frequency, and
         rapid-fire 3-shot salvos!
-  - STATE 2 (Dual-Ring 16-Orb Mega-Man Explosion): 40-frame iconic double-ring
-    8-way radially expanding cyan/white energy-orb explosion!
+  - STATE 2 (16-Orb Reactor Meltdown): 40-frame double-ring 8-way radially expanding
+    crimson/amber/white energy-orb explosion!
 """
 
 from __future__ import annotations
@@ -41,69 +41,72 @@ CB_SHOTS = 0xB0BC
 
 CB_PALETTE_BGR555 = [
     0x0000,  # 0: transparent
-    0x1441,  # 1: deep navy outline (#081028)
-    0x6D22,  # 2: classic cobalt blue (#1048D8)
-    0x7F27,  # 3: bright cyber cyan (#38C8FF)
-    0x577F,  # 4: warm face (#FFD8A8)
-    0x7FFF,  # 5: pure white (#FFFFFF)
-    0x13BF,  # 6: plasma gold (#FFE820)
-    0x09FF,  # 7: energy orange (#FF7810)
+    0x1062,  # 1: deep gunmetal outline (#101820)
+    0x2D06,  # 2: dark armor steel (#304058)
+    0x49CB,  # 3: mid titanium slate (#587090)
+    0x6F15,  # 4: bright steel highlight (#A8C0D8)
+    0x0C9F,  # 5: glowing crimson visor/warhead (#F82018)
+    0x0EFF,  # 6: reactor amber / hazard gold (#F8B818)
+    0x7BFF,  # 7: hot white plasma core (#FFF8F0)
 ]
 
+# 100% Original 32x32 Armored Battle Mech (facing left; H-flipped when facing right)
+# Features: Shoulder Missile Pod (top-right), Armored Slit-Visor Cockpit, Glowing
+# Chest Reactor Core, Heavy Twin-Barrel Left Rail-Cannon, Thruster Pack & Hydraulic Legs.
 _BOSS_32X32 = [
-    "...........1111111111...........",
-    ".........11222233222211.........",
-    "........1222223553222221........",
-    ".......122222335533222221.......",
-    "......12222333333333322221......",
-    "......12222222766722222221......",
-    ".....1222211111111111122221.....",
-    ".....1222144444444444412221.....",
-    ".....1222144115444115412221.....",
-    ".....1222144111444111412221.....",
-    ".....1222144444444444412221.....",
-    "......12214441111114441221......",
-    ".......121144444444441121.......",
-    ".......111122333333221111.......",
-    ".....1122223335555333222211.....",
-    "..111222223335666653332222211...",
-    ".17662222233333333333322222221..",
-    "1765562222333355553333222222221.",
-    "1655562222333333333333222222221.",
-    "176556222222223333222222222221..",
-    ".1766222222222222222222222221...",
-    "..11111111222222222222111111....",
-    "........1222222112222221........",
-    ".......12222221..12222221.......",
-    ".......12233221..12233221.......",
-    "......122233221..122233221......",
-    "......122222221..122222221......",
-    ".....1222222221..1222222221.....",
-    "....12222222221..12222222221....",
-    "....12223332221..12223332221....",
-    "....12222222221..12222222221....",
-    "....11111111111..11111111111....",
+    "......................1111111...",
+    ".........11111111111.12444321...",
+    "........124444443321112565321...",
+    ".......1243333333221122565321...",
+    "......12332222222221122222221...",
+    ".....123211111111122112344321...",
+    ".....1231555775551221123332211..",
+    ".....1231577777551221122222341..",
+    ".....1232111111111222111122331..",
+    "....11222234444332222222122321..",
+    "...124443222222222234443222221..",
+    "..1243332112344321123333222221..",
+    ".11232222123166132122222223421..",
+    "176111111123677632122266223321..",
+    "165524443223677632122266222221..",
+    "176523332223166132122222222221..",
+    "16552222222233332212234432221...",
+    "1761111111222222221223332221....",
+    ".11222222112222221122222221.....",
+    "....111111.123321..1111111......",
+    ".........1122662211.............",
+    "........124432234421............",
+    ".......12433211233421...........",
+    ".......123221..122321...........",
+    "......123261....162321..........",
+    "......123261....162321..........",
+    ".....1243221....1223421.........",
+    ".....1233221....1223321.........",
+    "....12432221....12223421........",
+    "...123322221....122223321.......",
+    "..1222222221....1222222221......",
+    "..1111111111....1111111111......",
 ]
 
 _SHOT_8X8 = [
     "..1111..",
-    ".176671.",
-    "17655671",
-    "16555561",
-    "16555561",
-    "17655671",
-    ".176671.",
+    ".156651.",
+    "15677651",
+    "16777761",
+    "16777761",
+    "15677651",
+    ".156651.",
     "..1111..",
 ]
 
 _ORB_8X8 = [
     "..1111..",
-    ".123321.",
-    "12355321",
-    "13555531",
-    "13555531",
-    "12355321",
-    ".123321.",
+    ".156651.",
+    "15677651",
+    "16777761",
+    "16777761",
+    "15677651",
+    ".156651.",
     "..1111..",
 ]
 

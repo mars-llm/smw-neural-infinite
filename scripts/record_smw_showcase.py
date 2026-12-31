@@ -606,7 +606,7 @@ def draw_live_stage_panel(
 
     if wrap_cnt == 0:
         sub1 = "60-FPS Streaming -> 12 screens forged live!"
-        sub2 = f"Seed ${seed_u16:04X} · Screen-12 32x32 Cyber-Buster v4!"
+        sub2 = f"Seed ${seed_u16:04X} · Screen-12 32x32 Battle Mech Boss!"
     else:
         sub1 = f"1-Frame MVN Wrap -> Lap {s_in_w} ({w_name.title()})!"
         sub2 = "0 black frames · Live SMW NMI CGRAM biome shift!"
@@ -769,7 +769,7 @@ def draw_viewport_bezels(
         b_txt = "REAL 1990 SNES PPU MODE-0 SPLASH · 16x16 PIXEL-BOT GIOVANNI · 4 WORLDS AND BOSSES"
         b_col = SMW_EMERALD_LIGHT
     elif act == 4:
-        b_txt = f"LAP {lap_no} ({WORLD_NAMES[w_idx]}) · 60-FPS STREAMING · 32x32 CYBER-BUSTER v4 · 1-FRAME MVN WRAP"
+        b_txt = f"LAP {lap_no} ({WORLD_NAMES[w_idx]}) · 60-FPS STREAMING · 32x32 BATTLE MECH · 1-FRAME MVN WRAP"
         b_col = SMW_WHITE
     else:
         b_txt = "PURE CONTROLLER GLITCH (0 B ROM PATCHED) -> 658 B NEURAL NETWORK IN SNES WRAM"
@@ -783,30 +783,30 @@ def draw_viewport_bezels(
     if is_ace_freeze:
         ov_bg = SMW_RED if pulse else (185, 28, 28)
         ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = "GLITCH HIT! PC=$00:4A15  ·  INJECTING 658 B NEURAL NET"
-        ov_sub = f"0 ROM bytes patched! Loading {tot_b:,} B 65C816 Streaming Engine into SNES WRAM $7F:9A7C"
+        ov_title = "STEP 3/3 · GLITCH HIT! CPU ESCAPED TO RAM ($00:4A15)"
+        ov_sub = f"0 B ROM patched! Loading {tot_b:,} B 65C816 AI Engine + Battle Mech into SNES WRAM"
     elif act in (1, 2):
         if "8X" in spd_label or "6X" in spd_label or "4X" in spd_label:
             ov_bg, ov_bd, ov_fg = SMW_NAVY, SMW_GOLD, SMW_GOLD_LIGHT
-            ov_title = f">> {spd_label[0]}x FAST-FORWARD  ·  PREPARING THE 1990 GLITCH..."
-            ov_sub = "Unmodified 1990 SMW ROM — running Yoshi's Island 2 controller-only exploit"
+            ov_title = f"STEP 1/3 · STOCK 1990 ROM ({spd_label[0]}x FAST-FORWARD)"
+            ov_sub = "Unmodified 1990 SMW ROM — pure controller inputs set up the sprite glitch"
         else:
             ov_bg, ov_bd, ov_fg = (194, 65, 12), SMW_GOLD, SMW_WHITE
-            ov_title = "1x REAL-TIME  ·  TRIGGERING YI2 SPRITE GLITCH!"
-            ov_sub = "Controller inputs hijack sprite slot -> Arbitrary Code Execution in SNES RAM"
+            ov_title = "STEP 2/3 · LIVE 1990 SPRITE GLITCH (1x REAL-TIME)"
+            ov_sub = "Controller inputs hijack CPU execution -> Arbitrary Code Execution in RAM!"
     elif act == 3:
         ov_bg, ov_bd, ov_fg = (21, 128, 61), SMW_GOLD, SMW_WHITE
         ov_title = "NEURAL ENGINE LIVE!  ·  HANDING CONTROL TO PLAYER"
         ov_sub = "Live 1990 SNES PPU Splash + Pixel-Bot Giovanni — Press START to play!"
     elif mx >= 3020:
         ov_bg, ov_bd, ov_fg = (21, 128, 61), SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = "BOSS DEFEATED!  ->  1-FRAME MVN RING-BUFFER WRAP"
+        ov_title = "BATTLE MECH DESTROYED! -> 1-FRAME MVN RING-BUFFER WRAP"
         ov_sub = "Single-frame 65C816 MVN shifts 12 screens back + live SMW CGRAM biome shift!"
     elif mx >= 2688:
         ov_bg = SMW_RED if pulse else (185, 28, 28)
         ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = ">> SCREEN 12 BOSS ARENA · 32x32 CYBER-BUSTER v4 (6 HP) <<"
-        ov_sub = "32x32 SNES OAM Mega-Boss (18 CHR) · Grounded Dash-Slide + Aimed Jump-Shots · 6-Seg HP Bar!"
+        ov_title = ">> SCREEN 12 BOSS · 32x32 ARMORED BATTLE MECH (6 HP) <<"
+        ov_sub = "100% Original 32x32 Battle Mech (18 CHR) · Rail-Cannon + Jump-Jet Salvos · 6-Seg Armor!"
     else:
         ov_bg, ov_bd, ov_fg = SMW_NAVY, WORLD_ACCENTS[w_idx], SMW_WHITE
         ov_title = f"LAP {lap_no} · {WORLD_NAMES[w_idx]}  ·  LIVE 658 B AI"
@@ -814,22 +814,31 @@ def draw_viewport_bezels(
 
     vp = Image.fromarray(frame_rgb[24 : OUT_H - 24, :VIEW_W, :])
     dv = ImageDraw.Draw(vp, "RGBA")
-    # 1. Top-left in-viewport chapter pill (y=128 inside vp, cleanly below SMW status bar with 0 overlap!)
-    # On Act 3 Splash, place pill at y=14 so it doesn't touch the centered SMW Splash text!
-    pill_y = 14 if act == 3 else 128
-    tb = dv.textbbox((0, 0), ov_title, font=fh)
-    tw = tb[2] - tb[0]
-    pw_box = min(VIEW_W - 28, tw + 28)
-    dv.rounded_rectangle([14, pill_y, 14 + pw_box, pill_y + 30], radius=8, fill=(*ov_bg, 232), outline=(*SMW_INK, 255), width=3)
-    dv.rounded_rectangle([17, pill_y + 3, 14 + pw_box - 3, pill_y + 27], radius=5, outline=(*ov_bd, 255), width=2)
-    dv.text((29, pill_y + 7), ov_title, fill=(*SMW_INK, 255), font=fh)
-    dv.text((28, pill_y + 6), ov_title, fill=(*ov_fg, 255), font=fh)
+    # 1. Bold, high-contrast in-viewport chapter banner (larger & ultra-readable during Act 1-2 glitch!)
+    pill_y = 14 if act == 3 else 124
+    use_big_banner = is_ace_freeze or act in (1, 2)
+    if use_big_banner:
+        # Full-width high-contrast 2-line banner so Act 1-2 is 100% legible even on mobile/X feeds!
+        dv.rounded_rectangle([14, pill_y, VIEW_W - 14, pill_y + 62], radius=10, fill=(*ov_bg, 244), outline=(*SMW_INK, 255), width=3)
+        dv.rounded_rectangle([17, pill_y + 3, VIEW_W - 17, pill_y + 59], radius=7, outline=(*ov_bd, 255), width=2)
+        dv.text((29, pill_y + 10), ov_title, fill=(*SMW_INK, 255), font=fh)
+        dv.text((28, pill_y + 9), ov_title, fill=(*ov_fg, 255), font=fh)
+        dv.text((29, pill_y + 36), ov_sub, fill=(*SMW_INK, 255), font=fs)
+        dv.text((28, pill_y + 35), ov_sub, fill=(*SMW_WHITE, 255), font=fs)
+    else:
+        tb = dv.textbbox((0, 0), ov_title, font=fh)
+        tw = tb[2] - tb[0]
+        pw_box = min(VIEW_W - 28, tw + 28)
+        dv.rounded_rectangle([14, pill_y, 14 + pw_box, pill_y + 32], radius=8, fill=(*ov_bg, 236), outline=(*SMW_INK, 255), width=3)
+        dv.rounded_rectangle([17, pill_y + 3, 14 + pw_box - 3, pill_y + 29], radius=5, outline=(*ov_bd, 255), width=2)
+        dv.text((29, pill_y + 8), ov_title, fill=(*SMW_INK, 255), font=fh)
+        dv.text((28, pill_y + 7), ov_title, fill=(*ov_fg, 255), font=fh)
 
-    # 2. Bottom in-viewport narrative subtitle strip (y=632..664 inside vp = over underground dirt!)
-    dv.rounded_rectangle([14, 632, VIEW_W - 14, 664], radius=7, fill=(11, 27, 58, 230), outline=(*SMW_INK, 255), width=2)
-    dv.rounded_rectangle([16, 634, VIEW_W - 16, 662], radius=5, outline=(*ov_bd, 220), width=1)
-    dv.text((27, 641), ov_sub, fill=(*SMW_INK, 255), font=fs)
-    dv.text((26, 640), ov_sub, fill=(*SMW_WHITE, 255), font=fs)
+        # Bottom in-viewport narrative subtitle strip (y=632..664 inside vp = over underground dirt!)
+        dv.rounded_rectangle([14, 632, VIEW_W - 14, 664], radius=7, fill=(11, 27, 58, 236), outline=(*SMW_INK, 255), width=2)
+        dv.rounded_rectangle([16, 634, VIEW_W - 16, 662], radius=5, outline=(*ov_bd, 220), width=1)
+        dv.text((27, 641), ov_sub, fill=(*SMW_INK, 255), font=fs)
+        dv.text((26, 640), ov_sub, fill=(*SMW_WHITE, 255), font=fs)
     frame_rgb[24 : OUT_H - 24, :VIEW_W, :] = np.asarray(vp, dtype=np.uint8)
 
 
@@ -991,7 +1000,7 @@ def render_end_card(
         # Big SMW Rainbow Headline (mathematically centered!)
         title_s = "ENDLESS NEURAL MARIO WORLD!"
         draw_rainbow_title(d, (OUT_W - len(title_s) * 32) // 2, 146, title_s, f_xl, step=32)
-        sub_s = "60-FPS STREAMING · 1-FRAME MVN WRAP · CYBER-BUSTER BOSS · REAL GAME OVER!"
+        sub_s = "60-FPS STREAMING · 1-FRAME MVN WRAP · 32x32 BATTLE MECH · REAL GAME OVER!"
         sb = d.textbbox((0, 0), sub_s, font=f_lg)
         draw_outlined_text(
             d,
@@ -1017,9 +1026,9 @@ def render_end_card(
             ),
             (
                 124, 396, SMW_RED, (132, 26, 24),
-                "3. RANDOM BOSS + CYBER-BUSTER!",
-                "Every 12 screens: Cyber-Buster or 3-HP SMW Chuck!",
-                "10 clean-room 4bpp OBJ tiles · 8-way orb explosion!",
+                "3. RANDOM BOSS + 32x32 BATTLE MECH!",
+                "Every 12 screens: Battle Mech or 3-HP SMW Chuck!",
+                "18 clean-room 3bpp OBJ tiles · 16-orb meltdown!",
             ),
             (
                 656, 396, SMW_GOLD, (124, 84, 14),
@@ -1630,7 +1639,18 @@ end, emu.eventType.endFrame)
                 ff.stdin.write(card_bytes)
                 vid_idx += 1
 
-        # Start directly in the live 1990 SNES game (0 wasted intro-card seconds!)
+        # Crisp, ultra-readable 2.5s Opening Title Card (75f @ 30 FPS) so the viewer immediately gets the story!
+        intro_card = render_chapter_card(
+            "0 BYTES ROM PATCHED · UNMODIFIED 1990 SNES",
+            "ENDLESS NEURAL MARIO WORLD",
+            "1. Controller Glitch  ->  2. 658 B AI in SNES RAM  ->  3. Endless 60-FPS Game",
+            "Live Mesen 2 SNES run · 65C816 Streaming Forge + 32x32 Armored Battle Mech Boss",
+            SMW_RED,
+            f_lg, f_md, f_sm,
+        ).tobytes()
+        for _ in range(75):
+            ff.stdin.write(intro_card)
+            vid_idx += 1
 
         for line in proc.stdout:
             if line.startswith(("ACE_EVT ", "FORGE_EVT ", "BOT_DEATH ", "CYBER_BUSTER_", "MVN_WRAP_EVT ", "GAMEOVER_", "REAL_GAMEOVER_EVT ")):
@@ -1688,7 +1708,7 @@ end, emu.eventType.endFrame)
                     act = 4
 
                 if is_ace_freeze:
-                    print(f"GLITCH_FREEZE_EVT mean={float(snes_arr.mean()):.1f} repeats=36")
+                    print(f"GLITCH_FREEZE_EVT mean={float(snes_arr.mean()):.1f} repeats=66")
                 if in_splash:
                     splash_frames += 1
                 elif act == 4 and phase_id in phase_frames:
@@ -1698,7 +1718,7 @@ end, emu.eventType.endFrame)
                     phase_frames[phase_id] += 1
 
                 cur_chunk = max(0, min(len(chunks) - 1, (mx - 256) // 64)) if (chunks and mx >= 256) else 0
-                repeats = 36 if is_ace_freeze else 1
+                repeats = 66 if is_ace_freeze else 1
 
                 for rep_i in range(repeats):
                     if is_ace_freeze:
@@ -1729,10 +1749,10 @@ end, emu.eventType.endFrame)
             ff.stdin.close()
             ff.wait()
             raise SystemExit(f"Mesen failed (rc={proc.returncode}, vid_idx={vid_idx}): {err_txt}")
-        if glitch_freeze_frames != 36:
+        if glitch_freeze_frames != 66:
             ff.stdin.close()
             ff.wait()
-            raise SystemExit(f"Expected 36 glitch freeze frames, got {glitch_freeze_frames}")
+            raise SystemExit(f"Expected 66 glitch freeze frames, got {glitch_freeze_frames}")
         if splash_frames < 50:
             ff.stdin.close()
             ff.wait()
