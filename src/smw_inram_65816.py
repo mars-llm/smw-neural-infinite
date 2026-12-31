@@ -33,7 +33,7 @@ try:
     from .smw_cyber_buster_65816 import (
         CB_CHR_DONE,
         CB_STATE,
-        build_cyber_buster_chr_2bpp,
+        build_battle_mech_chr_3bpp,
         emit_cyber_buster_ai_65816,
         emit_cyber_buster_upload_65816,
     )
@@ -52,7 +52,7 @@ except ImportError:
     from smw_cyber_buster_65816 import (
         CB_CHR_DONE,
         CB_STATE,
-        build_cyber_buster_chr_2bpp,
+        build_battle_mech_chr_3bpp,
         emit_cyber_buster_ai_65816,
         emit_cyber_buster_upload_65816,
     )
@@ -741,7 +741,7 @@ def build_smw_65816_payload(
         # 3: Twilight Storm (deep indigo-violet night)
         0xC5, 0x38, 0x42, 0x18, 0xE8, 0x48, 0x72, 0x6E,
     ])
-    a.label("tbl_cb_chr");    a.raw(build_cyber_buster_chr_2bpp())
+    a.label("tbl_cb_chr");    a.raw(build_battle_mech_chr_3bpp())
     a.label("tbl_cb_init");   a.raw([0x01, 0x06, 0x80, 0x0B, 0x00, 0x01])
     a.label("tbl_cb_dx");     a.raw([1, 1])
     a.label("tbl_cb_dy");     a.raw([0, 255, 255, 255, 0, 1, 1, 1])  # Shared tail: dx=[1,1,0,-1,-1,-1,0,1], dy=[0,-1,-1,-1,0,1,1,1]!

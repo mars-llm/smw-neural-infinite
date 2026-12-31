@@ -133,7 +133,7 @@ def _encode_3bpp_tile(rows: list[str], x0: int, y0: int) -> bytes:
     return bytes(bp01) + bytes(bp2)
 
 
-def build_cyber_buster_chr_2bpp() -> bytes:
+def build_battle_mech_chr_3bpp() -> bytes:
     """Return 448 B = 16 B CGRAM palette (OBJ Pal 6) + 432 B (18 x 24 B 3bpp tiles)."""
     out = bytearray()
     for col in CB_PALETTE_BGR555:
