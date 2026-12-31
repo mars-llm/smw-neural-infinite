@@ -296,7 +296,7 @@ def emit_streaming_65816(a) -> None:
     a.imm8(0xA5, 0x94); a.op(0x4A); a.op(0x4A); a.op(0x4A); a.op(0x4A)
     a.imm8(0xE2, 0x20); a.abs16(0x8D, ST_TMP)      # ST_TMP = mario_col
 
-    # 3. Background Neural Tile Forge: 1 tile/frame normally (~2.4% CPU, 0 lag!), 2 tiles/frame if within 24 cols!
+    # 3. Background Neural Tile Forge: 1 tile/frame normally (~43.5% of a 60-Hz frame, 99.8% full-speed in Mesen 2!), 2 tiles/frame if within 24 cols!
     a.imm8(0xA9, 1); a.abs16(0x8D, ST_TILE_BUDGET)
     a.abs16(0xAD, ST_GEN_COL); a.op(0x38); a.abs16(0xED, ST_TMP)
     a.rel8(0x90, "gm14_b2")                        # ST_GEN_COL < mario_col -> catch up at 2 tiles/frame!

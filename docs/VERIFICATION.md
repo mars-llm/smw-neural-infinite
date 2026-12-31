@@ -9,7 +9,7 @@ This dossier separates **automated assertions** (`scripts/verify_from_scratch.sh
 
 ## 1. Automated Verification Suite (`PYTHONOPTIMIZE=1 bash scripts/verify_from_scratch.sh --strict`)
 
-Prerequisites for a full 0-skip run (`--strict`): Python 3.11+ with `pip install -r requirements.txt`, Node.js 18+, Mesen 2 (`MESEN_BIN`), and a legally dumped `roms/Super Mario World (USA).sfc` (`524,288 B`).
+Prerequisites for a full 0-skip run (`--strict`): Python 3.11+ with `pip install -r requirements.txt`, Node.js 18+, Mesen 2 (`MESEN_BIN`), and a legally dumped `roms/Super Mario World (USA).sfc` (`524,288 B`). Shipped `weights/smw_neural_658b.npz` was trained on `Darwin arm64` (`Python 3.14.11`, `NumPy 2.5.5`, `PyTorch 2.16.0`); cross-platform CPU BLAS differences may produce slightly different quantized checkpoints on from-scratch retrain while meeting all acceptance thresholds.
 
 | Stage | Scope & Assertion | Source File | Result & Sample |
 | --- | --- | --- | --- |
@@ -59,7 +59,7 @@ All four generators produce 32 full 12-screen stages (`384` screens = `61,440` t
 
 - **Exact 16-col screen overlap vs. all 140 training stages:** **`0/384`** aligned (`0.0%`), **`0/384`** stride-1 sliding window (`0.0%`).
 - **Nearest-neighbor Hamming distance vs. training corpus:** **`15.07%`** mean (`24.1/160` tiles; min `6.25%`).
-- **65C816 real-time streaming cost:** `1–2` tiles/frame (`~2.4–4.8%` CPU at 60 FPS), `5,500 B` total WRAM footprint (`$7F:9A7C..$7F:AFF7`, `8 B` spare before `$7F:B000`).
+- **65C816 real-time streaming cost:** `~155k` master clocks/tile (`~43.5%` of a `357,368`-mclk 60-Hz NTSC frame at `1` tile/frame, derived from `74.6M` mclk / `480`-tile boot; `1/400` = `0.2%` lagged frames measured live in Mesen 2 during 1-tile/frame streaming), `5,500 B` total WRAM footprint (`$7F:9A7C..$7F:AFF7`, `8 B` spare before `$7F:B000`).
 
 ## 3. Four Independent Post-ACE Glitch Runs (All 4 Biomes, Unmodified 1990 USA ROM)
 

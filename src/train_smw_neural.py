@@ -892,7 +892,32 @@ def train_and_save(
                 p = tp / (tp + fp) if (tp + fp) else 0.0
                 r = tp / (tp + fn) if (tp + fn) else 0.0
                 vf1s.append(2.0 * p * r / (p + r) if (p + r) else 0.0)
-            vscore = float(np.mean(vf1s)) + 0.5 * vacc
+            # Disjoint closed-loop validation rollout (8 val seeds, strictly separate from 32 test seeds)
+            val_raw_play = 0
+            val_raw_pipe = 0
+            val_edits = 0
+            val_pits = 0
+            tw1_i32 = tw1.astype(np.int32)
+            tb1_i32 = tb1.astype(np.int32)
+            tw2_i32 = tw2.astype(np.int32)
+            tb2_i32 = tb2.astype(np.int32)
+            for vi in range(8):
+                vs = ((0x2100 + vi * 0x1111) & 0xFFFF) or 1
+                v_raw, v_rep, v_ed, _ = rollout_stage_exact(vs, tw1_i32, tb1_i32, tw2_i32, tb2_i32)
+                val_raw_play += int(check_stage_playable(v_raw, big_mario=True))
+                val_raw_pipe += int(check_pipe_integrity(v_raw))
+                val_edits += v_ed
+                val_pits += int(np.sum(v_rep[9, 2:174] != spec.CLS_GROUND))
+            val_edit_rate = val_edits / (8.0 * spec.SMW_TOTAL_NEURAL_TILES)
+            val_pit_ok = 1.0 if (val_pits / 8.0) >= 2.0 else -0.5
+            vscore = (
+                float(np.mean(vf1s))
+                + 0.5 * vacc
+                + 0.25 * (val_raw_play / 8.0)
+                + 0.15 * (val_raw_pipe / 8.0)
+                - 2.0 * max(0.0, val_edit_rate - 0.045)
+                + 0.20 * val_pit_ok
+            )
             if vscore > best_score:
                 best_score = vscore
                 best_weights = (tw1, tb1, tw2, tb2)
