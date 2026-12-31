@@ -1254,24 +1254,36 @@ emu.addEventCallback(function()
             if math.abs(sx - mx) < 64 then shot_near = true end
           end
         end
-        if duel_dt < 30 then
+        if duel_dt < 24 then
           -- Brief arena standoff: Mario faces Sky-Dropping Cyber-Buster v4 & jumps over opening Plasma volley!
-          local stand_x = math.max(2808, cbx - 76)
+          local stand_x = math.max(2856, cbx - 76)
           if mx < stand_x - 6 then inp.right = true elseif mx > stand_x + 6 then inp.left = true end
           if (on_g and (not prev_j) and (shot_near or math.abs(cbx - mx) < 88)) or (not on_g and vy < 0) then inp.b = true end
         elseif cb_inv > 0 then
           -- After a stomp, bounce safely away from Cyber-Buster's Dash-Slide while he flashes!
-          if mx < cbx and mx > 2808 then inp.left = true elseif mx < 2940 then inp.right = true end
+          if mx < cbx and mx > 2856 then inp.left = true elseif mx < 2948 then inp.right = true end
           if (on_g and (not prev_j)) or (not on_g and vy < 0) then inp.b = true end
         else
           -- Agile real-controller aerial duel against dashing/jumping Cyber-Buster v4 (6 HP + Phase-2 Enrage)!
           local dx = cbx - mx
           if on_g then
-            if (not prev_j) and (shot_near or math.abs(dx) < 120) then inp.b = true end
-            if dx > 12 then inp.right = true elseif dx < -12 then inp.left = true end
+            if (not prev_j) and (shot_near or (mx >= 2856 and math.abs(dx) < 148)) then inp.b = true end
+            if mx < 2856 then
+              inp.right = true; inp.y = true
+            elseif math.abs(dx) < 36 then
+              if dx >= 0 and mx > 2856 then inp.left = true else inp.right = true end
+            elseif dx > 12 then inp.right = true elseif dx < -12 then inp.left = true end
           else
-            if vy < 0 then inp.b = true end
-            if dx > 2 then inp.right = true elseif dx < -2 then inp.left = true end
+            if vy < 0 then
+              inp.b = true
+              -- While rising, keep horizontal clearance so Mario never clips Cyber-Buster's body on the way up!
+              if math.abs(dx) < 38 then
+                if dx >= 0 and mx > 2808 then inp.left = true else inp.right = true end
+              elseif dx > 48 then inp.right = true elseif dx < -48 then inp.left = true end
+            else
+              -- Falling: aim cleanly onto Cyber-Buster's head for a stomp!
+              if dx > 2 then inp.right = true elseif dx < -2 then inp.left = true end
+            end
           end
         end
       elseif p_anim == 0 then
@@ -1288,10 +1300,16 @@ emu.addEventCallback(function()
                         or is_solid(read_tile(col + 2, foot_row - 1))
                         or is_solid(read_tile(col + 2, foot_row - 2))
                         or is_solid(read_tile(col + 3, foot_row - 1))
+        local low_ceil_now = is_solid(read_tile(col, foot_row - 2))
+                          or is_solid(read_tile(col + 1, foot_row - 2))
+                          or is_solid(read_tile(col + 1, foot_row - 3))
+                          or is_solid(read_tile(col + 2, foot_row - 3))
+                          or is_solid(read_tile(col + 1, foot_row - 4))
+                          or is_solid(read_tile(col + 2, foot_row - 4))
         local pit_ahead  = (not is_solid(read_tile(col, 24)))
                         or (not is_solid(read_tile(col + 1, 24)))
-                        or (vx > 8 and (not is_solid(read_tile(col + 2, 24))))
-                        or (vx > 24 and (not is_solid(read_tile(col + 3, 24))))
+                        or ((not low_ceil_now) and vx > 8 and (not is_solid(read_tile(col + 2, 24))))
+                        or ((not low_ceil_now) and vx > 24 and (not is_solid(read_tile(col + 3, 24))))
         local drop_ahead = (foot_row < 24) and (not is_solid(read_tile(col + 1, foot_row))) and (not is_solid(read_tile(col + 1, 24)) or not is_solid(read_tile(col + 2, 24)))
         local pwr_above  = (read_tile(col, foot_row - 4) == 0x011F) or (read_tile(col + 1, foot_row - 4) == 0x011F)
         local enemy_ahead = false
@@ -1345,23 +1363,23 @@ emu.addEventCallback(function()
         if backoff_f > 0 then
           backoff_f = backoff_f - 1
           inp.left = true
-        elseif enemy_air_block and safe_brake and (not enemy_behind) then
+        elseif enemy_air_block and safe_brake and (not enemy_behind) and (not pit_ahead) then
           inp.left = true
         elseif on_ground and prev_j and (pit_ahead or (enemy_close and safe_brake and (not enemy_behind))) then
           inp.left = true
         else
           inp.right = true
-          if pit_ahead or drop_ahead or wall_ahead or boss_ahead or (jump_hold > 0) or (col >= 2) then inp.y = true end
+          if (col < 148 or col > 167) and (pit_ahead or drop_ahead or wall_ahead or boss_ahead or (jump_hold > 0) or (col >= 2)) then inp.y = true end
         end
-        if on_ground and vy >= 0 and jump_hold < 20 then jump_hold = 0 end
+        if on_ground and vy >= 0 then jump_hold = 0 end
         if backoff_f == 0 and on_ground and (not prev_j) then
           if wall_ahead or pit_ahead or drop_ahead or enemy_ahead or pwr_above then
-            local low_ceil_pit = pit_ahead and (is_solid(read_tile(col + 1, foot_row - 3)) or is_solid(read_tile(col + 2, foot_row - 3)))
-            jump_hold = boss_ahead and 32 or (low_ceil_pit and 11 or 28)
+            jump_hold = (pit_ahead and low_ceil_now) and 6 or (boss_ahead and 32 or 28)
             spin_jump = (col >= 170) or boss_ahead or enemy_ahead
           end
         end
-        if jump_hold > 0 or stomp_below or ((not on_ground) and vy < 0 and (not is_solid(read_tile(col, foot_row - 3))) and (not is_solid(read_tile(col + 1, foot_row - 3)))) or (boss_ahead and (not on_ground) and vy > 0) then
+        local ceil_low = is_solid(read_tile(col, foot_row - 2)) or is_solid(read_tile(col + 1, foot_row - 2)) or is_solid(read_tile(col, foot_row - 3)) or is_solid(read_tile(col + 1, foot_row - 3)) or is_solid(read_tile(col, foot_row - 4)) or is_solid(read_tile(col + 1, foot_row - 4))
+        if jump_hold > 0 or stomp_below or ((not on_ground) and vy < 0 and (not ceil_low)) or (boss_ahead and (not on_ground) and vy > 0) then
           if spin_jump or boss_ahead then inp.a = true else inp.b = true end
           if jump_hold > 0 then jump_hold = jump_hold - 1 end
         end
