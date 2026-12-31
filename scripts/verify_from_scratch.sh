@@ -61,7 +61,7 @@ else
   SKIPPED=$((SKIPPED + 1))
 fi
 
-echo "=== [5/6] Mode 2: Clean-Room Bundle, Browser JS 192-Col Parity & Stage 1 Goal -> Direct Stage 2 Mesen 2 Test ==="
+echo "=== [5/6] Mode 2: Clean-Room Bundle, Browser JS 192-Col Parity & 60-FPS Streaming + Battle Mech Mesen 2 Test ==="
 "$PYTHON" src/patch_smw.py --emit-patch-bundle "$WORK/smw_patch_payload.bin"
 cmp -s "$WORK/smw_patch_payload.bin" "web/smw_patch_payload.bin"
 echo "PASS: Clean-room web/smw_patch_payload.bin matches builder bit-for-bit!"
@@ -69,11 +69,9 @@ echo "PASS: Clean-room web/smw_patch_payload.bin matches builder bit-for-bit!"
 cmp -s "$WORK/smw_auto_ace_mesen.lua" "web/smw_auto_ace_mesen.lua"
 echo "PASS: Clean-room web/smw_auto_ace_mesen.lua matches builder bit-for-bit!"
 STAGE5_OK=1
-if [[ -f "$ROM_PATH" ]]; then
-  "$PYTHON" src/patch_smw.py --base-rom "$ROM_PATH" --self-test-regions
-  "$PYTHON" src/patch_smw.py --base-rom "$ROM_PATH" --out "$WORK/smw_patched.sfc"
-  if command -v node >/dev/null 2>&1; then
-    "$PYTHON" -c '
+# ROM-independent 32-seed Big-Mario BFS + Browser JS <-> Python 192-col neural rollout parity (runs even without a ROM!)
+if command -v node >/dev/null 2>&1; then
+  "$PYTHON" -c '
 import json, numpy as np
 from src.train_smw_neural import rollout_stage_exact, check_stage_playable, check_pipe_integrity
 d = np.load("weights/smw_neural_658b.npz")
@@ -92,38 +90,48 @@ for s in (0x1939, 0x12AB, 0x4D57):
     out[f"N_{s}"] = rep.tolist()
 print(json.dumps(out))
 ' > "$WORK/py_stages_3seeds.json"
-    node - "$ROM_PATH" "$WORK/smw_patched.sfc" "web/smw_patch_payload.bin" "$WORK/py_stages_3seeds.json" <<'JS'
+  node - "web/smw_patch_payload.bin" "$WORK/py_stages_3seeds.json" <<'JS'
 const fs = require("fs");
 const path = require("path");
-const { parseBundle, patchSmwBytes, runExactPerTileNeuralStage } = require(path.resolve("web/smw_neural_core.js"));
-const [romPath, pyOutPath, bundlePath, stagesJsonPath] = process.argv.slice(2);
+const { parseBundle, runExactPerTileNeuralStage } = require(path.resolve("web/smw_neural_core.js"));
+const [bundlePath, stagesJsonPath] = process.argv.slice(2);
+const b = fs.readFileSync(bundlePath);
+const bundle = parseBundle(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+const pyStages = JSON.parse(fs.readFileSync(stagesJsonPath, "utf8"));
+let totalCells = 0;
+for (const s of [0x1939, 0x12AB, 0x4D57]) {
+  const k = "N_" + s;
+  const jsGrid = runExactPerTileNeuralStage(s, bundle.weights).map((r) => Array.from(r));
+  if (JSON.stringify(jsGrid) !== JSON.stringify(pyStages[k])) throw new Error("JS 192-col stage != Python for " + k);
+  totalCells += pyStages[k].length * pyStages[k][0].length;
+}
+console.log(`PASS: ROM-independent Browser JS <-> Python ${totalCells}-cell 3-seed streaming 192-col neural parity + 32/32 Big-Mario BFS!`);
+JS
+else
+  echo "SKIP: node not found — skipped browser JS <-> Python neural parity check."
+  STAGE5_OK=0
+fi
+if [[ -f "$ROM_PATH" ]]; then
+  "$PYTHON" src/patch_smw.py --base-rom "$ROM_PATH" --self-test-regions
+  "$PYTHON" src/patch_smw.py --base-rom "$ROM_PATH" --out "$WORK/smw_patched.sfc"
+  if command -v node >/dev/null 2>&1; then
+    node - "$ROM_PATH" "$WORK/smw_patched.sfc" "web/smw_patch_payload.bin" <<'JS'
+const fs = require("fs");
+const path = require("path");
+const { parseBundle, patchSmwBytes } = require(path.resolve("web/smw_neural_core.js"));
+const [romPath, pyOutPath, bundlePath] = process.argv.slice(2);
 const b = fs.readFileSync(bundlePath);
 const bundle = parseBundle(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
 const raw = new Uint8Array(fs.readFileSync(romPath));
 const patched = patchSmwBytes(bundle, raw).out;
 let doubleRejected = false;
 try { patchSmwBytes(bundle, patched); } catch (e) { doubleRejected = true; }
-const stages = {};
-for (const s of [0x1939, 0x12AB, 0x4D57]) {
-  stages["N_" + s] = runExactPerTileNeuralStage(s, bundle.weights).map((r) => Array.from(r));
-}
-const res = { patched, doubleRejected, stages };
 const pyOut = new Uint8Array(fs.readFileSync(pyOutPath));
-if (!res.doubleRejected) throw new Error("JS double-patch guard failed!");
-if (res.patched.length !== pyOut.length) throw new Error("Length mismatch");
-for (let i = 0; i < pyOut.length; i++) if (res.patched[i] !== pyOut[i]) throw new Error("Byte diff at " + i);
-const pyStages = JSON.parse(fs.readFileSync(stagesJsonPath, "utf8"));
-let totalCells = 0;
-for (const [k, pyGrid] of Object.entries(pyStages)) {
-  const jsGrid = res.stages[k];
-  if (JSON.stringify(jsGrid) !== JSON.stringify(pyGrid)) throw new Error("JS 192-col stage != Python for " + k);
-  totalCells += pyGrid.length * pyGrid[0].length;
-}
-console.log(`PASS: Browser JS (patchSmwBytes + double-patch guard + full ${totalCells}-cell 3-seed streaming 192-col neural rollout + 32/32 Big-Mario BFS) <-> Python 0-diff parity!`);
+if (!doubleRejected) throw new Error("JS double-patch guard failed!");
+if (patched.length !== pyOut.length) throw new Error("Length mismatch");
+for (let i = 0; i < pyOut.length; i++) if (patched[i] !== pyOut[i]) throw new Error("Byte diff at " + i);
+console.log("PASS: Browser JS patchSmwBytes + double-patch guard <-> Python 0-diff parity!");
 JS
-  else
-    echo "SKIP: node not found — skipped browser JS <-> Python SMW2 parity check."
-    STAGE5_OK=0
   fi
   if [[ -x "$MESEN_BIN" ]]; then
     "$PYTHON" - "$WORK/smw_patched.sfc" "$MESEN_BIN" <<'PY'
@@ -277,19 +285,21 @@ with tempfile.TemporaryDirectory(prefix="smw_stage5_") as td:
     missing = [k for k in required if k not in seen]
     if missing:
         raise RuntimeError(f"Mode 2 streaming verification missing checks: {missing}")
-    if "db0=$00" not in seen["MODE2_BOOT"] or "gen_col=48" not in seen["MODE2_BOOT"]:
+    if "db0=$00" not in seen["MODE2_BOOT"] or "dae=$0F" not in seen["MODE2_BOOT"] or "lives=4" not in seen["MODE2_BOOT"] or "gen_col=48" not in seen["MODE2_BOOT"]:
         raise RuntimeError("Bad MODE2_BOOT state: " + seen["MODE2_BOOT"])
+    if "hp=6" not in seen["MODE2_CB_SPAWN"] or "cb_chr=1" not in seen["MODE2_CB_SPAWN"]:
+        raise RuntimeError("Bad MODE2_CB_SPAWN state: " + seen["MODE2_CB_SPAWN"])
     if "body_t=$E0" not in seen["MODE2_CB_LIVE"] or "shot_t=$FE" not in seen["MODE2_CB_LIVE"] or "hp_t=$FF" not in seen["MODE2_CB_LIVE"]:
-        raise RuntimeError("Bad Cyber-Buster OAM: " + seen["MODE2_CB_LIVE"])
-    if "orb_t=$FF" not in seen["MODE2_CB_EXPLODE"]:
-        raise RuntimeError("Bad Cyber-Buster explosion OAM: " + seen["MODE2_CB_EXPLODE"])
-    if "wrap_cnt=1" not in seen["MODE2_MVN_WRAP"] or "boss_sp=0" not in seen["MODE2_MVN_WRAP"]:
+        raise RuntimeError("Bad Battle Mech OAM: " + seen["MODE2_CB_LIVE"])
+    if "hp=0" not in seen["MODE2_CB_EXPLODE"] or "orb_t=$FF" not in seen["MODE2_CB_EXPLODE"]:
+        raise RuntimeError("Bad Battle Mech explosion OAM: " + seen["MODE2_CB_EXPLODE"])
+    if "wrap_cnt=1" not in seen["MODE2_MVN_WRAP"] or "boss_sp=0" not in seen["MODE2_MVN_WRAP"] or "mx=128" not in seen["MODE2_MVN_WRAP"] or "gen_col=32" not in seen["MODE2_MVN_WRAP"]:
         raise RuntimeError("Bad MODE2_MVN_WRAP state: " + seen["MODE2_MVN_WRAP"])
     if "lives=3" not in seen["MODE2_RESPAWN"] or "wrap_cnt=1" not in seen["MODE2_RESPAWN"] or "gen_col=48" not in seen["MODE2_RESPAWN"]:
         raise RuntimeError("Bad MODE2_RESPAWN state: " + seen["MODE2_RESPAWN"])
     if "gm=$16" not in seen["MODE2_GAMEOVER"] or "lives=$FF" not in seen["MODE2_GAMEOVER"]:
         raise RuntimeError("Bad MODE2_GAMEOVER state: " + seen["MODE2_GAMEOVER"])
-    print("PASS: Mode 2 60-FPS Seamless Streaming + 32x32 Cyber-Buster v4 + 1-Frame MVN Wrap + Non-Zero-Life Respawn + Real Game Over verified live in Mesen 2!")
+    print("PASS: Mode 2 60-FPS Seamless Streaming + 32x32 Armored Battle Mech + 1-Frame MVN Wrap + Non-Zero-Life Respawn + Real Game Over verified live in Mesen 2!")
 PY
     if [[ "$STAGE5_OK" -eq 1 ]]; then
       PASSED=$((PASSED + 1))
@@ -309,7 +319,12 @@ echo "=== [6/6] Pure-Controller .r16m SMW ACE Movie Determinism Check ==="
 "$PYTHON" src/build_smw_pure_ace_r16m.py --out "$WORK/smw_ace_1.r16m"
 "$PYTHON" src/build_smw_pure_ace_r16m.py --out "$WORK/smw_ace_2.r16m"
 cmp -s "$WORK/smw_ace_1.r16m" "$WORK/smw_ace_2.r16m"
-echo "PASS: Deterministic pure-controller .r16m SMW ACE movie build verified bit-for-bit!"
+R16M_BYTES=$(wc -c < "$WORK/smw_ace_1.r16m" | tr -d ' ')
+if [[ "$R16M_BYTES" -lt 65536 || $((R16M_BYTES % 16)) -ne 0 ]]; then
+  echo "FAIL: Invalid .r16m movie size ($R16M_BYTES B)" >&2
+  exit 1
+fi
+echo "PASS: Deterministic pure-controller .r16m SMW ACE movie build verified bit-for-bit ($R16M_BYTES B)!"
 PASSED=$((PASSED + 1))
 
 echo ""

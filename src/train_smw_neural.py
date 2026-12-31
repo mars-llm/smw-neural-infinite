@@ -1053,6 +1053,7 @@ def evaluate_quantized_weights(
             (unique_gameplay == len(gameplay_screens), f"unique_gameplay_screens={unique_gameplay}/{len(gameplay_screens)} != 100%"),
             (sliding_overlap == 0, f"sliding_overlap={sliding_overlap} != 0"),
             (avg_nn_hamming >= 20.0, f"avg_nn_hamming={avg_nn_hamming:.1f} < 20.0"),
+            (raw_play / n_eval >= 0.15, f"raw_playability={raw_play}/{n_eval} < 15%"),
             (raw_pipe_ok / n_eval >= 0.25, f"raw_pipe_ok={raw_pipe_ok}/{n_eval} < 25%"),
             (total_pits / n_eval >= 1.5, f"avg_pits={total_pits/n_eval:.2f} < 1.5"),
         ]

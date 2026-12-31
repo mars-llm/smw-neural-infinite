@@ -70,17 +70,21 @@ local function has_wram_magic()
      and emu.read(0x1B007, W) == 0x57 and emu.read(0x1B008, W) == 0x33
 end
 
+local armed_for_gm12 = true
+local in_stream_hook = false
+
 emu.addEventCallback(function()
   neural_active = false
   ace_done = false
   in_yi2_ace = false
   player_handed_over = false
+  armed_for_gm12 = true
+  in_stream_hook = false
   poll_idx = 1240
   ow_f = 0
   f = 0
 end, emu.eventType.reset)
 
-local armed_for_gm12 = true
 emu.addMemoryCallback(function(addr)
   if neural_active and armed_for_gm12 and emu.read(0x13BF, W) == 0x2A then
     -- Verify payload entry opcode ($08 = PHP) is still intact in WRAM before hijacking PC
@@ -120,9 +124,8 @@ local function run_endless_hook()
 end
 emu.addMemoryCallback(run_endless_hook, emu.callbackType.exec, 0x009F6F, 0x009F6F)
 
--- 4. 60-FPS SEAMLESS STREAMING + 12-SCREEN MVN WRAP + CYBER-BUSTER BOSS:
+-- 4. 60-FPS SEAMLESS STREAMING + 12-SCREEN MVN WRAP + 32x32 ARMORED BATTLE MECH BOSS:
 --    Hook $00:8075 (immediately after JSR $9322 finishes GM $14) when $0100 == $14 (re-entrancy + magic guarded!).
-local in_stream_hook = false
 emu.addMemoryCallback(function()
   if neural_active and emu.read(0x0100, W) == 0x14 and emu.read(0x13BF, W) == 0x2A and has_wram_magic() then
     if in_stream_hook then
@@ -139,7 +142,7 @@ emu.addMemoryCallback(function()
   end
 end, emu.callbackType.exec, 0x008075, 0x008075)
 
--- 4. Autonomous controller driver ONLY until SMW-Style Splash hands 100% live control to human!
+-- 5. Autonomous controller driver ONLY until SMW-Style Splash hands 100% live control to human!
 emu.addEventCallback(function()
   if player_handed_over then
     return -- 100% HUMAN PLAYER CONTROL!

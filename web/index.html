@@ -539,7 +539,7 @@
       </h1>
 
       <p class="lead">
-        Play a <strong>60-FPS seamless endless Super Mario World</strong> stream — zero Goal Tape, zero black loading screens, a <strong>1-frame MVN 12-screen ring-buffer wrap</strong>, a <strong>random Boss every 12 screens</strong> (incl. our clean-room Mega-Man-inspired <strong>32×32 Cyber-Buster v4</strong> Easter Egg Boss in SNES OAM!), and <strong>real lives / true Game Over</strong> — powered live on a 1990 SNES CPU
+        Play a <strong>60-FPS seamless endless Super Mario World</strong> stream — zero Goal Tape, zero black loading screens, a <strong>1-frame MVN 12-screen ring-buffer wrap</strong>, a <strong>random Boss every 12 screens</strong> (incl. our 100% original <strong>32×32 Armored Battle Mech</strong> Boss in SNES OAM!), and <strong>real lives / true Game Over</strong> — powered live on a 1990 SNES CPU
         by a <strong>658-byte neural network</strong> (inside a 5,500 B 2-cave 65C816 engine with a vibrant SMW-style splash screen &amp; 16×16 Pixel-Bot Giovanni Easter Egg).
         Drop your legally dumped <code>.sfc</code> or <code>.smc</code> ROM below to patch locally, or use the 0-byte Mesen 2 ACE script.
       </p>
@@ -559,7 +559,7 @@
         </div>
         <div class="spec-tile">
           <span>Bosses &amp; Lives</span>
-          <strong style="color:var(--cyan);">32×32 Cyber-Buster v4</strong>
+          <strong style="color:var(--cyan);">32×32 Battle Mech</strong>
         </div>
       </div>
     </header>
@@ -657,14 +657,14 @@
           <h3>A) 0-Byte Unmodified ROM ACE (Mesen 2 Bridge)</h3>
           <p>
             Run <code>./scripts/play.sh --ace</code> or load your unmodified USA ROM + <code>smw_auto_ace_mesen.lua</code> in Mesen 2.
-            Controller inputs reach the 1990 Yoshi's Island 2 ACE glitch (<code>$00:4A15</code>); Mesen Lua loads the 5,500 B streaming engine into WRAM (<code>$7F:9A7C</code>), launches the SMW-style splash directly, hands 100% live control to you on <code>START</code>, and streams endless terrain at 60 FPS with 12-screen MVN wraps, 32×32 Cyber-Buster v4 &amp; Chuck bosses, and real Game Over.
+            Controller inputs reach the 1990 Yoshi's Island 2 ACE glitch (<code>$00:4A15</code>); Mesen Lua loads the 5,500 B streaming engine into WRAM (<code>$7F:9A7C</code>), launches the SMW-style splash directly, hands 100% live control to you on <code>START</code>, and streams endless terrain at 60 FPS with 12-screen MVN wraps, 32×32 Armored Battle Mech &amp; Chuck bosses, and real Game Over.
           </p>
         </div>
         <div class="mode-card cart">
           <h3>B) Standalone Patched 512 KiB ROM (Zero Lua)</h3>
           <p>
-            Drop your stock ROM above to play in Snes9x WASM or download <code>smw_neural_infinite.sfc</code> for Mesen 2, bsnes, or a flash cart (real SNES hardware testing is still pending).
-            Enter Yoshi's Island 2 → press <code>START</code> → run endlessly at 60 FPS across seamless 12-screen MVN wraps, battle random bosses (incl. Cyber-Buster Easter Egg Boss!), and survive on 5 real lives until Game Over!
+            Drop your stock USA Rev 0 ROM above to play in Snes9x WASM or download <code>smw_neural_infinite.sfc</code> for Mesen 2, bsnes, or a flash cart (real SNES hardware testing is still pending).
+            Enter Yoshi's Island 2 → press <code>START</code> → run endlessly at 60 FPS across seamless 12-screen MVN wraps, battle random bosses (incl. 32×32 Armored Battle Mech!), and survive on 5 real lives until Game Over!
           </p>
         </div>
       </div>

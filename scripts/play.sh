@@ -21,14 +21,25 @@ else
 fi
 
 MODE="patched"
+MODE_SET=0
 ROM_PATH=""
 POS_ARGS=0
 REBUILD_WEB=0
 MESEN="${MESEN_BIN:-/Applications/Mesen.app/Contents/MacOS/Mesen}"
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    -h|--help)
+      echo "Usage: ./scripts/play.sh [/path/to/Super Mario World.sfc] [--ace] [--mesen /path/to/Mesen]"
+      echo "       ./scripts/play.sh --web [--rebuild-web]"
+      exit 0
+      ;;
     --web)
+      if [[ "$MODE_SET" -eq 1 && "$MODE" != "web" ]]; then
+        echo "Error: --web cannot be combined with --ace." >&2
+        exit 1
+      fi
       MODE="web"
+      MODE_SET=1
       shift
       ;;
     --rebuild-web)
@@ -36,16 +47,33 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --ace)
+      if [[ "$MODE_SET" -eq 1 && "$MODE" != "ace" ]]; then
+        echo "Error: --ace cannot be combined with --web." >&2
+        exit 1
+      fi
       MODE="ace"
+      MODE_SET=1
       shift
       ;;
     --mesen)
-      if [[ $# -lt 2 ]]; then
+      if [[ $# -lt 2 || -z "$2" || "$2" == -* ]]; then
         echo "Error: --mesen requires a path to the Mesen executable." >&2
         exit 1
       fi
       MESEN="$2"
       shift 2
+      ;;
+    --)
+      shift
+      while [[ $# -gt 0 ]]; do
+        POS_ARGS=$((POS_ARGS + 1))
+        ROM_PATH="$1"
+        shift
+      done
+      ;;
+    -*)
+      echo "Error: Unknown option '$1'. Run ./scripts/play.sh --help for usage." >&2
+      exit 1
       ;;
     *)
       POS_ARGS=$((POS_ARGS + 1))
@@ -54,6 +82,11 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ "$REBUILD_WEB" -eq 1 && "$MODE" != "web" ]]; then
+  echo "Error: --rebuild-web is only valid together with --web." >&2
+  exit 1
+fi
 
 if [[ "$MODE" == "web" ]]; then
   if [[ "$POS_ARGS" -gt 0 ]]; then
@@ -110,7 +143,7 @@ OUT_ROM="$REPO_ROOT/roms/smw_neural_infinite.sfc"
 
 if [[ -x "$MESEN" ]]; then
   echo "[INFO] Launching $OUT_ROM in Mesen 2 ($MESEN)..."
-  echo "[INFO] Enter Yoshi's Island 2 -> NEURAL SMW Pixel-Art Splash Logo -> press START to play 4-biome endless stages!"
+  echo "[INFO] Enter Yoshi's Island 2 -> NEURAL ENDLESS Splash -> press START for 60-FPS streaming, 32x32 Battle Mech & 1-frame MVN wraps!"
   exec "$MESEN" "$OUT_ROM"
 else
   echo "[OK] Built $OUT_ROM (524,288 B). Open it in Mesen 2 (or set MESEN_BIN / --mesen), bsnes, Snes9x, or a SNES flash cart."

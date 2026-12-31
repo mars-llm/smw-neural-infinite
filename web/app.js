@@ -225,7 +225,7 @@
       bundle = parseBundle(await res.arrayBuffer());
       drawBiomePreview();
       setStatus(
-        `Ready. Loaded SMW3 2-cave relocatable clean-room bundle (${bundle.code.length.toLocaleString()} B 60-FPS Streaming 65C816 Neural Engine + 32x32 Cyber-Buster v4 Boss).\nDrop your Super Mario World (USA Rev 0 verified; JP/PAL heuristic) .sfc or .smc ROM above.`
+        `Ready. Loaded SMW3 2-cave relocatable clean-room bundle (${bundle.code.length.toLocaleString()} B 60-FPS Streaming 65C816 Neural Engine + 32x32 Armored Battle Mech Boss).\nDrop your Super Mario World (USA Rev 0 verified) .sfc or .smc ROM above.`
       );
     } catch (err) {
       setStatus(`Could not load smw_patch_payload.bin (${err.message}). Serve via ./scripts/play.sh --web`, "err");
@@ -244,6 +244,7 @@
     playBrowserBtn.hidden = true;
     if (lastBlobUrl) { URL.revokeObjectURL(lastBlobUrl); lastBlobUrl = null; }
     await stopActiveEmulator();
+    if (myGen !== uploadGen) return;
     if (file.size !== 524288 && file.size !== 524800) {
       setStatus(`Error: Expected 524,288 B (.sfc) or 524,800 B (.smc) SMW ROM, got ${file.size.toLocaleString()} B.`, "err");
       return;
@@ -262,7 +263,7 @@
 
       const dt = (performance.now() - t0).toFixed(1);
       const hdr = strippedHeader ? " (auto-stripped 512 B SMC copier header)" : "";
-      const sbNote = " | 60-FPS Streaming + 1-Frame MVN Wrap + 32x32 Cyber-Buster v4 + Real Game Over";
+      const sbNote = " | 60-FPS Streaming + 1-Frame MVN Wrap + 32x32 Armored Battle Mech + Real Game Over";
       setStatus(
         `SUCCESS in ${dt} ms — Detected ${layout.regionName} Rev ${layout.revision}${hdr}!\n` +
         `Relocated ${relocLen.toLocaleString()} B Streaming Engine: code @ $${layout.codeAddr24.toString(16).toUpperCase().padStart(6, "0")}, data @ $${layout.dataAddr24.toString(16).toUpperCase().padStart(6, "0")} | Tramp @ $${layout.trampAddr.toString(16).toUpperCase()}${sbNote}\n` +
@@ -297,7 +298,7 @@
         s.crossOrigin = "anonymous";
       }
       s.onload = () => window.Nostalgist ? resolve(window.Nostalgist) : reject(new Error("Nostalgist global missing"));
-      s.onerror = () => reject(new Error("Could not load Nostalgist UMD script (or SRI integrity mismatch)"));
+      s.onerror = () => { s.remove(); reject(new Error("Could not load Nostalgist UMD script (or SRI integrity mismatch)")); };
       document.head.appendChild(s);
     });
   }

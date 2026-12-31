@@ -116,45 +116,47 @@ def check_policy_files(lic_text: str, gi_text: str, source_label: str, errors: l
             errors.append(f"[{source_label}] .gitignore contains forbidden negation rule: {ln}")
 
 
-def check_showcase_integrity(repo_root: Path, errors: list[str]) -> None:
-    """Enforce structural no-cheat / no-mid-gameplay-cut invariants on scripts/record_smw_showcase.py."""
-    sc_path = repo_root / "scripts" / "record_smw_showcase.py"
-    if not sc_path.is_file():
-        return
-    txt = sc_path.read_text(encoding="utf-8", errors="replace")
-    forbidden_patterns = (
-        ("emu.write(0x0094", "Mario X-teleport cheat forbidden in showcase script"),
-        ("emu.write(0x94", "Mario X-teleport cheat forbidden in showcase script"),
-        ("emu.write(0x0095", "Mario X-screen teleport cheat forbidden in showcase script"),
-        ("emu.write(0x0096", "Mario Y-teleport cheat forbidden in showcase script"),
-        ("emu.write(0x0097", "Mario Y-screen teleport cheat forbidden in showcase script"),
-        ("emu.write(0x1B000", "Live neural LFSR RNG rigging forbidden in showcase script"),
-        ("emit_chapter(f\"p", "Mid-gameplay fullscreen chapter-card cut forbidden in showcase script"),
-        ("GOAL TAPE CLEARED!", "Stale Goal-Tape banner forbidden (engine uses 1-frame MVN ring-buffer wrap)"),
+def check_showcase_text(txt: str, source_label: str, errors: list[str]) -> None:
+    """Enforce structural no-cheat / no-mid-gameplay-cut invariants on showcase script text."""
+    forbidden_regexes = (
+        (r"emu\.write\(\s*0x0*9[4-7]\b", "Mario X/Y teleport cheat forbidden in showcase script"),
+        (r"emu\.write\(\s*0x1b00[01]\b", "Live neural LFSR RNG rigging forbidden in showcase script"),
+        (r"emit_chapter\s*\(", "Mid-gameplay fullscreen chapter-card cut forbidden in showcase script"),
+        (r"GOAL TAPE CLEARED!", "Stale Goal-Tape banner forbidden (engine uses 1-frame MVN ring-buffer wrap)"),
     )
-    for pat, reason in forbidden_patterns:
-        if pat in txt:
-            errors.append(f"[showcase-integrity] scripts/record_smw_showcase.py contains `{pat}`: {reason}")
-    for m in re.finditer(r"emu\.write\(\s*0x0*19\s*,\s*(0x[0-9a-fA-F]+|\d+)", txt):
+    for pat, reason in forbidden_regexes:
+        if re.search(pat, txt, flags=re.IGNORECASE):
+            errors.append(f"[showcase-integrity:{source_label}] scripts/record_smw_showcase.py matches `{pat}`: {reason}")
+    for m in re.finditer(r"emu\.write\(\s*0x0*19\s*,\s*(0x[0-9a-fA-F]+|\d+)", txt, flags=re.IGNORECASE):
         val = int(m.group(1), 0)
         if val != 0:
             errors.append(
-                f"[showcase-integrity] scripts/record_smw_showcase.py writes non-zero ${val:02X} to $0019 "
+                f"[showcase-integrity:{source_label}] scripts/record_smw_showcase.py writes non-zero ${val:02X} to $0019 "
                 "(silent power-up grant forbidden)"
             )
-    for m in re.finditer(r"emu\.write\(\s*0x1497\s*,\s*(0x[0-9a-fA-F]+|\d+)", txt):
+    for m in re.finditer(r"emu\.write\(\s*0x1497\s*,\s*(0x[0-9a-fA-F]+|\d+)", txt, flags=re.IGNORECASE):
         val = int(m.group(1), 0)
         if val != 0:
             errors.append(
-                f"[showcase-integrity] scripts/record_smw_showcase.py writes non-zero ${val:02X} to $1497 "
+                f"[showcase-integrity:{source_label}] scripts/record_smw_showcase.py writes non-zero ${val:02X} to $1497 "
                 "(causes Mario invisibility blink during live gameplay)"
             )
+
+
+def check_showcase_integrity(repo_root: Path, idx_map: dict[str, bytes], errors: list[str]) -> None:
+    """Audit both worktree and staged Git index versions of scripts/record_smw_showcase.py."""
+    sc_rel = "scripts/record_smw_showcase.py"
+    sc_path = repo_root / sc_rel
+    if sc_path.is_file():
+        check_showcase_text(sc_path.read_text(encoding="utf-8", errors="replace"), "worktree", errors)
+    if sc_rel in idx_map:
+        idx_txt = idx_map[sc_rel].decode("utf-8", errors="replace")
+        check_showcase_text(idx_txt, "git-index", errors)
 
 
 def main() -> int:
     repo_root = Path(__file__).resolve().parent.parent
     errors: list[str] = []
-    check_showcase_integrity(repo_root, errors)
 
     lic = repo_root / "LICENSE"
     gi = repo_root / ".gitignore"
@@ -197,6 +199,7 @@ def main() -> int:
         "git-index",
         errors,
     )
+    check_showcase_integrity(repo_root, idx_map, errors)
 
     if errors:
         print(f"FAIL: clean-room audit failed ({len(errors)} issue(s))")

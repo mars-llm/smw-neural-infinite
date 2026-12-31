@@ -338,21 +338,23 @@ def draw_mini_tile_icon(d: ImageDraw.ImageDraw, x: int, y: int, cls_id: int) -> 
 
 
 def simulate_stage_with_activations(seed_u16: int, weights_npz: Path, is_boss: bool = False) -> list[dict]:
+    """Run the exact interleaved 65C816 streaming rollout (bit-exact with commit_col_streaming_65816)."""
     data = np.load(weights_npz)
     w1 = data["w1"].astype(np.int32)
     b1 = data["b1"].astype(np.int32)
     w2 = data["w2"].astype(np.int32)
     b2 = data["b2"].astype(np.int32)
 
-    from train_smw_neural import apply_minimal_guardrail, build_tile_features, smw_tile_nn_forward_exact
+    from train_smw_neural import build_tile_features, commit_col_streaming_65816, smw_tile_nn_forward_exact
 
     lfsr = seed_u16 & 0xFFFF
     if lfsr == 0:
         lfsr = 0x1990
-    raw = np.zeros((spec.SMW_FORGE_PLAY_ROWS, spec.SMW_FORGE_COLS), dtype=np.int32)
+    grid = np.zeros((spec.SMW_FORGE_PLAY_ROWS, spec.SMW_FORGE_COLS), dtype=np.int32)
     sample_traces: list[dict] = []
     z_micro = 0
     z_macro = (lfsr >> 8) & 0x03
+    pit_run = 0
 
     for col in range(spec.SMW_FORGE_COLS):
         lsb = lfsr & 1
@@ -363,19 +365,19 @@ def simulate_stage_with_activations(seed_u16: int, weights_npz: Path, is_boss: b
             z_micro = lfsr & 0x03
         if (lfsr & 0xD8) == 0:
             z_macro = (z_macro + 1 + ((lfsr >> 5) & 1)) & 0x03
-        left_floor = int(raw[9, col - 1]) if col > 0 else spec.CLS_GROUND
+        left_floor = int(grid[9, col - 1]) if col > 0 else spec.CLS_GROUND
         best_non_sky = None
         for r in range(spec.SMW_FORGE_PLAY_ROWS - 1, -1, -1):
-            below = int(raw[r + 1, col]) if r < spec.SMW_FORGE_PLAY_ROWS - 1 else spec.CLS_GROUND
-            left = int(raw[r, col - 1]) if col > 0 else (spec.CLS_GROUND if r == 9 else spec.CLS_SKY)
+            below = int(grid[r + 1, col]) if r < spec.SMW_FORGE_PLAY_ROWS - 1 else spec.CLS_GROUND
+            left = int(grid[r, col - 1]) if col > 0 else (spec.CLS_GROUND if r == 9 else spec.CLS_SKY)
             left_below = (
-                int(raw[r + 1, col - 1])
+                int(grid[r + 1, col - 1])
                 if (col > 0 and r < spec.SMW_FORGE_PLAY_ROWS - 1)
                 else spec.CLS_GROUND
             )
             x = build_tile_features(r, below, left, left_below, left_floor, z_micro, z_macro)
             cls_id, h, logits = smw_tile_nn_forward_exact(x, w1, b1, w2, b2)
-            raw[r, col] = cls_id
+            grid[r, col] = cls_id
             if (col & 3) == 1 and (cls_id != spec.CLS_SKY or r == 9):
                 if best_non_sky is None or (cls_id not in (spec.CLS_SKY, spec.CLS_GROUND)):
                     best_non_sky = {
@@ -387,15 +389,17 @@ def simulate_stage_with_activations(seed_u16: int, weights_npz: Path, is_boss: b
                         "logits": logits.tolist(),
                         "cls": cls_id,
                     }
+        if col >= 1:
+            pit_run = commit_col_streaming_65816(grid, col - 1, pit_run)
         if (col & 3) == 1:
             sample_traces.append(best_non_sky or {
                 "z": (z_macro << 2) | z_micro, "r": 9, "col": col,
                 "x": [0] * 16, "h": [0] * 24, "logits": [0] * 10, "cls": 1,
             })
 
-    rep, _ = apply_minimal_guardrail(raw, is_boss=is_boss)
+    pit_run = commit_col_streaming_65816(grid, spec.SMW_FORGE_COLS - 1, pit_run)
     for st in sample_traces:
-        st["grid"] = rep
+        st["grid"] = grid
     return sample_traces
 
 
@@ -1587,58 +1591,6 @@ end, emu.eventType.endFrame)
         wrap_seen = False
         gameover_seen = False
         post_glitch_non_1x = 0
-        chapter_shown: set[str] = set()
-
-        CHAPTER_DEFS = {
-            "act1": (
-                "CHAPTER 1 · 1990 STOCK ROM",
-                "PREPARING THE YOSHI'S ISLAND 2 GLITCH",
-                "0 ROM bytes patched — pure controller inputs hijack a 1990 sprite slot",
-                "Fast-forwarding to Arbitrary Code Execution (PC = $00:4A15)...",
-                SMW_BLUE_BAR,
-            ),
-            "p2": (
-                "CHAPTER 2 · 60-FPS SEAMLESS NEURAL STREAMING",
-                "ZERO GOAL TAPE · ZERO BLACK SCREEN!",
-                "658 B Neural Net forges 2-3 tiles/frame live on the 1990 65C816 CPU",
-                "44 columns buffered ahead of Mario — infinite terrain with 0 pause!",
-                (21, 128, 61),
-            ),
-            "p3": (
-                "CHAPTER 3 · SCREEN-12 EASTER EGG BOSS",
-                "CYBER-BUSTER — CLEAN-ROOM SNES OAM!",
-                "Every 12 screens spawns a random Boss (Cyber-Buster or 3-HP SMW Chucks)",
-                "10 original 4bpp OBJ tiles ($F6-$FF) · 3-shot Plasma Buster · 8-way orbs!",
-                (3, 105, 161),
-            ),
-            "p4": (
-                "CHAPTER 4 · 1-FRAME MVN RING-BUFFER WRAP",
-                "SEAMLESS LAP 2 — 3,072 PX = 6x512 VRAM!",
-                "Single-frame 65C816 MVN wraps Screens 12..15 -> 0..3 with 0 black frames",
-                "Audio never resets, timer refills to 400, laps count on SMW HUD Stars!",
-                (146, 64, 14),
-            ),
-            "p5": (
-                "CHAPTER 5 · REAL LIVES · TRUE GAME OVER",
-                "ENDS ONLY WHEN LAST LIFE IS LOST!",
-                "Start with 5 real lives ($0DBE=4) — dying respawns seamlessly in-stream",
-                "Lose your last life ($0DBE=$FF) -> authentic 1990 SMW GAME OVER!",
-                SMW_RED,
-            ),
-        }
-
-        def emit_chapter(key: str) -> None:
-            nonlocal vid_idx
-            if key in chapter_shown:
-                return
-            chapter_shown.add(key)
-            badge, title, s1, s2, acc = CHAPTER_DEFS[key]
-            card = render_chapter_card(badge, title, s1, s2, acc, f_lg, f_md, f_sm)
-            card_bytes = card.tobytes()
-            for _ in range(45):  # 1.5s calm, readable SMW chapter card
-                ff.stdin.write(card_bytes)
-                vid_idx += 1
-
         # Crisp, ultra-readable 2.5s Opening Title Card (75f @ 30 FPS) so the viewer immediately gets the story!
         intro_card = render_chapter_card(
             "0 BYTES ROM PATCHED · UNMODIFIED 1990 SNES",

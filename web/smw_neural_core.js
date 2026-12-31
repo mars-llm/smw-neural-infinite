@@ -247,8 +247,10 @@
     }
 
     let trampOff = 0xf9f5 - 0x8000;
-    let prefOk = true;
-    for (let k = 0; k < 24; k++) if (raw[trampOff + k] !== 0xff) { prefOk = false; break; }
+    let prefOk = trampOff >= 4;
+    if (prefOk) {
+      for (let k = -4; k < 24; k++) if (raw[trampOff + k] !== 0xff) { prefOk = false; break; }
+    }
     if (!prefOk) {
       trampOff = findFfCave(raw, 0x0000, 0x7fb0, 24, 4);
       if (trampOff < 0) throw new Error("No >= 24 B unused $FF cave found in Bank $00.");

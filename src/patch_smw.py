@@ -156,9 +156,9 @@ def discover_smw_layout(rom: bytes, code_len: int, data_len: int) -> SMWRomLayou
         if 0x06 <= (bank0[gm14_target_off + 6] & 0x7F) <= 0x0F:
             raise ValueError("Input ROM is already patched (GM$14 points to a Bank $06-$0F trampoline). Supply an unmodified stock ROM.")
 
-    # Find >= 24 B $FF cave in Bank $00 for triple GM$12/GM$0B/GM$14 trampoline (prefer $00:F9F5 if free)
+    # Find >= 24 B $FF cave in Bank $00 for triple GM$12/GM$0B/GM$14 trampoline (prefer $00:F9F5 with 4-B sentinel guard)
     pref_off = PREFERRED_BANK0_TRAMP_ADDR - 0x8000
-    if bank0[pref_off : pref_off + 24] == b"\xFF" * 24:
+    if pref_off >= 4 and bank0[pref_off - 4 : pref_off + 24] == b"\xFF" * 28:
         tramp_off = pref_off
     else:
         found = find_ff_cave(bank0, 0x0000, 0x7FB0, 24, guard=4)
