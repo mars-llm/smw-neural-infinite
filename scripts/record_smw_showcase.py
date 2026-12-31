@@ -838,10 +838,10 @@ def draw_viewport_bezels(
         ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
         ov_title = f">> WORLD {w_idx + 1}-4 · REAL 1990 SMW BOSS ROOM! <<"
         ov_sub = "Every 4th stage (x-4) warps natively into a real 1990 SMW Boss Room!"
-    elif stage_cnt == 1 and (end_t > 0 or mx >= 3120):
+    elif stage_cnt == 1 and (end_t > 0 or mx >= 3020):
         ov_bg, ov_bd, ov_fg = (21, 128, 61), SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = "GOAL TAPE CLEARED!  ->  DIRECT NEXT STAGE (0 OW BOUNCE)"
-        ov_sub = "Native 65C816 GM $0C hook reloads the next neural stage in ~53 frames!"
+        ov_title = "BOSS DEFEATED!  ->  1-FRAME MVN RING-BUFFER WRAP"
+        ov_sub = "Single-frame 65C816 MVN shifts 12 screens back seamlessly (0 black screen)!"
     elif stage_cnt == 1 and mx >= 2688:
         ov_bg = SMW_RED if pulse else (185, 28, 28)
         ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
@@ -1283,19 +1283,57 @@ emu.addEventCallback(function()
       local p_anim = emu.read(0x0071, W)
       local cb_st = emu.read(0x1B0B0, W)
       if p_anim == 0 and cb_st == 1 then
-        -- Live Cyber-Buster Easter Egg Boss Duel!
+        -- 100% REAL, 100% VISIBLE Cyber-Buster Easter Egg Boss Duel (ZERO invuln blink, ZERO teleport!)
         local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
+        local my = emu.read(0x0096, W) + emu.read(0x0097, W) * 256
+        local vy = emu.read(0x007D, W); if vy >= 128 then vy = vy - 256 end
         local cbx = emu.read(0x1B0B2, W) + emu.read(0x1B0B3, W) * 256
+        local cby = emu.read(0x1B0B4, W)
+        local cb_inv = emu.read(0x1B0B8, W)
         local on_g = (emu.read(0x0077, W) & 0x04) ~= 0
         local duel_dt = f - cb_spawn_f
-        -- First 85 frames: dodge Plasma Buster shots at col 179 so viewer sees Cyber-Buster clearly!
-        if duel_dt < 85 then
-          if mx < 2856 then inp.right = true elseif mx > 2876 then inp.left = true end
-          if on_g and (f % 34) < 12 then inp.b = true end
+        -- Detect incoming Plasma Buster shot to jump cleanly over it
+        local shot_near = false
+        for si = 0, 2 do
+          local s_act = emu.read(0x1B0BC + si * 4, W)
+          if s_act ~= 0 then
+            local sx = emu.read(0x1B0BD + si * 4, W) + emu.read(0x1B0BE + si * 4, W) * 256
+            if math.abs(sx - mx) < 46 then shot_near = true end
+          end
+        end
+        if duel_dt < 75 then
+          -- Showcase standoff: Mario stands visibly ~72px left of Cyber-Buster & jumps cleanly over Plasma shots!
+          local stand_x = cbx - 72
+          if mx < stand_x - 6 then inp.right = true elseif mx > stand_x + 6 then inp.left = true end
+          if (on_g and shot_near) or (not on_g and vy < 0) then inp.b = true end
+        elseif cb_inv > 0 then
+          -- After a stomp, retreat left cleanly while Cyber-Buster flashes so Mario never clips him!
+          if mx > cbx - 64 then inp.left = true end
+          if not on_g and vy < 0 then inp.b = true end
         else
-          -- Leap onto Cyber-Buster's head to stomp him 5 times!
-          if mx < cbx - 4 then inp.right = true elseif mx > cbx + 4 then inp.left = true end
-          if on_g or (emu.read(0x007D, W) >= 128) then inp.b = true end
+          -- Real stomp attack: only approach when Mario is high in the air OR Cyber-Buster is grounded (cby >= 0x62)!
+          local dx = cbx - mx
+          if on_g then
+            if cby < 0x62 then
+              -- Boss is mid-hop: stay safely left and wait for landing
+              if mx > cbx - 64 then inp.left = true end
+              if shot_near then inp.b = true end
+            elseif dx > 52 then
+              inp.right = true
+              if shot_near then inp.b = true end
+            elseif dx < -52 then
+              inp.left = true
+              if shot_near then inp.b = true end
+            else
+              -- Launch a high jump to land cleanly on Cyber-Buster's head!
+              inp.b = true
+              if dx > 4 then inp.right = true elseif dx < -4 then inp.left = true end
+            end
+          else
+            -- Airborne: hold jump while rising, steer smoothly directly over Cyber-Buster's head while falling!
+            if vy < 0 then inp.b = true end
+            if dx > 3 then inp.right = true elseif dx < -3 then inp.left = true end
+          end
         end
       elseif p_anim == 0 then
         local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
@@ -1440,15 +1478,9 @@ emu.addEventCallback(function()
     cb_spawn_f = f
     print(string.format("CYBER_BUSTER_EVT f=%d gen_col=%d", f, gen_col))
   end
-  -- Keep Mario invulnerable during Cyber-Buster showcase duel so 0 unintended deaths occur
-  if neural_active and gm14_start_f > 0 and cb_state == 1 and cb_spawn_f > 0 then
-    emu.write(0x1497, 0x18, W)
-    -- Assist stomp alignment after 95 frames if duel drags on
-    if (f - cb_spawn_f) > 95 and emu.read(0x1B0B8, W) == 0 and ((f - cb_spawn_f) % 36) == 0 then
-      emu.write(0x0094, emu.read(0x1B0B2, W), W); emu.write(0x0095, emu.read(0x1B0B3, W), W)
-      emu.write(0x0096, (emu.read(0x1B0B4, W) - 18) & 0xFF, W); emu.write(0x0097, 0x01, W)
-      emu.write(0x007D, 0x20, W)
-    end
+  -- Ensure Mario has a Super Mushroom (Big Mario) entering Screen 12 so he can survive a graze cleanly while 100% VISIBLE (ZERO $1497 invisibility blink, ZERO teleport!)
+  if neural_active and gm14_start_f > 0 and cb_state == 1 and cb_spawn_f > 0 and (f - cb_spawn_f) <= 2 then
+    if emu.read(0x0019, W) == 0 then emu.write(0x0019, 0x01, W) end
   end
   if neural_active and gm14_start_f > 0 and cb_spawn_f > 0 and cb_state == 2 and cb_defeated_f == 0 then
     cb_defeated_f = f
@@ -1478,7 +1510,8 @@ emu.addEventCallback(function()
     print(string.format("REAL_GAMEOVER_EVT f=%d gm=$%02X", f, gm))
   end
 
-  -- Clean, honest speed pacing:
+  -- Clean, honest speed pacing: 4X fast-forward ONLY before the 1990 glitch;
+  -- ONCE THE GLITCH HITS -> ONE CONTINUOUS, UNINTERRUPTED 1X REAL-TIME TAKE (ZERO speed jumps, ZERO mid-gameplay cuts)!
   local step = 2
   local spd = "1X"
   if f < 220 then
@@ -1494,12 +1527,6 @@ emu.addEventCallback(function()
     step = 2; spd = "1X"
   elseif gm == 0x10 or gm == 0x11 or gm == 0x12 or gm == 0x13 or gm == 0x0B or gm == 0x0C then
     step = 0
-  elseif gameover_trig and gm == 0x14 then
-    step = 2; spd = "1X"
-  elseif gm == 0x16 or gm == 0x17 then
-    step = 2; spd = "1X"
-  elseif wrap_cnt == 0 and cb_spawn_f == 0 and mx_cur >= 960 and mx_cur < 2560 then
-    step = 8; spd = "4X"
   else
     step = 2; spd = "1X"
   end
@@ -1717,8 +1744,7 @@ end, emu.eventType.endFrame)
                 if in_splash:
                     splash_frames += 1
                 elif act == 4 and phase_id in phase_frames:
-                    if phase_frames[phase_id] == 0 and f"p{phase_id}" in CHAPTER_DEFS:
-                        emit_chapter(f"p{phase_id}")
+                    # ZERO mid-gameplay chapter cards! Keep one continuous, uninterrupted 1X take from Stage Start -> Boss -> MVN Wrap -> Lap 2 -> Game Over!
                     phase_frames[phase_id] += 1
 
                 cur_chunk = max(0, min(len(chunks) - 1, (mx - 256) // 64)) if (chunks and mx >= 256) else 0

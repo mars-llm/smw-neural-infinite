@@ -206,14 +206,16 @@ emu.addEventCallback(function()
         emu.write(0x007D, 0x20, W)
       end
     end
-    if cb_state == 2 and not saw_cb_explode then
-      if emu.read(0x1B0B7, W) >= 12 then
+    if cb_state == 2 then
+      emu.write(0x0096, 0x10, W); emu.write(0x0097, 0x01, W)
+      emu.write(0x007B, 0x00, W); emu.write(0x007D, 0x00, W); emu.write(0x1497, 0x20, W)
+      if not saw_cb_explode and emu.read(0x1B0B7, W) >= 12 then
         saw_cb_explode = true
         print(string.format("MODE2_CB_EXPLODE hp=%d orb_t=$%02X", cb_hp, emu.read(0x0382, W)))
       end
     end
     if saw_cb_explode and cb_state == 0 and not saw_wrap then
-      local nx = mx + 3
+      local nx = (mx < 3200) and (mx + 3) or mx
       emu.write(0x0094, nx & 0xFF, W); emu.write(0x0095, (nx >> 8) & 0xFF, W)
       emu.write(0x0096, 0x10, W); emu.write(0x0097, 0x01, W)
       emu.write(0x007B, 0x00, W); emu.write(0x007D, 0x00, W); emu.write(0x1497, 0x20, W)

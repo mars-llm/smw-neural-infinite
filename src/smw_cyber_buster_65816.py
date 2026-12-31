@@ -22,7 +22,7 @@ from __future__ import annotations
 
 # WRAM state block for Cyber-Buster Boss ($7F:B0B0..$7F:B0CF = 32 B)
 CB_STATE = 0xB0B0       # 0=inactive, 1=active, 2=exploding (8-way orbs)
-CB_HP = 0xB0B1          # 5 -> 0
+CB_HP = 0xB0B1          # 3 -> 0
 CB_X_LO = 0xB0B2        # 16-bit world X
 CB_X_HI = 0xB0B3
 CB_Y_LO = 0xB0B4        # 16-bit world Y (feet at floor=$0180 -> 24px tall top = $0168)
@@ -355,9 +355,15 @@ def emit_cyber_buster_ai_65816(a) -> None:
     a.long24(0xAF, 0x7E0094); a.op(0x38); a.abs16(0xED, CB_X_LO)
     a.op(0x18); a.imm16(0x69, 12); a.imm16(0xC9, 32); a.rel8(0xB0, "cbt_draw_body")
     a.long24(0xAF, 0x7E0096); a.op(0x38); a.abs16(0xED, CB_Y_LO)
-    a.op(0x18); a.imm16(0x69, 26); a.imm16(0xC9, 40); a.rel8(0xB0, "cbt_draw_body")
+    a.op(0x18); a.imm16(0x69, 28); a.imm16(0xC9, 42); a.rel8(0xB0, "cbt_draw_body")
+    # If Mario is above Cyber-Buster's shoulders (A < 18 => my <= CB_Y - 10), ALWAYS count as a clean head stomp!
+    a.imm16(0xC9, 18); a.rel8(0x90, "cbt_stomp_8")
     a.imm8(0xE2, 0x20)
     a.long24(0xAF, 0x7E007D); a.rel8(0xF0, "cbt_hurt_m"); a.rel8(0x30, "cbt_hurt_m")
+    a.rel8(0x80, "cbt_do_stomp")
+    a.label("cbt_stomp_8")
+    a.imm8(0xE2, 0x20)
+    a.label("cbt_do_stomp")
     # STOMP!
     a.imm8(0xA9, 0xC0); a.long24(0x8F, 0x7E007D)
     a.abs16(0xAD, CB_INVULN); a.rel8(0xD0, "cbt_draw_body8")
@@ -368,6 +374,7 @@ def emit_cyber_buster_ai_65816(a) -> None:
     a.imm8(0xA9, 0x29); a.long24(0x8F, 0x7E1DFC); a.op(0x60)
 
     a.label("cbt_hurt_m")
+    a.abs16(0xAD, CB_INVULN); a.rel8(0xD0, "cbt_draw_body8")
     a.abs16(0x20, "sub_cb_hurt_mario")
 
     # Rolled 9-tile 24x24 Cyber-Buster OAM renderer (slots 96..104 = $0380..$03A3, tiles $F5..$FD, Pal 7!)

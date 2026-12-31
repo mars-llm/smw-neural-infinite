@@ -359,7 +359,7 @@ def emit_streaming_65816(a) -> None:
     a.rel8(0xD0, "gm14_boss_smw")
     # --- Spawn MEGA-MAN-INSPIRED 24x24 CYBER-BUSTER BOSS at col 184 ($0B80, $0168)! ---
     a.imm8(0xA9, 0x01); a.abs16(0x8D, CB_STATE)
-    a.imm8(0xA9, 0x05); a.abs16(0x8D, CB_HP)
+    a.imm8(0xA9, 0x03); a.abs16(0x8D, CB_HP)
     a.imm8(0xA9, 0x80); a.abs16(0x8D, CB_X_LO)
     a.imm8(0xA9, 0x0B); a.abs16(0x8D, CB_X_HI)
     a.imm8(0xA9, 0x68); a.abs16(0x8D, CB_Y_LO)
