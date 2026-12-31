@@ -577,11 +577,12 @@ def draw_live_stage_panel(
 ) -> None:
     """Vibrant SMW-styled Live 12-Screen Stage, 192-Col Minimap & 658 B Neural Telemetry Panel."""
     s_safe = max(1, stage_cnt)
-    w_idx = ((s_safe - 1) >> 2) & 3
-    s_in_w = ((s_safe - 1) & 3) + 1
-    is_boss = (stage_cnt >= 4) and ((stage_cnt & 3) == 0)
+    wrap_cnt = max(0, chain_reason)
+    w_idx = (wrap_cnt & 3) if wrap_cnt > 0 else (((seed_u16 >> 8) ^ ((seed_u16 & 0xFF) >> 1) ^ s_safe) & 3)
+    s_in_w = wrap_cnt + 1
+    is_boss = False
     w_name = WORLD_NAMES[w_idx]
-    accent = SMW_RED if is_boss else WORLD_ACCENTS[w_idx]
+    accent = WORLD_ACCENTS[w_idx]
 
     draw_smw_box(d, x0, y0, x0 + w, y0 + h_box, fill=SMW_NAVY, border=SMW_RED if is_boss else SMW_GOLD, rivets=True)
 
@@ -598,7 +599,7 @@ def draw_live_stage_panel(
         else (88, 44, 138)
     )
     d.rounded_rectangle([x0 + 18, y0 + 14, x0 + w - 18, y0 + 50], radius=7, fill=ribbon_bg, outline=SMW_INK, width=2)
-    hdr_txt = f"WORLD {w_idx + 1}-4 · 1990 SMW BOSS!" if is_boss else f"WORLD {w_idx + 1}-{s_in_w} · {w_name}"
+    hdr_txt = f"LAP {s_in_w} · {w_name}"
     draw_outlined_text(d, (x0 + 28, y0 + 21), hdr_txt, SMW_GOLD_LIGHT if is_boss else SMW_WHITE, fbig)
     if is_boss:
         draw_pixel_sprite(d, x0 + w - 44, y0 + 20, STAR_ART, STAR_PAL, px=2)
@@ -773,23 +774,13 @@ def draw_viewport_bezels(
     bot = Image.new("RGB", (VIEW_W, 24), SMW_BLUE_BAR)
     db = ImageDraw.Draw(bot)
     db.rectangle([0, 0, VIEW_W, 1], fill=SMW_GOLD)
-    s_safe = max(1, stage_cnt)
-    w_idx = ((s_safe - 1) >> 2) & 3
-    s_in_w = ((s_safe - 1) & 3) + 1
-    if stage_cnt >= 4 and (stage_cnt & 3) == 0:
-        b_lbls = [
-            "WORLD 1-4 MID-BOSS · REZNOR FORTRESS ($0195) · NATIVE 65C816 WARP",
-            "WORLD 2-4 CASTLE BOSS · MORTON KOOPA JR. ($00CC) · NATIVE 65C816 WARP",
-            "WORLD 3-4 PIPE BOSS · WENDY / LEMMY KOOPA ($0193) · NATIVE 65C816 WARP",
-            "WORLD 4-4 FINAL BOSS · BOWSER'S ROOFTOP ($01C7) · ENDLESS LOOP",
-        ]
-        b_txt = b_lbls[w_idx & 3]
-        b_col = SMW_GOLD_LIGHT
-    elif act == 3:
+    w_idx = (end_t & 3) if end_t > 0 else (((stage_cnt >> 8) ^ ((stage_cnt & 0xFF) >> 1) ^ 1) & 3)
+    lap_no = end_t + 1
+    if act == 3:
         b_txt = "REAL 1990 SNES PPU MODE-0 SPLASH · 16x16 PIXEL-BOT GIOVANNI · 4 WORLDS AND BOSSES"
         b_col = SMW_EMERALD_LIGHT
     elif act == 4:
-        b_txt = f"WORLD {w_idx + 1}-{s_in_w} ({WORLD_NAMES[w_idx]}) · 12 SCREENS · SCREEN-12 MINI-BOSS · 0 OW BOUNCE"
+        b_txt = f"LAP {lap_no} ({WORLD_NAMES[w_idx]}) · 60-FPS STREAMING · CYBER-BUSTER v2 · 1-FRAME MVN WRAP"
         b_col = SMW_WHITE
     else:
         b_txt = "PURE CONTROLLER GLITCH (0 B ROM PATCHED) -> 658 B NEURAL NETWORK IN SNES WRAM"
@@ -818,51 +809,19 @@ def draw_viewport_bezels(
         ov_bg, ov_bd, ov_fg = (21, 128, 61), SMW_GOLD, SMW_WHITE
         ov_title = "NEURAL ENGINE LIVE!  ·  HANDING CONTROL TO PLAYER"
         ov_sub = "Live 1990 SNES PPU Splash + Pixel-Bot Giovanni — Press START to play!"
-    elif stage_cnt == 4:
-        ov_bg = SMW_RED if pulse else (153, 27, 27)
-        ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = ">> WORLD 1-4 MID-BOSS  ·  REZNOR FORTRESS ($0195) <<"
-        ov_sub = "Native 65C816 hook chains straight into the real 1990 Reznor Mid-Boss!"
-    elif stage_cnt == 8:
-        ov_bg = SMW_RED if pulse else (153, 27, 27)
-        ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = ">> WORLD 2-4 CASTLE BOSS  ·  MORTON KOOPA JR. ($00CC) <<"
-        ov_sub = "Every 4th stage (x-4) rotates real 1990 SMW Bosses — Morton Koopa Jr.!"
-    elif stage_cnt == 16:
-        ov_bg = SMW_RED if pulse else (153, 27, 27)
-        ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = ">> WORLD 4-4 FINAL BOSS  ·  BOWSER'S ROOFTOP ($01C7) <<"
-        ov_sub = "Real 1990 Bowser in his Clown Car — defeat him to loop endlessly!"
-    elif stage_cnt >= 4 and (stage_cnt & 3) == 0:
-        ov_bg = SMW_RED if pulse else (153, 27, 27)
-        ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = f">> WORLD {w_idx + 1}-4 · REAL 1990 SMW BOSS ROOM! <<"
-        ov_sub = "Every 4th stage (x-4) warps natively into a real 1990 SMW Boss Room!"
-    elif stage_cnt == 1 and (end_t > 0 or mx >= 3020):
+    elif mx >= 3020:
         ov_bg, ov_bd, ov_fg = (21, 128, 61), SMW_GOLD, SMW_GOLD_LIGHT
         ov_title = "BOSS DEFEATED!  ->  1-FRAME MVN RING-BUFFER WRAP"
-        ov_sub = "Single-frame 65C816 MVN shifts 12 screens back seamlessly (0 black screen)!"
-    elif stage_cnt == 1 and mx >= 2688:
+        ov_sub = "Single-frame 65C816 MVN shifts 12 screens back + live biome palette switch!"
+    elif mx >= 2688:
         ov_bg = SMW_RED if pulse else (185, 28, 28)
         ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = ">> SCREEN 12 BOSS ARENA (CYBER-BUSTER / CHUCK) <<"
-        ov_sub = "Every 12 screens spawns a random Boss (Cyber-Buster Easter Egg or 3-HP Chuck)!"
-    elif stage_cnt == 1 and ("6X" in spd_label or "4X" in spd_label or "3X" in spd_label):
-        ov_bg, ov_bd, ov_fg = SMW_NAVY, SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = f">> {spd_label[0]}x SWEEP  ·  12-SCREEN NEURAL LEVEL (WORLD 1-1)"
-        ov_sub = "60-FPS live background neural streaming toward Screen-12 Boss Arena..."
-    elif w_idx == 1:
-        ov_bg, ov_bd, ov_fg = (3, 105, 161), SMW_GOLD, SMW_WHITE
-        ov_title = f"WORLD {w_idx + 1}-{s_in_w} · AZURE SKY  —  NEW NEURAL BIOME"
-        ov_sub = "4 stages/world: World 2 shifts to crisp Azure Sky palette & fresh neural layout!"
-    elif w_idx == 2:
-        ov_bg, ov_bd, ov_fg = (146, 64, 14), SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = f"WORLD {w_idx + 1}-{s_in_w} · MISTY HIGHLANDS  —  NEW NEURAL BIOME"
-        ov_sub = "World 3 shifts to Misty Highlands — every seed forges a brand-new stage!"
+        ov_title = ">> SCREEN 12 BOSS ARENA · CYBER-BUSTER v2 (5 HP) <<"
+        ov_sub = "Active arena patrol · Phase-2 Enrage @ 2 HP · 5-segment Mega-Man HP bar!"
     else:
-        ov_bg, ov_bd, ov_fg = SMW_NAVY, SMW_EMERALD_LIGHT, SMW_WHITE
-        ov_title = f"WORLD {w_idx + 1}-{s_in_w} · {WORLD_NAMES[w_idx]}  ·  LIVE 658 B AI"
-        ov_sub = "12-screen neural stage forged live on 65C816 CPU — hills, pipes, coins & enemies"
+        ov_bg, ov_bd, ov_fg = SMW_NAVY, WORLD_ACCENTS[w_idx], SMW_WHITE
+        ov_title = f"LAP {lap_no} · {WORLD_NAMES[w_idx]}  ·  LIVE 658 B AI"
+        ov_sub = "12-screen neural stage forged live on 65C816 CPU — hills, fortresses, sky-islands & pipes"
 
     vp = Image.fromarray(frame_rgb[24 : OUT_H - 24, :VIEW_W, :])
     dv = ImageDraw.Draw(vp, "RGBA")
@@ -1759,10 +1718,10 @@ end, emu.eventType.endFrame)
                     canvas[:, :VIEW_W, :] = SMW_BLUE_BAR
                     y_off = (OUT_H - scaled.shape[0]) // 2
                     canvas[y_off : y_off + scaled.shape[0], :VIEW_W, :] = scaled
-                    draw_viewport_bezels(canvas, vid_idx, act, is_ace_freeze, cnt, mx, 0, spd, sum(seg_bytes), fh, fs, fxs)
+                    draw_viewport_bezels(canvas, vid_idx, act, is_ace_freeze, seed_u16, mx, int(parts[10]), spd, sum(seg_bytes), fh, fs, fxs)
 
                     hud = render_hud(
-                        vid_idx, act, in_yi2_ace, is_ace_freeze, ace_prog, cnt, seed_u16, chain_reason,
+                        vid_idx, act, in_yi2_ace, is_ace_freeze, ace_prog, cnt, seed_u16, int(parts[10]),
                         mx, btn_mask, chunks, cur_chunk, seg_bytes,
                         ft, fbig, fh, fs, fxs,
                     )

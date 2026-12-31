@@ -716,9 +716,19 @@ def build_smw_65816_payload(
     a.label("tbl_biome_bg");  a.raw([0, 1, 2, 5])
     a.label("tbl_biome_sky"); a.raw([7, 1, 2, 5])
     a.label("tbl_biome_mus"); a.raw([0x02, 0x01, 0x08, 0x06])
-    # 4 distinct BGR555 live sky backdrop colors for instant 1-frame MVN Lap biome switch:
-    # 0=Emerald Forest ($1E4A), 1=Azure Sky ($7E70), 2=Sunset Canyon ($11D8), 3=Twilight Storm ($38C4)
-    a.label("tbl_wrap_sky");  a.raw([0x4A, 0x1E, 0x70, 0x7E, 0xD8, 0x11, 0xC4, 0x38])
+    # 4 distinct 16-B BGR555 palettes (Backdrop + BG2 Sky/Clouds/Hills colors 0..7) for instant 1-frame MVN Lap switch!
+    # 0=Emerald Forest (lush green sky/canopy), 1=Azure Sky (vivid SMW blue/white),
+    # 2=Sunset Canyon (warm amber/gold), 3=Twilight Storm (deep indigo/slate)
+    a.label("tbl_wrap_pal"); a.raw([
+        # 0: Emerald Forest
+        0x4A, 0x1E, 0x86, 0x11, 0xCA, 0x1D, 0x4E, 0x26, 0xF3, 0x3A, 0x77, 0x4B, 0xFC, 0x67, 0xFF, 0x7F,
+        # 1: Azure Sky
+        0x70, 0x7E, 0x44, 0x51, 0xC8, 0x65, 0x2D, 0x72, 0x92, 0x7A, 0xF7, 0x7E, 0xFC, 0x7F, 0xFF, 0x7F,
+        # 2: Sunset Canyon
+        0xD8, 0x11, 0x2B, 0x08, 0xB2, 0x10, 0x57, 0x1D, 0xDC, 0x2E, 0x3E, 0x47, 0x9F, 0x5F, 0xFF, 0x7F,
+        # 3: Twilight Storm
+        0xC4, 0x38, 0x42, 0x20, 0xA4, 0x30, 0x07, 0x41, 0x8B, 0x51, 0xEF, 0x61, 0x54, 0x6E, 0xFF, 0x7F,
+    ])
     a.label("tbl_cb_chr");    a.raw(build_cyber_buster_chr_2bpp())
     a.label("tbl_sp_cgram");  a.raw(splash_data["cgram"])  # type: ignore[arg-type]
     a.label("tbl_sp_font");   a.raw(splash_data["font_1bpp"])  # type: ignore[arg-type]

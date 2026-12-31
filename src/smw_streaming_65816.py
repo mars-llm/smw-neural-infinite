@@ -366,6 +366,7 @@ def emit_streaming_65816(a) -> None:
     a.imm8(0xA9, 0x01); a.abs16(0x8D, CB_Y_HI)
     a.imm8(0xA2, 17)
     a.label("cb_clr_lp"); a.abs16(0x9E, CB_VY); a.op(0xCA); a.rel8(0x10, "cb_clr_lp")
+    a.abs16(0xEE, CB_CHR_DONE)                     # Preserve CB_CHR_DONE=1 across boss respawns!
     a.imm8(0xA9, 0x29); a.long24(0x8F, 0x7E1DFC)   # Boss arrival fanfare SFX!
     a.rel8(0x80, "gm14_cb_tick")
 
@@ -382,16 +383,11 @@ def emit_streaming_65816(a) -> None:
 
     # 7. Seamless 1-Frame MVN 12-Screen Ring-Buffer Wrap ONLY when L1 Cam ($1B, $1463) & Mario ($95) >= 12!
     #    Guarantees L1 Cam (-12) & L2 Cam (-6) NEVER underflow to $FF AND Screen 11 is off-screen!
-    a.long24(0xAF, 0x7E0095); a.imm8(0xC9, 12); a.rel8(0xB0, "gm14_chk_c1")
-    a.rel16(0x82, "gm14_done")
-    a.label("gm14_chk_c1")
-    a.long24(0xAF, 0x7E001B); a.imm8(0xC9, 12); a.rel8(0xB0, "gm14_chk_c2")
-    a.rel16(0x82, "gm14_done")
-    a.label("gm14_chk_c2")
-    a.long24(0xAF, 0x7E1463); a.imm8(0xC9, 12); a.rel8(0xB0, "gm14_chk_gen")
-    a.rel16(0x82, "gm14_done")
-    a.label("gm14_chk_gen")
+    a.long24(0xAF, 0x7E0095); a.imm8(0xC9, 12); a.rel8(0x90, "gm14_nw")
+    a.long24(0xAF, 0x7E001B); a.imm8(0xC9, 12); a.rel8(0x90, "gm14_nw")
+    a.long24(0xAF, 0x7E1463); a.imm8(0xC9, 12); a.rel8(0x90, "gm14_nw")
     a.abs16(0xAD, ST_GEN_COL); a.imm8(0xC9, 224); a.rel8(0xB0, "gm14_do_wrap")
+    a.label("gm14_nw")
     a.rel16(0x82, "gm14_done")
     a.label("gm14_do_wrap")
 
@@ -426,13 +422,11 @@ def emit_streaming_65816(a) -> None:
     a.label("wr_spr_ok"); a.long24(0x9F, 0x7E14E0)
     a.label("wr_spr_nx"); a.op(0xCA); a.rel8(0x10, "wr_spr_lp")
 
-    # Shift Cyber-Buster Boss & active Plasma Buster shots (clear if off-screen < 12)
+    # Shift Cyber-Buster Boss (despawn if off-screen < 12)
     a.abs16(0xAD, CB_STATE); a.rel8(0xF0, "wr_cur")
     a.abs16(0xAD, CB_X_HI); a.op(0x38); a.imm8(0xE9, 12); a.rel8(0xB0, "wr_cb_ok")
     a.abs16(0x9C, CB_STATE); a.rel8(0x80, "wr_cur")
     a.label("wr_cb_ok"); a.abs16(0x8D, CB_X_HI)
-    for sh_off in (0, 4, 8):
-        a.abs16(0x9C, CB_SHOTS + sh_off)           # Clear old-lap shots cleanly on wrap
 
     # Update streaming cursors & lap counter!
     a.label("wr_cur")
@@ -442,20 +436,22 @@ def emit_streaming_65816(a) -> None:
     a.label("wr_sp_ok"); a.abs16(0x8D, ST_LAST_SP_COL)
     a.abs16(0x9C, ST_BOSS_SPAWNED)
     a.abs16(0xEE, ST_WRAP_CNT)
-    # Show total 12-screen laps on SMW HUD Bonus Stars ($0F48)!
-    a.abs16(0xAD, ST_WRAP_CNT); a.imm8(0xC9, 99); a.rel8(0x90, "wr_hud")
-    a.imm8(0xA9, 99)
-    a.label("wr_hud"); a.long24(0x8F, 0x7E0F48)
-    # Keep level timer topped up to 400 so player NEVER dies to SMW's 400s clock in endless run!
-    a.imm8(0xA9, 0x04); a.long24(0x8F, 0x7E0F31)
-    a.imm8(0xA9, 0x00); a.long24(0x8F, 0x7E0F32); a.long24(0x8F, 0x7E0F33)
-    # Live 1-Frame Lap Biome Shift: switch SMW backdrop sky color ($7E:0701/$0702) & music ($1DFB) for the new Lap!
+    a.abs16(0xAD, ST_WRAP_CNT); a.long24(0x8F, 0x7E0F48)  # SMW HUD Bonus Stars = Laps!
+    # Live 1-Frame Lap Biome Shift: switch music + write full 16-B BGR555 Sky/Cloud Palette to Hardware CGRAM ($00 & $10) in VBlank!
     a.abs16(0xAD, ST_WRAP_CNT); a.imm8(0x29, 0x03); a.op(0xAA)
     a.long24(0xBF, "tbl_biome_mus"); a.long24(0x8F, 0x7E1DFB)
-    a.op(0x8A); a.op(0x0A); a.op(0xAA)             # X = biome_idx * 2
-    a.long24(0xBF, "tbl_wrap_sky"); a.long24(0x8F, 0x7E0701)
-    a.op(0xE8)
-    a.long24(0xBF, "tbl_wrap_sky"); a.long24(0x8F, 0x7E0702)
+    a.op(0x8A); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.abs16(0x8D, ST_TMP)  # ST_TMP = biome * 16
+    a.imm8(0xA9, 0x04); a.long24(0x8F, 0x7E0F31)
+    a.label("wr_vbl")
+    a.long24(0xAF, 0x004212); a.rel8(0x10, "wr_vbl")
+    a.imm8(0xA9, 0x00)                                                      # Pass 1: CGADD=$00, Pass 2: CGADD=$10
+    a.label("wr_cg_pass")
+    a.op(0x48); a.long24(0x8F, 0x002121)
+    a.abs16(0xAE, ST_TMP); a.imm8(0xA0, 16)
+    a.label("wr_cg_lp")
+    a.long24(0xBF, "tbl_wrap_pal"); a.long24(0x8F, 0x002122)
+    a.op(0xE8); a.op(0x88); a.rel8(0xD0, "wr_cg_lp")
+    a.op(0x68); a.op(0x18); a.imm8(0x69, 0x10); a.imm8(0xC9, 0x20); a.rel8(0xD0, "wr_cg_pass")
 
     a.label("gm14_done")
     a.rel16(0x82, "gm14_exit")
