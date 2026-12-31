@@ -1209,7 +1209,7 @@ emu.addMemoryCallback(function()
   end
 end, emu.callbackType.exec, 0x009F6F, 0x009F6F)
 
--- 4. 60-FPS SEAMLESS STREAMING + 1-FRAME MVN WRAP + CYBER-BUSTER BOSS: Hook $00:8075 post-GM$14!
+-- 4. 60-FPS SEAMLESS STREAMING + 1-FRAME MVN WRAP + 32x32 BATTLE MECH BOSS: Hook $00:8075 post-GM$14!
 emu.addMemoryCallback(function()
   if neural_active and has_wram_magic() and emu.read(0x0100, W) == 0x14 and emu.read(0x13BF, W) == 0x2A then
     if in_stream_hook then in_stream_hook = false; return end

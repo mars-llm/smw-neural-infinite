@@ -9,7 +9,7 @@ Runs once per frame at the end of GM $14 (after stock SMW gameplay & OAM clear):
   3. Single-column Pass-2 guardrail + live Map16 write into $7E:C800/$7F:C800 (rows 15..26).
   4. Dynamic SMW sprite spawning (~14 cols ahead of Mario) from neural CLS_ENEMY cells.
   5. Random Boss every 12 screens (col 184, solid arena cols 174..191):
-       - boss_kind == 0: Clean-room Mega-Man-inspired 'CYBER-BUSTER' Boss (5 HP, 3-shot plasma, 8-way orbs!)
+       - boss_kind == 0: 100% Original 32x32 Armored Battle Mech Boss (6 HP, Rail-Cannon + Jump-Jet salvos, 16-orb Reactor Meltdown!)
        - boss_kind == 1..3: Native 3-HP SMW Boss Chucks ($92 Chargin', $95 Bouncin', $91 Puntin')
   6. Seamless 1-frame MVN 12-screen ring-buffer wrap when Mario reaches Screen 12 ($95 >= 12):
        - Copies Map16 Screens 12..15 -> 0..3 ($7E/$7F) & ST_GRID cols 192..255 -> 0..63
@@ -355,11 +355,11 @@ def emit_streaming_65816(a) -> None:
     a.abs16(0xAD, ST_BOSS_SPAWNED); a.rel8(0xD0, "gm14_cb_tick")
     a.abs16(0xAD, ST_TMP); a.imm8(0xC9, 168); a.rel8(0x90, "gm14_cb_tick")
     a.abs16(0xEE, ST_BOSS_SPAWNED)
-    # Pick random boss (0 = CYBER-BUSTER Easter Egg, 1..3 = 3-HP SMW Boss Chucks!)
+    # Pick random boss (0 = 32x32 Armored Battle Mech, 1..3 = 3-HP SMW Boss Chucks!)
     a.abs16(0xAD, ST_LFSR_LO); a.abs16(0x4D, ST_WRAP_CNT); a.imm8(0x29, 0x03)
     a.abs16(0x8D, ST_LAST_BOSS)
     a.rel8(0xD0, "gm14_boss_smw")
-    # --- Spawn MASSIVE 32x32 CYBER-BUSTER v4 MEGA-BOSS dropping from the sky (Y=$00 -> $60, 6 HP)! ---
+    # --- Spawn 32x32 ARMORED BATTLE MECH BOSS dropping from the sky (Y=$00 -> $60, 6 HP)! ---
     a.imm8(0xA2, 5)
     a.label("cb_ini_lp"); a.long24(0xBF, "tbl_cb_init"); a.abs16(0x9D, CB_STATE); a.op(0xCA); a.rel8(0x10, "cb_ini_lp")
     a.imm8(0xA2, 17)

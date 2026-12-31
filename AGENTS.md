@@ -58,7 +58,7 @@ Physical SNES-001 console verification has not yet been performed; all live capt
 
 ## 4. Strict Clean-Room & Legal Hygiene
 
-- **NEVER** commit ROM files (`.sfc`, `.smc`, `.swc`, `.fig`), binary patches (`.ips`, `.bps`, `.ups`, `.xdelta`), save states, emulator captures containing Nintendo/Capcom graphics/video (`roms/*.mp4`, `roms/*.png`), or any copyrighted data.
+- **NEVER** commit ROM files (`.sfc`, `.smc`, `.swc`, `.fig`), binary patches (`.ips`, `.bps`, `.ups`, `.xdelta`), save states, emulator captures containing copyrighted graphics/video (`roms/*.mp4`, `roms/*.png`), or any copyrighted data.
 - Every tracked source file MUST carry the `SPDX-License-Identifier: MIT` header and pass `scripts/check_clean_room.py` (`roms_tracked=0`).
 - Keep third-party attributions accurate in `THIRD_PARTY_NOTICES.md`.
 
