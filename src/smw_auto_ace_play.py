@@ -137,10 +137,30 @@ emu.addMemoryCallback(function(addr)
   end
 end, emu.callbackType.exec, 0x004A15, 0x004A15)
 
--- 2. Invoke $7F:9C00 65C816 Neural Engine + SMW-Style Splash at GameMode $12 ($00:A59C, YI2 $13BF==$2A only!)
+-- 2. Invoke $7F:9A7C 65C816 Neural Engine + SMW-Style Splash at GameMode $12 ($00:A59C, YI2 $13BF==$2A only!)
+local function has_wram_magic()
+  return emu.read(0x1B003, W) == 0x53 and emu.read(0x1B004, W) == 0x4D
+     and emu.read(0x1B007, W) == 0x57 and emu.read(0x1B008, W) == 0x33
+end
+
+emu.addEventCallback(function()
+  neural_active = false
+  ace_done = false
+  in_yi2_ace = false
+  player_handed_over = false
+  poll_idx = 0
+  ow_f = 0
+  f = 0
+end, emu.eventType.reset)
+
 local armed_for_gm12 = true
 emu.addMemoryCallback(function(addr)
   if neural_active and armed_for_gm12 and emu.read(0x13BF, W) == 0x2A then
+    -- Verify payload entry opcode ($08 = PHP) is still intact in WRAM before hijacking PC
+    if emu.read(0x10000 + CODE_PC, W) ~= 0x08 then
+      neural_active = false
+      return
+    end
     armed_for_gm12 = false
     local st = emu.getState()
     local sp = st["cpu.sp"]
@@ -162,8 +182,7 @@ local function run_endless_hook()
      and emu.read(0x0DBE, W) ~= 0xFF
      and emu.read(0x1B002, W) >= 1
      and emu.read(0x13BF, W) == 0x2A
-     and emu.read(0x1B003, W) == 0x53 and emu.read(0x1B004, W) == 0x4D
-     and emu.read(0x1B007, W) == 0x57 and emu.read(0x1B008, W) == 0x33 then
+     and has_wram_magic() then
     local st = emu.getState()
     local sp = st["cpu.sp"]
     emu.write(sp,     0x00, W)
@@ -175,10 +194,10 @@ end
 emu.addMemoryCallback(run_endless_hook, emu.callbackType.exec, 0x009F6F, 0x009F6F)
 
 -- 4. 60-FPS SEAMLESS STREAMING + 12-SCREEN MVN WRAP + CYBER-BUSTER BOSS:
---    Hook $00:8075 (immediately after JSR $9322 finishes GM $14) when $0100 == $14 (re-entrancy guarded!).
+--    Hook $00:8075 (immediately after JSR $9322 finishes GM $14) when $0100 == $14 (re-entrancy + magic guarded!).
 local in_stream_hook = false
 emu.addMemoryCallback(function()
-  if neural_active and emu.read(0x0100, W) == 0x14 and emu.read(0x13BF, W) == 0x2A then
+  if neural_active and emu.read(0x0100, W) == 0x14 and emu.read(0x13BF, W) == 0x2A and has_wram_magic() then
     if in_stream_hook then
       in_stream_hook = false
       return
@@ -250,8 +269,8 @@ def main() -> None:
     if args.rom is None:
         parser.error("Provide --rom or --emit-lua.")
 
-    if not args.mesen.exists():
-        raise SystemExit(f"ERROR: Mesen 2 binary not found at {args.mesen} (pass --mesen /path/to/Mesen).")
+    if not (args.mesen.is_file() and os.access(args.mesen, os.X_OK)):
+        raise SystemExit(f"ERROR: Mesen 2 binary not found or not executable at {args.mesen} (pass --mesen /path/to/Mesen).")
     with tempfile.TemporaryDirectory(prefix="smw_ace_play_") as td:
         tdir = Path(td)
         clean_rom = normalize_stock_smw_rom(args.rom, tdir / "smw_headerless_clean.sfc")

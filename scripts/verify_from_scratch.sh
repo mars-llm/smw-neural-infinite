@@ -75,9 +75,17 @@ if [[ -f "$ROM_PATH" ]]; then
   if command -v node >/dev/null 2>&1; then
     "$PYTHON" -c '
 import json, numpy as np
-from src.train_smw_neural import rollout_stage_exact
+from src.train_smw_neural import rollout_stage_exact, check_stage_playable, check_pipe_integrity
 d = np.load("weights/smw_neural_658b.npz")
 w1, b1, w2, b2 = d["w1"].astype(np.int32), d["b1"].astype(np.int32), d["w2"].astype(np.int32), d["b2"].astype(np.int32)
+bfs_ok = pipe_ok = 0
+for i in range(32):
+    s = (0x1990 + i * 0x1337) & 0xFFFF or 1
+    _, rep, _, _ = rollout_stage_exact(s, w1, b1, w2, b2)
+    bfs_ok += int(check_stage_playable(rep, big_mario=True))
+    pipe_ok += int(check_pipe_integrity(rep))
+if bfs_ok != 32 or pipe_ok != 32:
+    raise SystemExit(f"FAIL: 65C816 streaming guardrail 32-seed Big-Mario BFS={bfs_ok}/32, Pipe={pipe_ok}/32!")
 out = {}
 for s in (0x1939, 0x12AB, 0x4D57):
     _, rep, _, _ = rollout_stage_exact(s, w1, b1, w2, b2)
@@ -111,7 +119,7 @@ for (const [k, pyGrid] of Object.entries(pyStages)) {
   if (JSON.stringify(jsGrid) !== JSON.stringify(pyGrid)) throw new Error("JS 192-col stage != Python for " + k);
   totalCells += pyGrid.length * pyGrid[0].length;
 }
-console.log(`PASS: Browser JS (patchSmwBytes + double-patch guard + full ${totalCells}-cell 3-seed Normal+Boss 192-col neural rollout) <-> Python 0-diff parity!`);
+console.log(`PASS: Browser JS (patchSmwBytes + double-patch guard + full ${totalCells}-cell 3-seed streaming 192-col neural rollout + 32/32 Big-Mario BFS) <-> Python 0-diff parity!`);
 JS
   else
     echo "SKIP: node not found — skipped browser JS <-> Python SMW2 parity check."
@@ -129,7 +137,8 @@ local f, ow_f = 0, 0
 local gm12_start, gm14_start = 0, 0
 local boot_frames = 0
 local saw_cb_active, saw_cb_shot, saw_cb_explode = false, false, false
-local saw_wrap, saw_gameover, forced_cb_seed, triggered_go = false, false, false, false
+local saw_wrap, saw_respawn, saw_gameover, forced_cb_seed, triggered_resp, triggered_go = false, false, false, false, false, false
+local resp_wait_f = 0
 local max_gen_col = 0
 
 emu.addEventCallback(function()
@@ -193,7 +202,7 @@ emu.addEventCallback(function()
     end
     if saw_cb_active and cb_state == 1 and emu.read(0x1B0BC, W) ~= 0 and not saw_cb_shot then
       saw_cb_shot = true
-      print(string.format("MODE2_CB_LIVE body_t=$%02X shot_t=$%02X", emu.read(0x0382, W), emu.read(0x0392, W)))
+      print(string.format("MODE2_CB_LIVE body_t=$%02X shot_t=$%02X hp_t=$%02X", emu.read(0x0382, W), emu.read(0x0392, W), emu.read(0x03A2, W)))
     end
     if saw_cb_shot and cb_state == 1 then
       emu.write(0x1497, 0x20, W)
@@ -224,7 +233,16 @@ emu.addEventCallback(function()
       saw_wrap = true
       print(string.format("MODE2_MVN_WRAP wrap_cnt=%d mx=%d gen_col=%d boss_sp=%d", wrap_cnt, mx, gen_col, boss_sp))
     end
-    if saw_wrap and not triggered_go then
+    if saw_wrap and not triggered_resp then
+      -- Test authentic non-zero-life gm0b_respawn (lives=4 -> 3, preserves ST_WRAP_CNT=1!)
+      triggered_resp = true
+      resp_wait_f = f
+      emu.write(0x0019, 0x00, W); emu.write(0x1497, 0x00, W)
+      emu.write(0x0071, 0x09, W); emu.write(0x1496, 0x30, W)
+    elseif triggered_resp and not saw_respawn and (f - resp_wait_f) > 80 and emu.read(0x0071, W) == 0 and lives == 3 then
+      saw_respawn = true
+      print(string.format("MODE2_RESPAWN lives=%d wrap_cnt=%d gen_col=%d", lives, wrap_cnt, gen_col))
+    elseif saw_respawn and not triggered_go then
       triggered_go = true
       emu.write(0x0DBE, 0x00, W); emu.write(0x0019, 0x00, W)
       emu.write(0x1497, 0x00, W); emu.write(0x0071, 0x09, W); emu.write(0x1496, 0x30, W)
@@ -251,21 +269,23 @@ with tempfile.TemporaryDirectory(prefix="smw_stage5_") as td:
         raise RuntimeError(f"Mesen exited {r.returncode}")
     seen = {}
     for ln in r.stdout.splitlines():
-        for tag in ("MODE2_BOOT", "MODE2_CB_SPAWN", "MODE2_CB_LIVE", "MODE2_CB_EXPLODE", "MODE2_MVN_WRAP", "MODE2_GAMEOVER"):
+        for tag in ("MODE2_BOOT", "MODE2_CB_SPAWN", "MODE2_CB_LIVE", "MODE2_CB_EXPLODE", "MODE2_MVN_WRAP", "MODE2_RESPAWN", "MODE2_GAMEOVER"):
             if ln.startswith(tag + " "):
                 seen[tag] = ln
                 print("  PASS: " + ln)
-    required = ("MODE2_BOOT", "MODE2_CB_SPAWN", "MODE2_CB_LIVE", "MODE2_CB_EXPLODE", "MODE2_MVN_WRAP", "MODE2_GAMEOVER")
+    required = ("MODE2_BOOT", "MODE2_CB_SPAWN", "MODE2_CB_LIVE", "MODE2_CB_EXPLODE", "MODE2_MVN_WRAP", "MODE2_RESPAWN", "MODE2_GAMEOVER")
     missing = [k for k in required if k not in seen]
     if missing:
         raise RuntimeError(f"Mode 2 streaming verification missing checks: {missing}")
     if "db0=$00" not in seen["MODE2_BOOT"] or "gen_col=48" not in seen["MODE2_BOOT"]:
         raise RuntimeError("Bad MODE2_BOOT state: " + seen["MODE2_BOOT"])
-    if "body_t=$E0" not in seen["MODE2_CB_LIVE"] or "shot_t=$FE" not in seen["MODE2_CB_LIVE"]:
+    if "body_t=$E0" not in seen["MODE2_CB_LIVE"] or "shot_t=$FE" not in seen["MODE2_CB_LIVE"] or "hp_t=$FF" not in seen["MODE2_CB_LIVE"]:
         raise RuntimeError("Bad Cyber-Buster OAM: " + seen["MODE2_CB_LIVE"])
     if "orb_t=$FF" not in seen["MODE2_CB_EXPLODE"]:
         raise RuntimeError("Bad Cyber-Buster explosion OAM: " + seen["MODE2_CB_EXPLODE"])
-    print("PASS: Mode 2 60-FPS Seamless Streaming + Cyber-Buster Easter Egg Boss + 1-Frame MVN 12-Screen Wrap + Real Game Over verified live in Mesen 2!")
+    if "lives=3" not in seen["MODE2_RESPAWN"] or "wrap_cnt=1" not in seen["MODE2_RESPAWN"]:
+        raise RuntimeError("Bad MODE2_RESPAWN state: " + seen["MODE2_RESPAWN"])
+    print("PASS: Mode 2 60-FPS Seamless Streaming + 32x32 Cyber-Buster v4 + 1-Frame MVN Wrap + Non-Zero-Life Respawn + Real Game Over verified live in Mesen 2!")
 PY
     if [[ "$STAGE5_OK" -eq 1 ]]; then
       PASSED=$((PASSED + 1))

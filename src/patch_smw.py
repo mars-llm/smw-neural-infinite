@@ -79,16 +79,17 @@ def strip_smc_header(raw: bytes) -> tuple[bytes, bool]:
     return raw, False
 
 
-def find_ff_cave(data: bytes, start: int, end: int, min_len: int) -> int | None:
-    """Find the first contiguous run of >= min_len 0xFF bytes in data[start:end]."""
+def find_ff_cave(data: bytes, start: int, end: int, min_len: int, guard: int = 16) -> int | None:
+    """Find a contiguous run of >= min_len + guard 0xFF bytes and tail-align to preserve leading 0xFF sentinels."""
     i = start
+    need = min_len + guard
     while i < end:
         if data[i] == 0xFF:
             j = i
             while j < end and data[j] == 0xFF:
                 j += 1
-            if j - i >= min_len:
-                return i
+            if j - i >= need:
+                return j - min_len
             i = j
         else:
             i += 1
@@ -160,7 +161,7 @@ def discover_smw_layout(rom: bytes, code_len: int, data_len: int) -> SMWRomLayou
     if bank0[pref_off : pref_off + 24] == b"\xFF" * 24:
         tramp_off = pref_off
     else:
-        found = find_ff_cave(bank0, 0x0000, 0x7FB0, 24)
+        found = find_ff_cave(bank0, 0x0000, 0x7FB0, 24, guard=4)
         if found is None:
             raise ValueError("No >= 24 B unused $FF cave found in Bank $00")
         tramp_off = found

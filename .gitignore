@@ -13,9 +13,19 @@
 *.mst
 *.spc
 *.png
+*.jpg
+*.jpeg
+*.gif
 *.mp4
+*.mov
+*.webm
 *.zip
 *.7z
+*.rar
+*.tar
+*.gz
+*.bz2
+*.xz
 roms/
 dumps/
 

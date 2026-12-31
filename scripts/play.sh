@@ -60,6 +60,12 @@ if [[ "$MODE" == "web" ]]; then
     echo "Usage: ./scripts/play.sh --web [--rebuild-web] (select your ROM inside the browser UI)" >&2
     exit 1
   fi
+  if [[ "$REBUILD_WEB" -eq 1 || ! -f "$REPO_ROOT/web/smw_patch_payload.bin" || ! -f "$REPO_ROOT/web/smw_auto_ace_mesen.lua" ]]; then
+    if ! "$PY" -c "import numpy" >/dev/null 2>&1; then
+      echo "Error: Python ($PY) is missing 'numpy'. Run: python3 -m venv venv && ./venv/bin/pip install -r requirements.txt" >&2
+      exit 1
+    fi
+  fi
   if [[ "$REBUILD_WEB" -eq 1 || ! -f "$REPO_ROOT/web/smw_patch_payload.bin" ]]; then
     "$PY" "$REPO_ROOT/src/patch_smw.py" --emit-patch-bundle "$REPO_ROOT/web/smw_patch_payload.bin"
   fi

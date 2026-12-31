@@ -10,11 +10,71 @@
     let zMicro = 0;
     let zMacro = (lfsr >> 8) & 3;
     const cols = 192;
-    const grid = Array.from({ length: 10 }, () => new Uint8Array(cols));
+    const grid = Array.from({ length: 10 }, () => new Uint8Array(cols + 2));
     const x = new Uint8Array(16);
     const h = new Uint8Array(24);
+    let pitRun = 0;
+    const isSolid = (t) => t !== 0 && t !== 6 && t !== 9;
 
-    for (let col = 0; col < cols; col++) {
+    function commitColStreaming(c) {
+      if (c < 2 || (c >= 174 && c < 192)) {
+        for (let r = 0; r < 9; r++) grid[r][c] = 0;
+        grid[9][c] = 1;
+        if (c === 177) grid[5][c] = 4;
+        return;
+      }
+      for (let r = 0; r < 9; r++) {
+        const t = grid[r][c];
+        if (t === 7) {
+          if (r < 5 || c === 173 || c >= 253 || (c > 0 && grid[8][c - 1] === 7)) {
+            grid[r][c] = 0;
+          } else {
+            grid[r][c + 1] = 8;
+            if (grid[r - 1][c] !== 7) {
+              grid[r - 1][c] = 0;
+              grid[r - 2][c] = 0;
+              grid[r - 1][c + 1] = 0;
+              grid[r - 2][c + 1] = 0;
+            }
+            if (r < 8) {
+              grid[r + 1][c] = 7;
+              grid[r + 1][c + 1] = 8;
+            }
+          }
+        } else if (t === 8) {
+          if (c === 0 || grid[r][c - 1] !== 7) grid[r][c] = 0;
+        } else if (t === 1) {
+          if (r < 6 || grid[r + 1][c] === 7 || grid[r + 1][c] === 8) grid[r][c] = 0;
+          else grid[r + 1][c] = 1;
+        }
+      }
+      if (grid[9][c] === 1) {
+        pitRun = 0;
+      } else {
+        const mustSolid =
+          pitRun >= 2 ||
+          grid[8][c] === 7 || grid[8][c] === 8 ||
+          grid[8][c + 1] === 7 || grid[8][c + 1] === 8 ||
+          (c > 0 && (grid[8][c - 1] === 7 || grid[8][c - 1] === 8));
+        if (mustSolid) {
+          grid[9][c] = 1;
+          pitRun = 0;
+        } else {
+          grid[6][c] = 0; grid[7][c] = 0; grid[8][c] = 0; grid[9][c] = 0;
+          pitRun++;
+        }
+      }
+      if (isSolid(grid[7][c])) {
+        grid[4][c] = 0;
+        if (grid[5][c] !== 7 && grid[5][c] !== 8) grid[5][c] = 0;
+      }
+      if (isSolid(grid[6][c])) {
+        grid[3][c] = 0;
+        grid[4][c] = 0;
+      }
+    }
+
+    for (let col = 0; col <= cols; col++) {
       const lsb = lfsr & 1;
       lfsr = (lfsr >> 1) ^ (lsb ? 0xb400 : 0);
       if (col === 0 || (lfsr & 4) === 0) zMicro = lfsr & 3;
@@ -49,108 +109,9 @@
         }
         grid[r][col] = bestC;
       }
+      if (col > 0) commitColStreaming(col - 1);
     }
-
-    // Exact production 192-column Pass-2 guardrail (bit-identical to train_smw_neural.py / 65C816)
-    const isSolid = (t) => t >= 1 && t <= 5;
-    for (const col of [0, 1, cols - 2, cols - 1]) {
-      for (let r = 0; r < 9; r++) grid[r][col] = 0;
-    }
-    const pwrCols = [179];
-    const spwCols = [184];
-    for (const col of [...pwrCols, ...spwCols]) {
-      for (const nc of [col - 1, col + 1]) {
-        for (let r = 0; r < 9; r++) if (grid[r][nc] === 7) grid[r][nc] = 0;
-      }
-      for (const r of [4, 6, 7]) grid[r][col] = 0;
-      if (pwrCols.includes(col)) {
-        grid[5][col] = 4;
-        grid[8][col] = 0;
-      } else {
-        grid[8][col] = 9;
-      }
-    }
-    for (let col = 0; col < cols; col++) {
-      const prevHasPipe = col > 0 && grid[8][col - 1] === 7;
-      for (let r = 0; r < 9; r++) {
-        const t = grid[r][col];
-        if (t === 7) {
-          if (prevHasPipe || col >= cols - 3) {
-            grid[r][col] = 0;
-          } else {
-            grid[r][col + 1] = 8;
-            if (r > 0 && grid[r - 1][col] !== 7) {
-              for (const dc of [-1, 0, 1]) {
-                const tc = col + dc;
-                if (tc >= 0 && tc < cols) {
-                  for (const hr of [r - 1, r - 2]) {
-                    if (hr >= 0) {
-                      const ht = grid[hr][tc];
-                      if (ht !== 0 && ht !== 6 && ht !== 7 && ht !== 8) grid[hr][tc] = 0;
-                    }
-                  }
-                }
-              }
-            }
-            if (r + 1 < 9) {
-              grid[r + 1][col] = 7;
-              grid[r + 1][col + 1] = 8;
-            }
-          }
-        } else if (t === 8 && (col === 0 || grid[r][col - 1] !== 7)) {
-          grid[r][col] = 0;
-        }
-      }
-    }
-    for (let col = 2; col < cols - 2; col++) {
-      const r8s = isSolid(grid[8][col]) || grid[8][col] === 7 || grid[8][col] === 8;
-      const r7s = isSolid(grid[7][col]) || grid[7][col] === 7 || grid[7][col] === 8;
-      if (r8s && r7s) {
-        if (isSolid(grid[4][col])) grid[4][col] = 0;
-        if (isSolid(grid[5][col])) grid[5][col] = 0;
-      }
-      if (isSolid(grid[4][col]) && isSolid(grid[5][col])) grid[4][col] = 0;
-    }
-    for (let col = 2; col < cols - 2; col++) {
-      const hasPipe = grid[8][col] === 7 || grid[8][col] === 8;
-      for (let r = 0; r < 9; r++) {
-        if (grid[r][col] === 1) {
-          if (hasPipe || r <= 5) grid[r][col] = 0;
-          else grid[r + 1][col] = 1;
-        }
-      }
-    }
-    for (let col = 2; col < cols - 2; col++) {
-      for (let r = 6; r < 9; r++) {
-        if (grid[r][col] === 1 && grid[r][col - 1] !== 1 && grid[r][col + 1] !== 1) {
-          grid[r][col] = 5;
-        }
-      }
-    }
-    const isSol = (v) => v >= 1 && v <= 8 && v !== 6;
-    let pitRun = 0;
-    for (let col = 0; col < cols; col++) {
-      const mustSolid =
-        col < 2 || col >= 178 ||
-        grid[8][col] === 7 || grid[8][col] === 8 ||
-        (col > 0 && isSol(grid[8][col - 1])) ||
-        (col + 1 < cols && isSol(grid[8][col + 1])) ||
-        pitRun >= 2;
-      if (grid[9][col] !== 1) {
-        if (mustSolid) {
-          grid[9][col] = 1;
-          pitRun = 0;
-        } else {
-          grid[9][col] = 0;
-          if (isSol(grid[6][col])) grid[6][col] = 0;
-          if (isSol(grid[7][col])) grid[7][col] = 0;
-          pitRun++;
-        }
-      } else {
-        pitRun = 0;
-      }
-    }
-    return grid;
+    return grid.map((row) => row.subarray(0, cols));
   }
 
   function parseBundle(buf) {
@@ -207,13 +168,14 @@
     };
   }
 
-  function findFfCave(bytes, start, end, minLen) {
+  function findFfCave(bytes, start, end, minLen, guard = 16) {
     let i = start;
+    const need = minLen + guard;
     while (i < end) {
       if (bytes[i] === 0xff) {
         let j = i;
         while (j < end && bytes[j] === 0xff) j++;
-        if (j - i >= minLen) return i;
+        if (j - i >= need) return j - minLen;
         i = j;
       } else {
         i++;
@@ -287,7 +249,7 @@
     let prefOk = true;
     for (let k = 0; k < 24; k++) if (raw[trampOff + k] !== 0xff) { prefOk = false; break; }
     if (!prefOk) {
-      trampOff = findFfCave(raw, 0x0000, 0x7fb0, 24);
+      trampOff = findFfCave(raw, 0x0000, 0x7fb0, 24, 4);
       if (trampOff < 0) throw new Error("No >= 24 B unused $FF cave found in Bank $00.");
     }
 

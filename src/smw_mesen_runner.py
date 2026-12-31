@@ -39,13 +39,19 @@ except ImportError:
     )
 
 
-def verify_smw_usa_rom(rom_path: Path) -> None:
+def verify_smw_usa_rom(rom_path: Path, tmp_dir: Path) -> Path:
     raw = rom_path.read_bytes()
+    if len(raw) == spec.SMW_ROM_SIZE + 512:
+        raw = raw[512:]
+        out = tmp_dir / "smw_headerless.sfc"
+        out.write_bytes(raw)
+        rom_path = out
     if len(raw) != spec.SMW_ROM_SIZE:
-        raise SystemExit(f"Expected {spec.SMW_ROM_SIZE:,} B headerless SMW (USA) ROM, got {len(raw):,} B")
+        raise SystemExit(f"Expected {spec.SMW_ROM_SIZE:,} B (.sfc) or {spec.SMW_ROM_SIZE + 512:,} B (.smc) SMW (USA) ROM, got {len(raw):,} B")
     sha1 = hashlib.sha1(raw).hexdigest()
     if sha1 != spec.SMW_USA_SHA1:
         raise SystemExit(f"ROM SHA-1 mismatch: got {sha1}, expected {spec.SMW_USA_SHA1}")
+    return rom_path
 
 
 def generate_mesen_smw_lua(payload_bytes: bytes, origin_24: int, gm14_pc: int, max_frames: int = 4500) -> str:
@@ -126,7 +132,7 @@ emu.addEventCallback(function()
     local dt = f - ow_f
     if dt >= 20 and dt < 65 then inp.right = true
     elseif dt >= 90 and (dt % 16) < 4 then inp.a = true; inp.b = true end
-  elseif gm == 0x12 and stages >= 1 then
+  elseif gm == 0x12 then
     if (f % 8) < 4 then inp.start = true end
   end
   emu.setInput(inp, 0)
@@ -141,8 +147,8 @@ emu.addMemoryCallback(function()
       for i = 1, #PAYLOAD do
         emu.write(WRAM_OFF + (i - 1), PAYLOAD[i], W)
       end
-      -- Skip interactive splash button-wait in headless verifier so boot cycles measure pure 3-screen forge!
-      emu.write(0x1B009, 1, W)
+      -- Skip interactive splash wait on subsequent boots via ST_SPLASH_DONE ($7F:B055)
+      emu.write(0x1B055, 1, W)
       print(string.format("SMW_WRAM_LOAD f=%d addr=$%02X:%04X bytes=%d", f, ORIGIN_K, ORIGIN_PC, #PAYLOAD))
     end
     armed_for_gm12 = false
@@ -231,22 +237,27 @@ def main() -> None:
     parser.add_argument("--mesen", type=Path, default=Path("/Applications/Mesen.app/Contents/MacOS/Mesen"))
     args = parser.parse_args()
 
-    verify_smw_usa_rom(args.rom)
-    payload = build_smw_65816_payload(origin_24=spec.SMW_WRAM_CODE_BASE)
-    lua_src = generate_mesen_smw_lua(
-        payload.code_and_data, payload.origin_24, payload.labels["gm14_stream_hook"]
-    )
-
     with tempfile.TemporaryDirectory(prefix="smw_mode1_") as td:
-        lua_path = Path(td) / "verify_mode1.lua"
+        tdir = Path(td)
+        clean_rom = verify_smw_usa_rom(args.rom, tdir)
+        payload = build_smw_65816_payload(origin_24=spec.SMW_WRAM_CODE_BASE)
+        lua_src = generate_mesen_smw_lua(
+            payload.code_and_data, payload.origin_24, payload.labels["gm14_stream_hook"]
+        )
+        lua_path = tdir / "verify_mode1.lua"
         lua_path.write_text(lua_src, encoding="utf-8")
         proc = subprocess.run(
-            [str(args.mesen), "--testRunner", "--timeout=120", str(lua_path), str(args.rom)],
+            [str(args.mesen), "--testRunner", "--timeout=120", str(lua_path), str(clean_rom)],
             capture_output=True,
             text=True,
             check=False,
             timeout=150,
         )
+        try:
+            from .smw_inram_65816 import simulate_smw_stage_python
+        except ImportError:
+            from smw_inram_65816 import simulate_smw_stage_python
+
         boot_maps: list[tuple[str, str]] = []
         stream_checks = 0
         for ln in proc.stdout.splitlines():
@@ -262,11 +273,30 @@ def main() -> None:
                     raise SystemExit(f"BOOT GEN_COL FAIL stage {cnt}: got {gen_col}, expected 48!")
                 if stray != 0:
                     raise SystemExit(f"STRAY TILES FAIL stage {cnt}: found {stray} non-sky tiles in rows 0..14!")
+                # Bit-exact Mesen 2 <-> Python Map16 parity across all 47 committed boot columns (cols 0..46 x 12 rows = 564 tiles)!
+                ref_lo, ref_hi, _, _, _ = simulate_smw_stage_python(seed, payload, stage_cnt=cnt)
+                got_lo = bytes.fromhex(parts["lo"])
+                got_hi = bytes.fromhex(parts["hi"])
+                mismatches = 0
+                for scr in range(3):
+                    for r in range(12):
+                        for sc in range(16):
+                            col = scr * 16 + sc
+                            if col >= 47:
+                                continue  # col 47 commits when col 48 finishes in GM $14
+                            idx = scr * 192 + r * 16 + sc
+                            if got_lo[idx] != ref_lo[idx] or got_hi[idx] != ref_hi[idx]:
+                                mismatches += 1
+                if mismatches != 0:
+                    raise SystemExit(
+                        f"HARDWARE MAP16 PARITY FAIL stage {cnt} seed=0x{seed:04X}: "
+                        f"{mismatches}/564 committed tiles diverged between Mesen 2 65C816 and Python reference!"
+                    )
                 boot_maps.append((parts["lo"], parts["hi"]))
                 sec = (mclk if mclk > 0 else cyc * 8) / 21_477_272.0
                 print(
                     f"  -> Mode 1 Stage {cnt} 3-Screen Boot PASS "
-                    f"(48 cols, seed=0x{seed:04X}, {mclk:,} mclk = {sec:.2f} s, stray=0)"
+                    f"(48 cols, seed=0x{seed:04X}, {mclk:,} mclk = {sec:.2f} s, stray=0, 564/564 Map16 bit-exact!)"
                 )
             elif ln.startswith("SMW_STREAM "):
                 parts = dict(tok.split("=", 1) for tok in ln.split()[1:] if "=" in tok)
@@ -287,7 +317,7 @@ def main() -> None:
             raise SystemExit(f"Expected 3 unique 3-screen boots, got {len(boot_maps)} ({len(set(boot_maps))} unique)")
         if stream_checks < 3:
             raise SystemExit(f"Expected 3 live 60-FPS streaming checks, got {stream_checks}")
-        print("MODE 1 PASS: Unmodified-ROM In-WRAM ($7F:9C00) fast 3-screen boot + 60-FPS live streaming + Cyber-Buster CHR verified across 3 unique seeds!")
+        print(f"MODE 1 PASS: Unmodified-ROM In-WRAM (${payload.origin_24:06X}) fast 3-screen boot + 564/564 Map16 bit-parity + 60-FPS live streaming + Cyber-Buster CHR verified across 3 unique seeds!")
         if proc.returncode != 0:
             raise SystemExit(proc.returncode)
 

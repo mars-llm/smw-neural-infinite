@@ -39,7 +39,8 @@ def build_snes_stage1_loader(target_24: int, payload_len: int) -> bytes:
     """Assemble a 65C816 Stage-1 serial loader at $00:1E00 that streams payload_len bytes into target_24."""
     padded_len = (payload_len + 1) & ~1
     a = Asm65816(STAGE1_ADDR)
-    # Entered via JML $001E00: establish clean 65C816 state (DBR=$00, SP=$01FF, 8-bit A for MMIO!)
+    # Entered via JML $001E00: establish clean 65C816 state (D=$0000, DBR=$00, SP=$01FF, 8-bit A for MMIO!)
+    a.imm16(0xF4, 0x0000); a.op(0x2B)  # PEA $0000; PLD -> D = $0000 (required for DP ops in payload!)
     a.imm8(0xE2, 0x20)           # SEP #$20 (8-bit A)
     a.imm8(0xC2, 0x10)           # REP #$10 (16-bit X, Y)
     a.imm8(0xA9, 0x00)
@@ -78,7 +79,8 @@ def build_snes_stage1_loader(target_24: int, payload_len: int) -> bytes:
     a.imm16(0xE0, padded_len)    # CPX #padded_len
     a.rel8(0xD0, "word_lp")
 
-    # Set GameMode = $12 (PrepareLevel), invoke streamed 65C816 neural engine,
+    # Set GameMode = $12 (PrepareLevel), invoke streamed 65C816 neural engine (initial 3-screen forge + splash;
+    # note: continuous 60-FPS GM $14 streaming & GM $0B respawn require Mode 1 ROM hooks or Mode 2 Lua hooks),
     # re-enable NMI/AutoJoy, and re-enter SMW's main game loop cleanly via $00:806D!
     a.imm8(0xE2, 0x30)           # SEP #$30
     a.imm8(0xA9, 0x12)

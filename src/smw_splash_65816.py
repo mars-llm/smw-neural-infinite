@@ -282,16 +282,14 @@ def emit_splash_65816(a, splash_data: dict[str, bytes | int]) -> None:
 
     a.label("sp_cmd_done")
 
-    # 7. Turn screen ON ($0F) + enable AutoJoy ($4200 = $01, NMI stays off!)
+    # 7. Enable AutoJoy ($4200 = $01, NMI stays off!), wait for VBlank, then turn screen ON ($0F) cleanly!
     a.imm8(0xA9, 0x01); a.abs16(0x8D, 0x4200)
-    a.imm8(0xA9, 0x0F); a.imm8(0x85, 0x00)
-
-    # 8. VBlank-synced display loop using 8-bit X as frame counter (zero WRAM scratch!)
     a.imm8(0xA2, 0x00)
     a.label("sp_wait_vbl_off")
     a.abs16(0x2C, 0x4212); a.rel8(0x30, "sp_wait_vbl_off")  # BIT $4212; BMI
     a.label("sp_wait_vbl_on")
     a.abs16(0x2C, 0x4212); a.rel8(0x10, "sp_wait_vbl_on")   # BIT $4212; BPL
+    a.imm8(0xA9, 0x0F); a.imm8(0x85, 0x00)                  # INIDISP = $0F inside VBlank (zero partial frame!)
 
     a.imm8(0xA9, 0x07); a.imm8(0x85, 0x21)
     a.op(0x8A); a.imm8(0x29, 0x10); a.rel8(0xF0, "sp_pulse_hi")

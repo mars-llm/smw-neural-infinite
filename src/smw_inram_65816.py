@@ -112,7 +112,7 @@ ST_SPLASH_DONE = 0xB055  # 1 once Stage-1 splash has been shown
 ST_H_ACC = 0xB060        # 48 B ($B060-$B08F): 24 x signed 16-bit FC1 accumulators
 ST_LOGITS = 0xB090       # 20 B ($B090-$B0A3): 10 x signed 16-bit FC2 accumulators
 ST_SPR_BUF = 0xB100      # $7F:B100-$7F:B1FF: generated SMW sprite list (header + 3B entries + $FF)
-ST_GRID = 0xB200         # $7F:B200-$7F:B97F: 1,920 B column-major per-tile neural grid (192 cols x 10 rows)
+ST_GRID = 0xB200         # $7F:B200-$7F:BBFF: 2,560 B column-major per-tile neural ring-grid (256 cols x 10 rows)
 
 # Single-tile Map16 LUT (17 entries = 34 B total; ZERO column templates!)
 #   0..9  : Direct class IDs (0=SKY, 1=GRASS_TOP, 2=TURN, 3=Q_COIN, 4=Q_PWR,
@@ -152,18 +152,18 @@ def class_to_map16(
     left_cls: int = spec.CLS_SKY,
     right_cls: int = spec.CLS_SKY,
 ) -> int:
-    """Resolve one neural tile class + 2D neighbors into a verified solid SMW Map16 ID."""
+    """Resolve one neural tile class + 2D neighbors into a verified solid SMW Map16 ID (1:1 parity with 65C816 sc_w_gn)."""
     if cls_id == spec.CLS_GROUND:
-        if r == spec.SMW_FORGE_PLAY_ROWS - 1:
-            return TILE_LUT_16[1]  # Row 24 ALWAYS $0100 Grass Top (NEVER passable $003F!)
+        if r == 0 or r == spec.SMW_FORGE_PLAY_ROWS - 1 or above_cls != spec.CLS_GROUND:
+            return TILE_LUT_16[1]  # Grass top ($0100) on r=0, r=9, or exposed top
         if left_cls != spec.CLS_GROUND:
-            return TILE_LUT_16[15] if above_cls == spec.CLS_GROUND else TILE_LUT_16[13]
+            return TILE_LUT_16[13]  # Solid left hill wall ($0145)
         if right_cls != spec.CLS_GROUND:
-            return TILE_LUT_16[16] if above_cls == spec.CLS_GROUND else TILE_LUT_16[14]
-        return TILE_LUT_16[10] if above_cls == spec.CLS_GROUND else TILE_LUT_16[1]
-    if cls_id == spec.CLS_PIPE_L and above_cls == spec.CLS_PIPE_L:
+            return TILE_LUT_16[14]  # Solid right hill wall ($0148)
+        return TILE_LUT_16[10]      # Enclosed interior dirt fill ($003F)
+    if cls_id == spec.CLS_PIPE_L and r > 0 and above_cls == spec.CLS_PIPE_L:
         return TILE_LUT_16[11]
-    if cls_id == spec.CLS_PIPE_R and above_cls == spec.CLS_PIPE_R:
+    if cls_id == spec.CLS_PIPE_R and r > 0 and above_cls == spec.CLS_PIPE_R:
         return TILE_LUT_16[12]
     return TILE_LUT_16[cls_id]
 
@@ -317,10 +317,12 @@ def build_smw_65816_payload(
     a.imm16(0xA9, 0x01F0); a.abs16(0x8D, 0x0DB0)  # $0DB0=$F0, $0DB1=$01
     a.imm8(0xE2, 0x30)            # SEP #$30
 
-    # Guard: only forge horizontal levels with >= 15 screens (skip Yoshi House / Intro / Sublevels -> disable streaming!)
+    # Guard: only forge YI2 ($13BF == $2A) horizontal levels with >= 15 screens (skip other levels/sublevels!)
+    a.long24(0xAF, 0x7E13BF); a.imm8(0xC9, 0x2A); a.rel8(0xD0, "skip_forge")
     a.imm8(0xA5, spec.SMW_NUM_SCREENS)
     a.imm8(0xC9, spec.SMW_TOTAL_PLAY_SCREENS)
     a.rel8(0xB0, "do_forge")
+    a.label("skip_forge")
     a.imm8(0xA9, 0x00); a.long24(0x8F, 0x7F0000 | ST_GEN_ACTIVE)
     a.rel16(0x82, "exit_done")
 
@@ -348,9 +350,8 @@ def build_smw_65816_payload(
     # Mix SMW RNG ($7E:148D) + Frame Counter ($13 rotated) + Real-Time Frame ($14) + STAGE_CNT into LFSR_HI!
     a.imm8(0xA5, spec.SMW_FRAME_COUNTER); a.op(0x0A); a.op(0x0A); a.op(0x0A)
     a.abs16(0x4D, ST_LFSR_HI)
-    a.long24(0xAF, 0x7E148D); a.abs16(0x4D, ST_STAGE_CNT)
-    a.long24(0x4F, 0x7E0014)
-    a.abs16(0x4D, ST_LFSR_HI)
+    a.long24(0x4F, 0x7E148D); a.abs16(0x4D, ST_STAGE_CNT)
+    a.imm8(0x45, 0x14)
     a.abs16(0x8D, ST_LFSR_HI); a.abs16(0x8D, ST_LAST_SEED_HI)
     # Wrap stage counter cleanly (never 0xFF->0; after 255 wrap to 16 = W4-4 parity)
     a.abs16(0xEE, ST_STAGE_CNT); a.rel8(0xD0, "stg_ok")
@@ -361,12 +362,12 @@ def build_smw_65816_payload(
     # FAST 3-SCREEN INITIAL STREAMING BOOT (48 cols = ~3.2 s! Remaining cols stream live at 60 FPS!)
     # ==================================================================
     a.abs16(0xAD, ST_LFSR_HI); a.imm8(0x29, 0x03); a.abs16(0x8D, ST_Z_MACRO)
-    a.imm8(0xA2, 0x09)
+    a.imm8(0xA2, 0x06)  # Clear $B056..$B05C (preserve ST_WRAP_CNT @ $B05D across respawns!)
     a.label("clr_st_lp"); a.abs16(0x9E, 0xB056); a.op(0xCA); a.rel8(0x10, "clr_st_lp")
     for st_z in (ST_Z_MICRO, ST_PIT_RUN, ST_EN_CD, CB_STATE, CB_CHR_DONE):
         a.abs16(0x9C, st_z)
     a.imm8(0xA9, 9); a.abs16(0x8D, ST_GEN_ROW)
-    a.imm8(0xA9, 1); a.abs16(0x8D, ST_GEN_ACTIVE)
+    a.abs16(0xEE, ST_GEN_ACTIVE)
 
     # Clear ST_GRID ($7F:B200..$7F:BBFF = 2,560 B) so 1-frame MVN wrap has 0 uninitialized RAM reads!
     a.imm8(0xC2, 0x10)
@@ -395,8 +396,11 @@ def build_smw_65816_payload(
     a.abs16(0x9C, ST_SPR_BUF)
     a.imm8(0xA9, 0xFF); a.abs16(0x8D, ST_SPR_BUF + 1)
 
-    # Switch DBR=$7E: clear ghost stock sprites, set sprite ptr, num_screens=16, biome palette/music!
-    a.op(0x8B); a.imm8(0xA9, 0x7E); a.op(0x48); a.op(0xAB)
+    # Compute biome index while DBR=$7F (3-byte abs16), then push DBR, push biome, switch DBR=$7E!
+    a.abs16(0xAD, ST_LAST_SEED_LO); a.op(0x4A)
+    a.abs16(0x4D, ST_LAST_SEED_HI); a.abs16(0x4D, ST_STAGE_CNT)
+    a.imm8(0x29, 0x03)
+    a.op(0x8B); a.op(0x48); a.imm8(0xA9, 0x7E); a.op(0x48); a.op(0xAB)
     a.imm8(0xA2, 11)
     a.label("clr_spr1"); a.abs16(0x9E, 0x14C8); a.op(0xCA); a.rel8(0x10, "clr_spr1")
     a.imm8(0xA2, 127)
@@ -407,12 +411,7 @@ def build_smw_65816_payload(
     a.imm8(0xA9, 0x7F); a.imm8(0x85, spec.SMW_SPRITE_PTR_LO + 2)
     a.imm8(0xA9, 16); a.imm8(0x85, spec.SMW_NUM_SCREENS)
     a.imm8(0xA9, 0x05); a.abs16(0x8D, spec.SMW_SFX_1DFC)
-    # Seed-driven 4-Biome World Palette & Music (Emerald Forest / Azure Sky / Misty Highlands / Twilight Storm!)
-    # Derived from (LAST_SEED_HI ^ (LAST_SEED_LO >> 1) ^ STAGE_CNT) & 3 so every run launches in a distinct world!
-    a.long24(0xAF, 0x7F0000 | ST_LAST_SEED_LO); a.op(0x4A)
-    a.long24(0x4F, 0x7F0000 | ST_LAST_SEED_HI)
-    a.long24(0x4F, 0x7F0000 | ST_STAGE_CNT)
-    a.imm8(0x29, 0x03); a.op(0xAA)
+    a.op(0x68); a.op(0xAA)
     a.long24(0xBF, "tbl_biome_bg");  a.abs16(0x8D, 0x192E)
     a.abs16(0x9C, 0x192F)
     a.long24(0xBF, "tbl_biome_sky"); a.abs16(0x8D, 0x1930)
@@ -480,9 +479,9 @@ def build_smw_65816_payload(
     a.imm16(0x49, 0xB400)
     a.label("lfsr_noxor")
     a.abs16(0x8D, ST_LFSR_LO)
-    a.abs16(0xAD, ST_COL); a.imm16(0x29, 0x00FF); a.op(0x0A); a.abs16(0x8D, ST_COL_BASE_LO)
-    a.op(0x0A); a.op(0x0A); a.op(0x18); a.abs16(0x6D, ST_COL_BASE_LO); a.abs16(0x8D, ST_COL_BASE_LO)
-    a.op(0x18); a.imm16(0x69, 9); a.abs16(0x8D, ST_GRID_IDX_LO)
+    a.imm8(0xE2, 0x20)
+    a.abs16(0xAD, ST_COL); a.abs16(0x20, "sub_col_mul10")
+    a.imm8(0xC2, 0x20); a.op(0x8A); a.op(0x18); a.imm16(0x69, 9); a.abs16(0x8D, ST_GRID_IDX_LO)
     a.imm8(0xE2, 0x20)
 
     a.abs16(0xAD, ST_COL); a.rel8(0xF0, "upd_micro")
@@ -593,8 +592,9 @@ def build_smw_65816_payload(
     a.op(0xE8); a.op(0xC8); a.op(0xC8); a.imm16(0xC0, spec.NN_HID_DIM * 2); a.rel8(0xD0, "fc1_j_lp")
 
     a.label("fc1_i_skip")
-    a.abs16(0xAE, ST_W_IDX_LO); a.imm8(0xA9, spec.NN_HID_DIM); a.abs16(0x20, "sub_x_add_a")
-    a.abs16(0x8E, ST_W_IDX_LO); a.abs16(0xEE, ST_OUT_J)
+    a.imm8(0xC2, 0x20); a.abs16(0xAD, ST_W_IDX_LO); a.op(0x18); a.imm16(0x69, spec.NN_HID_DIM)
+    a.abs16(0x8D, ST_W_IDX_LO); a.imm8(0xE2, 0x20)
+    a.abs16(0xEE, ST_OUT_J); a.abs16(0xAE, ST_W_IDX_LO)
     a.imm16(0xE0, spec.NN_IN_DIM * spec.NN_HID_DIM); a.rel8(0xD0, "fc1_i_lp")
 
     a.imm16(0xA2, spec.NN_HID_DIM - 1); a.imm16(0xA0, (spec.NN_HID_DIM - 1) * 2)
@@ -674,6 +674,23 @@ def build_smw_65816_payload(
     emit_cyber_buster_ai_65816(a)
 
     # Minimal shared helpers (DBR=$7F)
+    a.label("sub_col_mul10")
+    # Input: A = col (8-bit), DBR=$7F. Output: M=8, X=16, X = ST_COL_BASE_LO = col * 10
+    a.imm8(0xC2, 0x30)
+    a.imm16(0x29, 0x00FF); a.op(0x0A); a.abs16(0x8D, ST_COL_BASE_LO)
+    a.op(0x0A); a.op(0x0A); a.op(0x18); a.abs16(0x6D, ST_COL_BASE_LO)
+    a.abs16(0x8D, ST_COL_BASE_LO); a.op(0xAA)
+    a.imm8(0xE2, 0x20); a.op(0x60)
+
+    a.label("sub_is_solid")
+    # Input: A = tile class (0..9). Output: C=1 if solid (1..5, 7, 8), C=0 if non-solid (0, 6, 9).
+    a.rel8(0xF0, "sis_no")
+    a.imm8(0xC9, spec.CLS_COIN); a.rel8(0xF0, "sis_no")
+    a.imm8(0xC9, spec.CLS_ENEMY); a.rel8(0xF0, "sis_no")
+    a.op(0x38); a.op(0x60)
+    a.label("sis_no")
+    a.op(0x18); a.op(0x60)
+
     a.label("sub_x_sub_10")
     a.imm8(0xC2, 0x20); a.op(0x8A); a.op(0x38); a.imm16(0xE9, 10); a.op(0xAA); a.imm8(0xE2, 0x20); a.op(0x60)
 
@@ -688,9 +705,6 @@ def build_smw_65816_payload(
     a.long24(0xAF, 0x7F0000 | ST_MAGIC_0); a.imm16(0xC9, 0x4D53); a.rel8(0xD0, "scm_dn")
     a.long24(0xAF, 0x7F0000 | ST_MAGIC_2); a.imm16(0xC9, 0x3357)
     a.label("scm_dn"); a.imm8(0xE2, 0x20); a.op(0x60)
-
-    a.label("sub_x_add_a")
-    a.imm8(0xC2, 0x20); a.imm16(0x29, 0x00FF); a.op(0x48); a.op(0x8A); a.op(0x18); a.imm8(0x63, 0x01); a.op(0xAA); a.op(0x68); a.imm8(0xE2, 0x20); a.op(0x60)
 
     a.label("sub_j_to_x")
     a.abs16(0xAD, ST_OUT_J)
@@ -715,22 +729,22 @@ def build_smw_65816_payload(
     a.label("tbl_biome_bg");  a.raw([0, 1, 2, 5])
     a.label("tbl_biome_sky"); a.raw([7, 1, 2, 5])
     a.label("tbl_biome_mus"); a.raw([0x02, 0x01, 0x08, 0x06])
-    # 4 distinct 8-B BGR555 palettes (Backdrop + BG2 Sky/Clouds colors 0..3) for instant 1-frame MVN Lap switch!
+    # 4 distinct 8-B BGR555 palettes (Backdrop + BG Pal 0/1 colors 0..3) written to SMW CGRAM mirror ($7E:0701/$0703/$0723)!
     a.label("tbl_wrap_pal"); a.raw([
-        # 0: Emerald Forest
-        0x4A, 0x1E, 0x86, 0x11, 0xCA, 0x1D, 0xF3, 0x3A,
-        # 1: Azure Sky
-        0x70, 0x7E, 0x44, 0x51, 0x2D, 0x72, 0xF7, 0x7E,
-        # 2: Sunset Canyon
-        0xD8, 0x11, 0x2B, 0x08, 0x57, 0x1D, 0x3E, 0x47,
-        # 3: Twilight Storm
-        0xC4, 0x38, 0x42, 0x20, 0x07, 0x41, 0xEF, 0x61,
+        # 0: Emerald Forest (rich teal-green sky, zero whiteout under YI2 color math)
+        0xCC, 0x42, 0xC3, 0x18, 0x28, 0x2E, 0x95, 0x5B,
+        # 1: Azure Sky (saturated SMW cornflower blue, zero whiteout under YI2 color math)
+        0x28, 0x72, 0xE3, 0x40, 0xA6, 0x5D, 0x77, 0x7B,
+        # 2: Sunset Canyon (warm amber-crimson dusk)
+        0xB9, 0x21, 0x8B, 0x10, 0x14, 0x19, 0x1E, 0x3B,
+        # 3: Twilight Storm (deep indigo-violet night)
+        0xC5, 0x38, 0x42, 0x18, 0xE8, 0x48, 0x72, 0x6E,
     ])
     a.label("tbl_cb_chr");    a.raw(build_cyber_buster_chr_2bpp())
+    a.label("tbl_cb_init");   a.raw([0x01, 0x06, 0x80, 0x0B, 0x00, 0x01])
     a.label("tbl_cb_dx");     a.raw([1, 1, 0, 255, 255, 255, 0, 1])
     a.label("tbl_cb_dy");     a.raw([0, 255, 255, 255, 0, 1, 1, 1])
     a.label("tbl_cb_ox_l");   a.raw([0, 16, 0, 16])
-    a.label("tbl_cb_ox_r");   a.raw([16, 0, 16, 0])
     a.label("tbl_cb_oy");     a.raw([0, 0, 16, 16])
     a.label("tbl_sp_cgram");  a.raw(splash_data["cgram"])  # type: ignore[arg-type]
     a.label("tbl_sp_font");   a.raw(splash_data["font_1bpp"])  # type: ignore[arg-type]
@@ -745,8 +759,8 @@ def build_smw_65816_payload(
         raise ValueError(
             f"65C816 payload at ${origin_24:06X} ({len(raw_bytes)} B) crosses 64 KiB bank boundary!"
         )
-    if code_len > 3856:
-        raise ValueError(f"65C816 code ({code_len} B) exceeds Bank $0E cave limit (3,856 B)")
+    if code_len > 3840:
+        raise ValueError(f"65C816 code ({code_len} B) exceeds Bank $0E safe cave limit (3,840 B with 16-B sentinel guard)")
     if data_len > 2048:
         raise ValueError(f"65C816 data ({data_len} B) exceeds Bank $07/$06 cave limit (2,048 B)")
     if (origin_24 >> 16) == 0x7F and ((origin_24 & 0xFFFF) + len(raw_bytes)) > 0xB000:
@@ -816,6 +830,6 @@ if __name__ == "__main__":
     code_only = p1.labels["tbl_w1"] - (p1.origin_24 & 0xFFFF)
     print(
         f"Assembled Phase-Free Per-Tile 65C816 SMW Engine @ ${p1.origin_24:06X}: "
-        f"{len(p1.code_and_data):,} B total ({code_only} B code + 658 B weights + 0 B templates, "
-        f"spare_bank0e={3856 - len(p1.code_and_data)} B, relocs={len(p1.relocs_16)}x16b/{len(p1.relocs_24)}x24b) [deterministic + sim OK]"
+        f"{len(p1.code_and_data):,} B total ({code_only} B code + {len(p1.code_and_data) - code_only} B data, "
+        f"spare_bank0e={3840 - code_only} B, relocs={len(p1.relocs_16)}x16b/{len(p1.relocs_24)}x24b) [deterministic + sim OK]"
     )

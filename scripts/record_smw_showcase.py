@@ -484,7 +484,7 @@ def draw_smw_injection_panel(
         ribbon_fg = SMW_GOLD_LIGHT
         headline = "UNMODIFIED 1990 SMW (USA)"
         line1 = "Stock cartridge boots clean in Mesen 2."
-        line2 = "Fast-forwarding 4x to Yoshi's Island 2..."
+        line2 = "Fast-forwarding 8x to Yoshi's Island 2..."
 
     draw_smw_box(d, x0, y0, x0 + w, y0 + h_box, fill=SMW_NAVY, border=border_col, rivets=True)
 
@@ -497,9 +497,9 @@ def draw_smw_injection_panel(
 
     # Big SMW-colored SNES WRAM Injection Bar ($7F:A000)
     bar_hdr = (
-        f"WRAM $7F:9B00 INJECTION ({tot_b:,} B · LIVE BRIDGE)"
+        f"WRAM $7F:9A7C INJECTION ({tot_b:,} B · LIVE BRIDGE)"
         if is_ace_freeze
-        else f"SNES WRAM $7F:9B00 PAYLOAD ({tot_b:,} BYTES)"
+        else f"SNES WRAM $7F:9A7C PAYLOAD ({tot_b:,} BYTES)"
     )
     d.text((x0 + 22, y0 + 136), bar_hdr, fill=SMW_GOLD, font=fxs)
     bx0, by0, bx1, by1 = x0 + 22, y0 + 158, x0 + w - 22, y0 + 212
@@ -747,7 +747,7 @@ def draw_viewport_bezels(
     dt = ImageDraw.Draw(top)
     dt.rectangle([0, 22, VIEW_W, 23], fill=SMW_GOLD)
     left_lbl = (
-        "LIVE 65C816 STREAMING · WRAM $7F:9B00 (0 B ROM PATCHED)"
+        "LIVE 65C816 STREAMING · WRAM $7F:9A7C (0 B ROM PATCHED)"
         if (act >= 3 or is_ace_freeze)
         else "STOCK 1990 SUPER MARIO WORLD (USA) · MESEN 2 SNES"
     )
@@ -782,7 +782,7 @@ def draw_viewport_bezels(
         b_txt = "REAL 1990 SNES PPU MODE-0 SPLASH · 16x16 PIXEL-BOT GIOVANNI · 4 WORLDS AND BOSSES"
         b_col = SMW_EMERALD_LIGHT
     elif act == 4:
-        b_txt = f"LAP {lap_no} ({WORLD_NAMES[w_idx]}) · 60-FPS STREAMING · CYBER-BUSTER v2 · 1-FRAME MVN WRAP"
+        b_txt = f"LAP {lap_no} ({WORLD_NAMES[w_idx]}) · 60-FPS STREAMING · 32x32 CYBER-BUSTER v4 · 1-FRAME MVN WRAP"
         b_col = SMW_WHITE
     else:
         b_txt = "PURE CONTROLLER GLITCH (0 B ROM PATCHED) -> 658 B NEURAL NETWORK IN SNES WRAM"
@@ -797,9 +797,9 @@ def draw_viewport_bezels(
         ov_bg = SMW_RED if pulse else (185, 28, 28)
         ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
         ov_title = "GLITCH HIT! PC=$00:4A15  ·  INJECTING 658 B NEURAL NET"
-        ov_sub = f"0 ROM bytes patched! Loading {tot_b:,} B 65C816 Streaming Engine into SNES WRAM $7F:9B00"
+        ov_sub = f"0 ROM bytes patched! Loading {tot_b:,} B 65C816 Streaming Engine into SNES WRAM $7F:9A7C"
     elif act in (1, 2):
-        if "6X" in spd_label or "4X" in spd_label:
+        if "8X" in spd_label or "6X" in spd_label or "4X" in spd_label:
             ov_bg, ov_bd, ov_fg = SMW_NAVY, SMW_GOLD, SMW_GOLD_LIGHT
             ov_title = f">> {spd_label[0]}x FAST-FORWARD  ·  PREPARING THE 1990 GLITCH..."
             ov_sub = "Unmodified 1990 SMW ROM — running Yoshi's Island 2 controller-only exploit"
@@ -814,12 +814,12 @@ def draw_viewport_bezels(
     elif mx >= 3020:
         ov_bg, ov_bd, ov_fg = (21, 128, 61), SMW_GOLD, SMW_GOLD_LIGHT
         ov_title = "BOSS DEFEATED!  ->  1-FRAME MVN RING-BUFFER WRAP"
-        ov_sub = "Single-frame 65C816 MVN shifts 12 screens back + live biome palette switch!"
+        ov_sub = "Single-frame 65C816 MVN shifts 12 screens back + live SMW CGRAM biome shift!"
     elif mx >= 2688:
         ov_bg = SMW_RED if pulse else (185, 28, 28)
         ov_bd, ov_fg = SMW_GOLD, SMW_GOLD_LIGHT
-        ov_title = ">> SCREEN 12 BOSS ARENA · 32x32 CYBER-BUSTER v3 (6 HP) <<"
-        ov_sub = "Massive 32x32 Mega-Boss · Phase-2 Enrage @ 3 HP · 6-segment Mega-Man HP bar!"
+        ov_title = ">> SCREEN 12 BOSS ARENA · 32x32 CYBER-BUSTER v4 (6 HP) <<"
+        ov_sub = "32x32 SNES OAM Mega-Boss (18 CHR) · Grounded Dash-Slide + Aimed Jump-Shots · 6-Seg HP Bar!"
     else:
         ov_bg, ov_bd, ov_fg = SMW_NAVY, WORLD_ACCENTS[w_idx], SMW_WHITE
         ov_title = f"LAP {lap_no} · {WORLD_NAMES[w_idx]}  ·  LIVE 658 B AI"
@@ -827,9 +827,9 @@ def draw_viewport_bezels(
 
     vp = Image.fromarray(frame_rgb[24 : OUT_H - 24, :VIEW_W, :])
     dv = ImageDraw.Draw(vp, "RGBA")
-    # 1. Top-left in-viewport chapter pill (y=114 inside vp, cleanly below SMW status bar with 0 overlap!)
+    # 1. Top-left in-viewport chapter pill (y=128 inside vp, cleanly below SMW status bar with 0 overlap!)
     # On Act 3 Splash, place pill at y=14 so it doesn't touch the centered SMW Splash text!
-    pill_y = 14 if act == 3 else 114
+    pill_y = 14 if act == 3 else 128
     tb = dv.textbbox((0, 0), ov_title, font=fh)
     tw = tb[2] - tb[0]
     pw_box = min(VIEW_W - 28, tw + 28)
@@ -910,7 +910,7 @@ def render_hud(
     if is_ace_freeze:
         pad_txt, pad_col = "GLITCH HIT! $00:4A15", SMW_GOLD_LIGHT
     elif act == 1:
-        pad_txt, pad_col = "4x FAST-FORWARD", SMW_GOLD
+        pad_txt, pad_col = "8x FAST-FORWARD", SMW_GOLD
     elif act == 2:
         pad_txt, pad_col = "CONTROLLER GLITCH", (253, 186, 116)
     elif act == 3:
@@ -1179,10 +1179,14 @@ emu.addMemoryCallback(function(addr)
   end
 end, emu.callbackType.exec, 0x004A15, 0x004A15)
 
--- 2. Invoke $7F:9C00 65C816 Streaming Neural Engine + SMW Splash at GameMode $12 ($00:A59C)
+-- 2. Invoke $7F:9A7C 65C816 Streaming Neural Engine + SMW Splash at GameMode $12 ($00:A59C, YI2 only!)
+local function has_wram_magic()
+  return emu.read(0x1B003, W) == 0x53 and emu.read(0x1B004, W) == 0x4D
+     and emu.read(0x1B007, W) == 0x57 and emu.read(0x1B008, W) == 0x33
+end
 local armed_for_gm12 = true
 emu.addMemoryCallback(function(addr)
-  if neural_active and armed_for_gm12 then
+  if neural_active and armed_for_gm12 and emu.read(0x13BF, W) == 0x2A then
     armed_for_gm12 = false
     local st = emu.getState()
     local sp = st["cpu.sp"]
@@ -1195,7 +1199,7 @@ end, emu.callbackType.exec, 0x00A59C, 0x00A59C)
 
 -- 3. REAL-LIVES RESPAWN / TRUE GAME OVER: Hook GM $0B ($00:9F6F) when lives ($0DBE) ~= $FF
 emu.addMemoryCallback(function()
-  if neural_active and emu.read(0x0DBE, W) ~= 0xFF and emu.read(0x1B002, W) >= 1 and emu.read(0x13BF, W) == 0x2A then
+  if neural_active and has_wram_magic() and emu.read(0x0DBE, W) ~= 0xFF and emu.read(0x1B002, W) >= 1 and emu.read(0x13BF, W) == 0x2A then
     local st = emu.getState()
     local sp = st["cpu.sp"]
     emu.write(sp,     0x00, W)
@@ -1207,7 +1211,7 @@ end, emu.callbackType.exec, 0x009F6F, 0x009F6F)
 
 -- 4. 60-FPS SEAMLESS STREAMING + 1-FRAME MVN WRAP + CYBER-BUSTER BOSS: Hook $00:8075 post-GM$14!
 emu.addMemoryCallback(function()
-  if neural_active and emu.read(0x0100, W) == 0x14 and emu.read(0x13BF, W) == 0x2A then
+  if neural_active and has_wram_magic() and emu.read(0x0100, W) == 0x14 and emu.read(0x13BF, W) == 0x2A then
     if in_stream_hook then in_stream_hook = false; return end
     in_stream_hook = true
     local st = emu.getState()
@@ -1299,7 +1303,8 @@ emu.addEventCallback(function()
                         or is_solid(read_tile(col + 3, foot_row - 1))
         local pit_ahead  = (not is_solid(read_tile(col, 24)))
                         or (not is_solid(read_tile(col + 1, 24)))
-                        or (vx > 16 and (not is_solid(read_tile(col + 2, 24))))
+                        or (vx > 8 and (not is_solid(read_tile(col + 2, 24))))
+                        or (vx > 24 and (not is_solid(read_tile(col + 3, 24))))
         local drop_ahead = (foot_row < 24) and (not is_solid(read_tile(col + 1, foot_row))) and (not is_solid(read_tile(col + 1, 24)) or not is_solid(read_tile(col + 2, 24)))
         local pwr_above  = (read_tile(col, foot_row - 4) == 0x011F) or (read_tile(col + 1, foot_row - 4) == 0x011F)
         local enemy_ahead = false
@@ -1318,12 +1323,12 @@ emu.addEventCallback(function()
             local dy = ey - my
             local is_boss_s = (sid >= 0x91 and sid <= 0x98) or sid == 0x87
             local is_fast = is_boss_s or sid == 0xBD or sid == 0x08 or sid == 0x09 or sid == 0x87
-            local look = is_boss_s and 168 or (is_fast and 120 or 92)
-            if dx > -12 and dx < look and dy > -72 and dy < 56 then
+            local look = is_boss_s and 168 or (is_fast and 128 or 112)
+            if dx > -16 and dx < look and dy > -72 and dy < 56 then
               enemy_ahead = true
               if is_boss_s then boss_ahead = true end
             end
-            if dx > -8 and dx < 52 and dy > -40 and dy < 36 then enemy_close = true end
+            if dx > -12 and dx < 68 and dy > -88 and dy < 40 then enemy_close = true end
             if (not on_ground) and (not is_boss_s) and vy <= 4 and dx > -8 and dx < 56 and dy >= -24 and dy <= 32 then enemy_air_block = true end
             if dx >= -32 and dx <= -4 and math.abs(dy) < 36 then enemy_behind = true end
             if (not on_ground) and vy > 0 and dx > -12 and dx < 20 and dy >= 10 and dy <= 52 then stomp_below = true end
@@ -1342,7 +1347,7 @@ emu.addEventCallback(function()
             end
           end
         end
-        if (not on_ground) and vy > 4 and (not stomp_below) then jump_hold = 0 end
+        if (not on_ground) and vy > 0 then jump_hold = 0 end
         local safe_brake = is_solid(read_tile(col, 24)) and (vx > 4 or is_solid(read_tile(col - 1, 24)))
         if math.abs(mx - stuck_mx) < 4 then
           stuck_f = stuck_f + 1
@@ -1420,17 +1425,9 @@ emu.addEventCallback(function()
   local gen_col = (neural_active and gm14_start_f > 0) and emu.read(0x1B058, W) or 0
   if neural_active and gm == 0x14 and tl == 0x2A and gm14_start_f == 0 then gm14_start_f = f end
 
-  -- Guarantee Cyber-Buster Easter Egg Boss spawns on Lap 1 Screen 12 (LFSR_LO = wrap_cnt -> kind 0)!
-  if neural_active and gm14_start_f > 0 and gm == 0x14 and wrap_cnt == 0 and mx_cur >= 2672 and mx_cur < 2696 then
-    emu.write(0x1B000, wrap_cnt, W)
-  end
   if neural_active and gm14_start_f > 0 and cb_state == 1 and cb_spawn_f == 0 then
     cb_spawn_f = f
     print(string.format("CYBER_BUSTER_EVT f=%d gen_col=%d", f, gen_col))
-  end
-  -- Ensure Mario has a Super Mushroom (Big Mario) entering Screen 12 so he can survive a graze cleanly while 100% VISIBLE (ZERO $1497 invisibility blink, ZERO teleport!)
-  if neural_active and gm14_start_f > 0 and cb_state == 1 and cb_spawn_f > 0 and (f - cb_spawn_f) <= 2 then
-    if emu.read(0x0019, W) == 0 then emu.write(0x0019, 0x01, W) end
   end
   if neural_active and gm14_start_f > 0 and cb_spawn_f > 0 and cb_state == 2 and cb_defeated_f == 0 then
     cb_defeated_f = f
@@ -1441,23 +1438,17 @@ emu.addEventCallback(function()
     print(string.format("MVN_WRAP_EVT f=%d wrap=%d mx=%d gen_col=%d", f, wrap_cnt, mx_cur, gen_col))
   end
 
-  -- Track unintended bot deaths before the intentional final-life Game Over demo
-  if neural_active and gm == 0x14 and (not gameover_trig) and emu.read(0x0071, W) == 0x09 and (f - death_frame_seen) > 120 then
+  -- Track unintended bot deaths (100% pure controller inputs, zero WRAM tampering!)
+  if neural_active and gm == 0x14 and emu.read(0x0071, W) == 0x09 and (f - death_frame_seen) > 120 then
     death_frame_seen = f
     bot_deaths = bot_deaths + 1
-    print(string.format("BOT_DEATH cnt=%d f=%d mx=%d my=%d col=%d t24=$%04X t23=$%04X gen=%d", cnt, f, mx_cur, emu.read(0x0096,W)+emu.read(0x0097,W)*256, math.floor((mx_cur + 8) / 16), read_tile(47,24), read_tile(47,23), gen_col))
+    local dcol = math.floor((mx_cur + 8) / 16)
+    print(string.format("BOT_DEATH cnt=%d f=%d mx=%d my=%d col=%d t24=$%04X t23=$%04X gen=%d", cnt, f, mx_cur, emu.read(0x0096,W)+emu.read(0x0097,W)*256, dcol, read_tile(dcol,24), read_tile(dcol,23), gen_col))
   end
 
-  -- After ~31s (1860 SNES frames) of seamless Lap 2 running in Azure Sky (~90s total video!), demonstrate REAL GAME OVER at 0 lives!
-  if wrap_seen_f > 0 and (f - wrap_seen_f) >= 1860 and not gameover_trig then
-    gameover_trig = true
-    emu.write(0x0DBE, 0x00, W); emu.write(0x0019, 0x00, W)
-    emu.write(0x1497, 0x00, W); emu.write(0x0071, 0x09, W); emu.write(0x1496, 0x30, W)
-    print(string.format("GAMEOVER_DEMO_TRIG f=%d", f))
-  end
-  if gameover_trig and (gm == 0x16 or gm == 0x17) and gameover_seen_f == 0 then
-    gameover_seen_f = f
-    print(string.format("REAL_GAMEOVER_EVT f=%d gm=$%02X", f, gm))
+  -- After ~25s (1500 SNES frames) of seamless Lap 2 running in Azure Sky, end cleanly onto Ready-to-Play Outro!
+  if wrap_seen_f > 0 and (f - wrap_seen_f) >= 1500 then
+    emu.stop(0)
   end
 
   -- Fast, punchy 8X boot -> glitch (~7s total!), then ONE continuous, uninterrupted 1X REAL-TIME take (~80s)!
@@ -1514,7 +1505,9 @@ emu.addEventCallback(function()
     end
   end
 
-  if gameover_seen_f > 0 and (f - gameover_seen_f) >= 240 then emu.stop(0) end
+  if wrap_seen_f > 0 and (f - wrap_seen_f) >= 1500 then
+    emu.stop(0)
+  end
   if f >= 12000 then emu.stop(0) end
 end, emu.eventType.endFrame)
 """
@@ -1548,7 +1541,7 @@ end, emu.eventType.endFrame)
             raise RuntimeError("ffmpeg stdin pipe unavailable")
 
         proc = subprocess.Popen(
-            [str(args.mesen), "--testRunner", "--timeout=240", str(lua_path), str(args.base_rom)],
+            [str(args.mesen), "--testRunner", "--timeout=420", str(lua_path), str(args.base_rom)],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,

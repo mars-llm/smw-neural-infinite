@@ -70,7 +70,7 @@ def check_blob(rel: str, data: bytes, source_label: str, errors: list[str]) -> b
     if ext in TEXT_PATH_SCAN_EXTS:
         text = data.decode("utf-8", errors="replace")
         if rel != "scripts/check_clean_room.py":
-            for forbidden_pfx in ("/Users/", "/home/", "C:\\Users\\"):
+            for forbidden_pfx in ("/Users/", "/home/", "C:\\Users\\", "C:/Users/"):
                 if forbidden_pfx in text:
                     errors.append(f"[{source_label}] {rel}: contains hardcoded local home path ({forbidden_pfx})")
     if ext in HEADER_CHECK_EXTS:
@@ -124,13 +124,24 @@ def check_showcase_integrity(repo_root: Path, errors: list[str]) -> None:
     txt = sc_path.read_text(encoding="utf-8", errors="replace")
     forbidden_patterns = (
         ("emu.write(0x0094", "Mario X-teleport cheat forbidden in showcase script"),
+        ("emu.write(0x94", "Mario X-teleport cheat forbidden in showcase script"),
+        ("emu.write(0x0095", "Mario X-screen teleport cheat forbidden in showcase script"),
         ("emu.write(0x0096", "Mario Y-teleport cheat forbidden in showcase script"),
+        ("emu.write(0x0097", "Mario Y-screen teleport cheat forbidden in showcase script"),
+        ("emu.write(0x1B000", "Live neural LFSR RNG rigging forbidden in showcase script"),
         ("emit_chapter(f\"p", "Mid-gameplay fullscreen chapter-card cut forbidden in showcase script"),
         ("GOAL TAPE CLEARED!", "Stale Goal-Tape banner forbidden (engine uses 1-frame MVN ring-buffer wrap)"),
     )
     for pat, reason in forbidden_patterns:
         if pat in txt:
             errors.append(f"[showcase-integrity] scripts/record_smw_showcase.py contains `{pat}`: {reason}")
+    for m in re.finditer(r"emu\.write\(\s*0x0*19\s*,\s*(0x[0-9a-fA-F]+|\d+)", txt):
+        val = int(m.group(1), 0)
+        if val != 0:
+            errors.append(
+                f"[showcase-integrity] scripts/record_smw_showcase.py writes non-zero ${val:02X} to $0019 "
+                "(silent power-up grant forbidden)"
+            )
     for m in re.finditer(r"emu\.write\(\s*0x1497\s*,\s*(0x[0-9a-fA-F]+|\d+)", txt):
         val = int(m.group(1), 0)
         if val != 0:
