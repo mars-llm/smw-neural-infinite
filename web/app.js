@@ -346,4 +346,14 @@
 
   drawBiomePreview();
   loadBundle();
+
+  // Sync iframe height cleanly when embedded inside the GitHub Pages article
+  if (window.self !== window.top && typeof ResizeObserver !== "undefined") {
+    const reportHeight = () => {
+      window.parent.postMessage({ type: "smw-embed-height", height: document.documentElement.scrollHeight }, "*");
+    };
+    new ResizeObserver(reportHeight).observe(document.body);
+    window.addEventListener("load", reportHeight);
+    reportHeight();
+  }
 })();

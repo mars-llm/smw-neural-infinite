@@ -819,11 +819,58 @@ def simulate_smw_stage_python(
     return bytes(out_lo), bytes(out_hi), rep, edits, lfsr
 
 
+def verify_65816_static_invariants(p: SMW65816Payload) -> None:
+    """Verify static 65C816 ABI, interrupt-masking, Direct-Page, and relocation invariants on raw bytes."""
+    blob = p.code_and_data
+    base16 = p.origin_24 & 0xFFFF
+    code_len = p.labels["tbl_w1"] - base16
+    if code_len > 3840:
+        raise RuntimeError(f"Code size {code_len} exceeds 3,840 B Bank-$0E safe cave")
+    if (p.origin_24 + len(blob)) > 0x7FB000:
+        raise RuntimeError(f"WRAM end ${p.origin_24 + len(blob):06X} overlaps state block $7FB000")
+
+    # 1. smw_neural_forge & gm14_stream_hook must preserve full P (PHP ... PLP; RTL);
+    #    endless_gm0b_hook returns status in A (SEP #$30 ... RTL).
+    if blob[0] != 0x08:
+        raise RuntimeError(f"smw_neural_forge missing leading PHP ($08), got ${blob[0]:02X}")
+    off_gm14 = p.labels["gm14_stream_hook"] - base16
+    if blob[off_gm14] != 0x08:
+        raise RuntimeError(f"gm14_stream_hook missing leading PHP ($08), got ${blob[off_gm14]:02X}")
+    off_gm0b = p.labels["endless_gm0b_hook"] - base16
+    if blob[off_gm0b : off_gm0b + 2] != b"\xE2\x30":
+        raise RuntimeError(f"endless_gm0b_hook missing leading SEP #$30, got {blob[off_gm0b:off_gm0b+2].hex()}")
+    for exit_lbl in ("exit_done", "gm14_exit"):
+        eoff = p.labels[exit_lbl] - base16
+        if b"\x28\x6B" not in blob[eoff : eoff + 16]:
+            raise RuntimeError(f"{exit_lbl} missing PLP; RTL ($28 $6B)")
+
+    # 2. sub_cb_upload_chr must strictly mask NMI/IRQ (SEI; STZ $4200) BEFORE switching D=$2100
+    #    and restore D (PLD) BEFORE re-enabling NMI/V-IRQ ($A1 -> $4200) and PLP.
+    u_start = p.labels["sub_cb_upload_chr"] - base16
+    u_slice = blob[u_start : u_start + 160]
+    i_sei = u_slice.find(b"\x08\x78\x9C\x00\x42")          # PHP; SEI; STZ $4200
+    i_dp21 = u_slice.find(b"\x0B\xF4\x00\x21\x2B")         # PHD; PEA $2100; PLD
+    i_pld = u_slice.find(b"\x2B\xAD\x10\x42\xA9\xA1\x8D\x00\x42\x28\xAB\x60")  # PLD; LDA $4210; LDA #$A1; STA $4200; PLP; PLB; RTS
+    if not (0 <= i_sei < i_dp21 < i_pld):
+        raise RuntimeError(
+            f"sub_cb_upload_chr interrupt/DP invariant violated: sei={i_sei}, dp21={i_dp21}, pld={i_pld}"
+        )
+
+    # 3. Every 16-bit and 24-bit relocation operand must fall inside the executable code region
+    for r16 in p.relocs_16:
+        if not (0 <= r16 and r16 + 2 <= code_len):
+            raise RuntimeError(f"16-bit reloc offset {r16} out of code bounds ({code_len})")
+    for r24 in p.relocs_24:
+        if not (0 <= r24 and r24 + 3 <= code_len):
+            raise RuntimeError(f"24-bit reloc offset {r24} out of code bounds ({code_len})")
+
+
 if __name__ == "__main__":
     p1 = build_smw_65816_payload()
     p2 = build_smw_65816_payload()
     if p1.code_and_data != p2.code_and_data:
         raise SystemExit("FAIL: Non-deterministic 65C816 assembly!")
+    verify_65816_static_invariants(p1)
     for s in (0x1990, 0x8AB9, 0xCCCB):
         lo, hi, rep, edits, _ = simulate_smw_stage_python(s, p1, stage_cnt=1)
         if len(lo) != 2304 or len(hi) != 2304 or rep.shape != (10, 192):
@@ -832,5 +879,5 @@ if __name__ == "__main__":
     print(
         f"Assembled Phase-Free Per-Tile 65C816 SMW Engine @ ${p1.origin_24:06X}: "
         f"{len(p1.code_and_data):,} B total ({code_only} B code + {len(p1.code_and_data) - code_only} B data, "
-        f"spare_bank0e={3840 - code_only} B, relocs={len(p1.relocs_16)}x16b/{len(p1.relocs_24)}x24b) [deterministic + sim OK]"
+        f"spare_bank0e={3840 - code_only} B, relocs={len(p1.relocs_16)}x16b/{len(p1.relocs_24)}x24b) [deterministic + static-ABI/IRQ + sim OK]"
     )

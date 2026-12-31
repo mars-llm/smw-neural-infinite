@@ -148,6 +148,8 @@ local saw_cb_active, saw_cb_shot, saw_cb_explode = false, false, false
 local saw_wrap, saw_respawn, saw_gameover, forced_cb_seed, triggered_resp, triggered_go = false, false, false, false, false, false
 local resp_wait_f = 0
 local max_gen_col = 0
+local prev_13 = -1
+local f_1t, lag_1t, f_2t, lag_2t = 0, 0, 0, 0
 
 emu.addEventCallback(function()
   local gm = emu.read(0x0100, W)
@@ -191,6 +193,18 @@ emu.addEventCallback(function()
   end
 
   if gm == 0x14 and tl == 0x2A and gm14_start > 0 then
+    local c13 = emu.read(0x0013, W)
+    if prev_13 >= 0 and emu.read(0x0071, W) == 0 then
+      local mcol = math.floor(mx / 16)
+      if (gen_col - mcol) < 24 then
+        f_2t = f_2t + 1
+        if c13 == prev_13 then lag_2t = lag_2t + 1 end
+      else
+        f_1t = f_1t + 1
+        if c13 == prev_13 then lag_1t = lag_1t + 1 end
+      end
+    end
+    prev_13 = c13
     if not saw_cb_active and mx < 2864 then
       local nx = mx + 2
       if (f % 3) == 0 then nx = nx + 1 end
@@ -259,7 +273,7 @@ emu.addEventCallback(function()
 
   if triggered_go and (gm == 0x16 or gm == 0x17) and not saw_gameover then
     saw_gameover = true
-    print(string.format("MODE2_GAMEOVER gm=$%02X lives=$%02X max_gen_col=%d", gm, lives, max_gen_col))
+    print(string.format("MODE2_GAMEOVER gm=$%02X lives=$%02X max_gen_col=%d f_1t=%d lag_1t=%d f_2t=%d lag_2t=%d", gm, lives, max_gen_col, f_1t, lag_1t, f_2t, lag_2t))
     emu.stop(0)
   end
   if f >= 4200 then
@@ -299,7 +313,11 @@ with tempfile.TemporaryDirectory(prefix="smw_stage5_") as td:
         raise RuntimeError("Bad MODE2_RESPAWN state: " + seen["MODE2_RESPAWN"])
     if "gm=$16" not in seen["MODE2_GAMEOVER"] or "lives=$FF" not in seen["MODE2_GAMEOVER"]:
         raise RuntimeError("Bad MODE2_GAMEOVER state: " + seen["MODE2_GAMEOVER"])
-    print("PASS: Mode 2 60-FPS Seamless Streaming + 32x32 Armored Battle Mech + 1-Frame MVN Wrap + Non-Zero-Life Respawn + Real Game Over verified live in Mesen 2!")
+    import re
+    m_lag = re.search(r"f_1t=(\d+)\s+lag_1t=(\d+)\s+f_2t=(\d+)\s+lag_2t=(\d+)", seen["MODE2_GAMEOVER"])
+    if not m_lag or int(m_lag.group(1)) < 200 or int(m_lag.group(2)) > max(10, int(0.05 * int(m_lag.group(1)))):
+        raise RuntimeError("Excessive 1-tile/frame SNES lag during live streaming: " + seen["MODE2_GAMEOVER"])
+    print("PASS: Mode 2 60-FPS Streaming (1-tile/f lag verified) + 32x32 Armored Battle Mech + 1-Frame MVN Wrap + Non-Zero-Life Respawn + Real Game Over verified in Mesen 2!")
 PY
     if [[ "$STAGE5_OK" -eq 1 ]]; then
       PASSED=$((PASSED + 1))

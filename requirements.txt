@@ -1,6 +1,8 @@
 # Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com>
 # SPDX-License-Identifier: MIT
 # Core Python dependencies for training, 65C816 payload assembly, patching, and verification.
+# Reference environment used for shipped weights/smw_neural_658b.npz:
+#   Darwin arm64, Python 3.14.11, numpy==2.5.5, torch==2.16.0
 numpy>=1.26,<3
 torch>=2.2,<3
 # Optional: only needed to render the showcase video (scripts/record_smw_showcase.py)
