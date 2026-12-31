@@ -7,21 +7,21 @@ Generates a Mesen 2 Lua script that:
      headerless .sfc and 524,800 B SMC-headered .smc dumps).
   2. Autonomously plays Title Screen -> Overworld -> Yoshi's Island 2 -> triggers
      the real 1990 Yoshi's Island 2 ACE Glitch (PC escapes ROM to $00:4A15).
-  3. Loads our <= 3,856 B 65C816 12-Screen Neural Engine + SMW-Style Splash Screen +
-     Pixel-Bot Giovanni Easter Egg + 4-World & Rotating Boss Engine into untouched WRAM ($7F:A000).
+  3. Loads our 5,500 B 65C816 60-FPS Streaming Neural Engine + SMW-Style Splash Screen +
+     Pixel-Bot Giovanni Easter Egg + 32x32 Cyber-Buster v4 Boss into untouched WRAM ($7F:9A7C).
   4. Immediately enters our SMW-style Splash Screen ("SUPER MARIO WORLD / NEURAL
      ENDLESS / PRESS START!") on the SNES PPU and hands 100% live controller input
      to the human player.
-  5. Chains Goal Tape clears (GM $0C @ $00:A087) AND deaths (GM $0B @ $00:9F6F)
-     via the live 65C816 `endless_gm0b_hook` directly into the next 12-screen neural stage
-     (Level $0106 in ~53 frames, 0 Overworld bounce, 4 stages/world, Screen-12 Mini-Boss
-     every stage & real 1990 SMW Boss Rooms every x-4 stage!).
+  5. Hooks GM $12 ($00:A59C), GM $0B ($00:9F6F, real-lives respawn / true Game Over),
+     and post-GM $14 ($00:8075, 60-FPS streaming + 12-screen MVN wrap + Bosses) with
+     'SMW3' WRAM magic & console reset guards.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -148,7 +148,7 @@ emu.addEventCallback(function()
   ace_done = false
   in_yi2_ace = false
   player_handed_over = false
-  poll_idx = 0
+  poll_idx = 1240
   ow_f = 0
   f = 0
 end, emu.eventType.reset)

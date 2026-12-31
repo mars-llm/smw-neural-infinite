@@ -306,6 +306,7 @@
   playBrowserBtn.addEventListener("click", async () => {
     const romBytes = patchedRomBytes;
     if (!romBytes || launchingBrowser) return;
+    const myGen = uploadGen;
     launchingBrowser = true;
     playBrowserBtn.disabled = true;
     const canvas = document.getElementById("browser-snes-canvas");
@@ -315,16 +316,25 @@
         "https://cdn.jsdelivr.net/npm/nostalgist@0.17.1/dist/nostalgist.umd.min.js",
         "sha384-EwoeqCvYjtJXi8PG6v5PzJ2MX3VriluVPdByWemquUb+3IFAxrJC78XbDJUFLbgK"
       );
+      if (myGen !== uploadGen) return;
       await stopActiveEmulator();
+      if (myGen !== uploadGen) return;
       browserWrap.hidden = false;
       const romFile = new File([romBytes], "smw_neural_infinite.sfc", { type: "application/octet-stream" });
-      nostalgistInstance = await Nostalgist.launch({
+      const inst = await Nostalgist.launch({
         core: "snes9x",
         rom: romFile,
         element: canvas,
       });
+      if (myGen !== uploadGen) {
+        browserWrap.hidden = true;
+        try { await inst.exit({ removeCanvas: false }); } catch (_) { /* ignore */ }
+        return;
+      }
+      nostalgistInstance = inst;
       setStatus("LIVE IN-BROWSER SNES RUNNING! Enter Yoshi's Island 2 -> NEURAL SMW Splash Logo -> press Enter (START)!", "ok");
     } catch (err) {
+      if (myGen !== uploadGen) return;
       browserWrap.hidden = true;
       setStatus(`In-browser SNES launch failed (${err.message}). Use the Download .sfc button to play offline in Mesen 2.`, "err");
     } finally {

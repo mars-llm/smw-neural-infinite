@@ -376,7 +376,7 @@ def build_smw_65816_payload(
     a.abs16(0x9E, ST_GRID); a.op(0xCA); a.rel8(0x10, "clr_grid_lp")
 
     # Clear rows 0..14 across all 16 ring-buffer screens (stray=0 everywhere!)
-    a.imm16(0xA2, 0x0000); a.imm8(0xA9, 0x00); a.abs16(0x8D, ST_SCR_IDX)
+    a.imm16(0xA2, 0x0000); a.abs16(0x9C, ST_SCR_IDX)
     a.label("clr_s0_lp")
     a.imm16(0xA0, 240)
     a.label("clr_s0_in")
@@ -443,9 +443,9 @@ def build_smw_65816_payload(
     a.abs16(0x20, "sub_chk_magic"); a.rel8(0xD0, "gm0b_normal")
     a.long24(0xAF, 0x7E13BF); a.imm8(0xC9, 0x2A); a.rel8(0xD0, "gm0b_normal")
     a.long24(0xAF, 0x7F0000 | ST_GEN_ACTIVE); a.rel8(0xF0, "gm0b_normal")
-    # Check real lives ($7E:0DBE): if $FF -> 0 lives left -> REAL GAME OVER! (CMP #$FF supports 0..254 lives)
+    # Check real lives ($7E:0DBE): if $FF -> 0 lives left -> REAL GAME OVER! (reset ST_GEN_ACTIVE & ST_WRAP_CNT)
     a.long24(0xAF, 0x7E0DBE); a.imm8(0xC9, 0xFF); a.rel8(0xD0, "gm0b_respawn")
-    a.imm8(0xA9, 0x00); a.long24(0x8F, 0x7F0000 | ST_GEN_ACTIVE)
+    a.imm8(0xA9, 0x00); a.long24(0x8F, 0x7F0000 | ST_GEN_ACTIVE); a.long24(0x8F, 0x7F0000 | ST_WRAP_CNT)
     a.label("gm0b_normal")
     a.imm8(0xA9, 0x00); a.op(0x6B)
     a.label("gm0b_respawn")
@@ -592,10 +592,10 @@ def build_smw_65816_payload(
     a.op(0xE8); a.op(0xC8); a.op(0xC8); a.imm16(0xC0, spec.NN_HID_DIM * 2); a.rel8(0xD0, "fc1_j_lp")
 
     a.label("fc1_i_skip")
+    a.abs16(0xEE, ST_OUT_J)
     a.imm8(0xC2, 0x20); a.abs16(0xAD, ST_W_IDX_LO); a.op(0x18); a.imm16(0x69, spec.NN_HID_DIM)
-    a.abs16(0x8D, ST_W_IDX_LO); a.imm8(0xE2, 0x20)
-    a.abs16(0xEE, ST_OUT_J); a.abs16(0xAE, ST_W_IDX_LO)
-    a.imm16(0xE0, spec.NN_IN_DIM * spec.NN_HID_DIM); a.rel8(0xD0, "fc1_i_lp")
+    a.abs16(0x8D, ST_W_IDX_LO); a.imm16(0xC9, spec.NN_IN_DIM * spec.NN_HID_DIM)
+    a.imm8(0xE2, 0x20); a.rel8(0xD0, "fc1_i_lp")
 
     a.imm16(0xA2, spec.NN_HID_DIM - 1); a.imm16(0xA0, (spec.NN_HID_DIM - 1) * 2)
     a.label("fc1_relu")
@@ -719,8 +719,9 @@ def build_smw_65816_payload(
     a.label("tbl_b1"); a.raw(b1.astype(np.uint8).tobytes())
     a.label("tbl_w2"); a.raw(w2.astype(np.uint8).tobytes())
     a.label("tbl_b2"); a.raw(b2.astype(np.uint8).tobytes())
-    a.label("tbl_tile_lo"); a.raw([t & 0xFF for t in TILE_LUT_16])
-    a.label("tbl_tile_hi"); a.raw([(t >> 8) & 0xFF for t in TILE_LUT_16])
+    a.label("tbl_tile_lo"); a.raw([t & 0xFF for t in TILE_LUT_16[:15]])
+    a.label("tbl_tile_hi"); a.raw([(t >> 8) & 0xFF for t in TILE_LUT_16[:15]])
+    a.label("tbl_scr_off"); a.raw(b"".join((scr * 0x1B0 + 0xF0).to_bytes(2, "little") for scr in range(16)))
     a.label("tbl_enemies"); a.raw([
         spec.SPR_GREEN_KOOPA, spec.SPR_RED_KOOPA, spec.SPR_BLUE_KOOPA, spec.SPR_YELLOW_KOOPA,
         spec.SPR_FLYING_PARA, spec.SPR_BOUNCING_PARA, spec.SPR_GOOMBA, spec.SPR_SLIDING_KOOPA,
@@ -742,8 +743,8 @@ def build_smw_65816_payload(
     ])
     a.label("tbl_cb_chr");    a.raw(build_cyber_buster_chr_2bpp())
     a.label("tbl_cb_init");   a.raw([0x01, 0x06, 0x80, 0x0B, 0x00, 0x01])
-    a.label("tbl_cb_dx");     a.raw([1, 1, 0, 255, 255, 255, 0, 1])
-    a.label("tbl_cb_dy");     a.raw([0, 255, 255, 255, 0, 1, 1, 1])
+    a.label("tbl_cb_dx");     a.raw([1, 1])
+    a.label("tbl_cb_dy");     a.raw([0, 255, 255, 255, 0, 1, 1, 1])  # Shared tail: dx=[1,1,0,-1,-1,-1,0,1], dy=[0,-1,-1,-1,0,1,1,1]!
     a.label("tbl_cb_ox_l");   a.raw([0, 16, 0, 16])
     a.label("tbl_cb_oy");     a.raw([0, 0, 16, 16])
     a.label("tbl_sp_cgram");  a.raw(splash_data["cgram"])  # type: ignore[arg-type]

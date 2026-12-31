@@ -149,25 +149,20 @@ def build_cyber_buster_chr_2bpp() -> bytes:
 
 
 def emit_cyber_buster_upload_65816(a) -> None:
-    """Emit sub_cb_upload_chr: refreshes OBJ Palette 6 ($7E:08C3) and uploads all 18 3bpp->4bpp tiles."""
+    """Emit sub_cb_upload_chr: NMI/IRQ-safe VBlank upload of 18 3bpp->4bpp OBJ tiles + OBJ Palette 6 ($E0)."""
     a.label("sub_cb_upload_chr")
-    a.imm8(0xA2, 15)
-    a.label("cbu_pal_lp")
-    a.long24(0xBF, "tbl_cb_chr"); a.long24(0x9F, 0x7E08C3)
-    a.op(0xCA); a.rel8(0x10, "cbu_pal_lp")
-
     a.abs16(0xAD, CB_CHR_DONE); a.rel8(0xF0, "cbu_go")
     a.op(0x60)
     a.label("cbu_go")
     a.abs16(0xEE, CB_CHR_DONE)
-    a.op(0x8B); a.op(0x0B)                                  # PHB; PHD
-    a.imm8(0xA9, 0x00); a.op(0x48); a.op(0xAB)              # DBR = $00
-    a.imm16(0xF4, 0x2100); a.op(0x2B)                       # D = $2100 (2-byte PPU DP writes!)
+    a.op(0x8B); a.imm8(0xA9, 0x00); a.op(0x48); a.op(0xAB)  # PHB; DBR=$00 (keep D=$0000 while NMI/IRQ live!)
     a.label("cbu_act")
     a.abs16(0x2C, 0x4212); a.rel8(0x30, "cbu_act")
     a.label("cbu_vbl")
     a.abs16(0x2C, 0x4212); a.rel8(0x10, "cbu_vbl")
+    a.op(0x08); a.op(0x78)                                  # PHP; SEI (lock out NMI/IRQ BEFORE touching D or PPU!)
     a.abs16(0x9C, 0x4200)
+    a.op(0x0B); a.imm16(0xF4, 0x2100); a.op(0x2B)           # PHD; PEA $2100; PLD -> D=$2100 (NMI/IRQ strictly OFF!)
     a.imm8(0xA9, 0x80); a.imm8(0x85, 0x00); a.imm8(0x85, 0x15)
     a.imm8(0xC2, 0x10)
     a.imm8(0x64, 0x16); a.imm8(0xA9, 0x7E); a.imm8(0x85, 0x17)
@@ -176,11 +171,18 @@ def emit_cyber_buster_upload_65816(a) -> None:
     a.abs16(0x20, "cbu_seg8")
     a.imm8(0xA9, 0xE0); a.imm8(0x85, 0x16); a.imm8(0xA9, 0x7F); a.imm8(0x85, 0x17)
     a.abs16(0x20, "cbu_seg1"); a.abs16(0x20, "cbu_seg1")
+    # Upload 16-B Cobalt/Cyan/Gold OBJ Palette 6 directly to hardware CGRAM ($E0..$EF) inside forced blank!
     a.imm8(0xE2, 0x10)
-    a.imm8(0xA9, 0x0F); a.imm8(0x85, 0x00)
+    a.imm8(0xA9, 0xE0); a.imm8(0x85, 0x21)
+    a.imm8(0xA2, 0x00)
+    a.label("cbu_cg_lp")
+    a.long24(0xBF, "tbl_cb_chr"); a.imm8(0x85, 0x22)
+    a.op(0xE8); a.imm8(0xE0, 16); a.rel8(0xD0, "cbu_cg_lp")
+    a.long24(0xAF, 0x7E0DAE); a.imm8(0x85, 0x00)            # Restore SMW's live INIDISP mirror ($7E:0DAE, no flash!)
+    a.op(0x2B)                                              # PLD (restore D=$0000 BEFORE re-enabling NMI/IRQ!)
     a.abs16(0xAD, 0x4210)
-    a.imm8(0xA9, 0xA1); a.abs16(0x8D, 0x4200)               # Restore NMI + V-IRQ ($20 for SMW status bar!) + AutoJoy
-    a.op(0x2B); a.op(0xAB); a.op(0x60)
+    a.imm8(0xA9, 0xA1); a.abs16(0x8D, 0x4200)               # Restore NMI + V-IRQ ($20) + AutoJoy
+    a.op(0x28); a.op(0xAB); a.op(0x60)                      # PLP; PLB; RTS
 
     a.label("cbu_seg8")
     a.imm8(0xA9, 8)
@@ -229,9 +231,10 @@ def emit_cyber_buster_ai_65816(a) -> None:
     a.imm8(0x64, 0x19)
     a.imm8(0xA9, 0x04); a.long24(0x8F, 0x7E1DF9); a.op(0x60)
     a.label("schm_kill")
-    a.imm8(0xA9, 0x09); a.imm8(0x85, 0x71)
-    a.imm8(0xA9, 0xD0); a.imm8(0x85, 0x7D)
-    a.imm8(0xA9, 0xFF); a.long24(0x8F, 0x7E1DFB)
+    # Invoke stock SMW KillMario ($00:F606) with DBR=$7E -> sets $1496=$30, $71=$09, $7D=$90, $1DFB=$09 (zero 17s hang!)
+    a.op(0x8B); a.imm8(0xA9, 0x7E); a.op(0x48); a.op(0xAB)
+    a.long24(0x22, 0x00F606)
+    a.op(0xAB)
     a.label("schm_ret")
     a.op(0x60)
 
@@ -240,14 +243,14 @@ def emit_cyber_buster_ai_65816(a) -> None:
     a.abs16(0xAD, CB_STATE); a.rel8(0xD0, "cbt_clr_go")
     a.op(0x60)
     a.label("cbt_clr_go")
-    # Clear 16 OAM slots ($0380..$03BF -> Y=$F0) & High-OAM ($0480..$048F -> 8x8)
+    # Clear 16 OAM slots ($0380..$03BF -> Y=$F0) & PACKED High-OAM ($0418..$041B -> 0 = 8x8, zero 1-frame lag!)
     a.imm8(0xA2, 60); a.imm8(0xA9, 0xF0)
     a.label("cbt_clr_oam")
     a.long24(0x9F, 0x7E0381)
     a.op(0xCA); a.op(0xCA); a.op(0xCA); a.op(0xCA); a.rel8(0x10, "cbt_clr_oam")
-    a.imm8(0xA2, 15); a.imm8(0xA9, 0x00)
+    a.imm8(0xA2, 3); a.imm8(0xA9, 0x00)
     a.label("cbt_clr_hi2")
-    a.long24(0x9F, 0x7E0480); a.op(0xCA); a.rel8(0x10, "cbt_clr_hi2")
+    a.long24(0x9F, 0x7E0418); a.op(0xCA); a.rel8(0x10, "cbt_clr_hi2")
 
     a.abs16(0xAD, CB_STATE)
     a.imm8(0xC9, 0x02); a.rel8(0xF0, "cbt_do_exp")
@@ -303,7 +306,7 @@ def emit_cyber_buster_ai_65816(a) -> None:
     a.abs16(0xAD, CB_HP); a.imm8(0xC9, 4); a.rel8(0xB0, "cbt_p1_chk")
     a.op(0xC8); a.rel8(0x80, "cbt_mv_go")                            # Phase 2: 2 px/f patrol every frame!
     a.label("cbt_p1_chk")
-    a.abs16(0xAD, CB_TIMER); a.imm8(0x29, 0x01); a.rel8(0xD0, "cbt_hop")
+    a.abs16(0xAD, CB_TIMER); a.op(0x4A); a.rel8(0xB0, "cbt_hop")
     a.label("cbt_mv_go")
     a.op(0x98); a.abs16(0x8D, 0xB0C8)
     a.abs16(0xAD, CB_X_LO)
@@ -364,10 +367,11 @@ def emit_cyber_buster_ai_65816(a) -> None:
     a.abs16(0xBD, CB_SHOTS + 3); a.op(0x18); a.imm8(0x69, 2); a.abs16(0x9D, CB_SHOTS + 3)
     a.abs16(0xBD, CB_SHOTS)
     a.label("cbt_sh_nod")
-    a.imm8(0x29, 0x03); a.imm8(0xC9, 0x01); a.rel8(0xD0, "cbt_sh_r")
-    a.imm8(0xC2, 0x20); a.abs16(0xBD, CB_SHOTS + 1); a.op(0x38); a.imm16(0xE9, 3); a.rel8(0x80, "cbt_sh_mv")
+    a.op(0x4A); a.imm8(0xC2, 0x20); a.abs16(0xBD, CB_SHOTS + 1)            # Carry=1 if dir==1 (left), 0 if dir==2 (right)!
+    a.rel8(0x90, "cbt_sh_r")
+    a.imm16(0xE9, 3); a.rel8(0x80, "cbt_sh_mv")                            # C already 1 -> SBC #3!
     a.label("cbt_sh_r")
-    a.imm8(0xC2, 0x20); a.abs16(0xBD, CB_SHOTS + 1); a.op(0x18); a.imm16(0x69, 3)
+    a.imm16(0x69, 3)                                                       # C already 0 -> ADC #3!
     a.label("cbt_sh_mv")
     a.abs16(0x9D, CB_SHOTS + 1)
     a.op(0x38); a.imm8(0xE5, 0x1A); a.imm16(0xC9, 248); a.rel8(0x90, "cbt_sh_vis")
@@ -402,15 +406,10 @@ def emit_cyber_buster_ai_65816(a) -> None:
     a.op(0x18); a.imm16(0x69, 10); a.imm16(0xC9, 38); a.rel8(0xB0, "cbt_draw_body")
     a.imm8(0xA5, 0x96); a.op(0x38); a.abs16(0xED, CB_Y_LO)
     a.op(0x18); a.imm16(0x69, 28); a.imm16(0xC9, 48); a.rel8(0xB0, "cbt_draw_body")
-    a.imm16(0xC9, 20); a.rel8(0x90, "cbt_stomp_8")                   # mario_y - cb_y in [-28..-9] -> clean stomp!
-    a.imm16(0xC9, 28); a.rel8(0xB0, "cbt_hurt_m16")                  # mario_y >= cb_y -> underneath/side -> ALWAYS hurt!
-    a.imm8(0xE2, 0x20)
+    a.imm8(0xE2, 0x20)                                                # A in 0..47 -> 8-bit safe!
+    a.imm8(0xC9, 20); a.rel8(0x90, "cbt_do_stomp")                    # mario_y - cb_y in [-28..-9] -> clean stomp!
+    a.imm8(0xC9, 28); a.rel8(0xB0, "cbt_hurt_m")                      # mario_y >= cb_y -> underneath/side -> ALWAYS hurt!
     a.imm8(0xA5, 0x7D); a.rel8(0xF0, "cbt_hurt_m"); a.rel8(0x30, "cbt_hurt_m")
-    a.rel8(0x80, "cbt_do_stomp")
-    a.label("cbt_hurt_m16")
-    a.imm8(0xE2, 0x20); a.rel8(0x80, "cbt_hurt_m")
-    a.label("cbt_stomp_8")
-    a.imm8(0xE2, 0x20)
     a.label("cbt_do_stomp")
     a.imm8(0xA9, 0xC0); a.imm8(0x85, 0x7D)
     a.abs16(0xAD, CB_INVULN); a.rel8(0xD0, "cbt_draw_body8")
@@ -454,8 +453,7 @@ def emit_cyber_buster_ai_65816(a) -> None:
     a.imm8(0xC9, 200); a.rel8(0x90, "cbt_y_ok")
     a.op(0x60)
     a.label("cbt_y_ok")
-    a.imm8(0xA2, 3); a.imm8(0xA9, 0x02)
-    a.label("cbt_sz16"); a.long24(0x9F, 0x7E0480); a.op(0xCA); a.rel8(0x10, "cbt_sz16")
+    a.imm8(0xA9, 0xAA); a.long24(0x8F, 0x7E0418)            # Packed High-OAM: slots 96..99 = 16x16 (zero 1-frame lag!)
     a.imm8(0xA9, 0x3D); a.abs16(0xAE, CB_DIR); a.rel8(0xF0, "cbt_at_s")
     a.imm8(0xA9, 0x7D)
     a.label("cbt_at_s"); a.abs16(0x8D, 0xB0CB)

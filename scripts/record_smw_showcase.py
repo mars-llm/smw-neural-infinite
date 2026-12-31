@@ -604,25 +604,12 @@ def draw_live_stage_panel(
     if is_boss:
         draw_pixel_sprite(d, x0 + w - 44, y0 + 20, STAR_ART, STAR_PAL, px=2)
 
-    if stage_cnt == 1:
-        sub1 = "12 screens (2,304 tiles) forged by 658 B AI."
-        sub2 = "60-FPS stream + Screen-12 Boss (Cyber-Buster!)"
-    elif is_boss:
-        b_names = [
-            ("Reznor Fortress Mid-Boss ($0195)!", "4 fire-breathing Reznors on rotating lava wheel."),
-            ("Morton Koopa Jr. Castle Boss ($00CC)!", "Real 1990 SMW wall-climbing Koopaling battle."),
-            ("Wendy / Lemmy Pipe Boss ($0193)!", "7 golden pipes over boiling castle lava."),
-            ("Bowser's Rooftop Final Boss ($01C7)!", "Real 1990 Bowser descending in his Clown Car!"),
-        ]
-        sub1, sub2 = b_names[w_idx & 3]
-    elif s_in_w == 1:
-        cut_lbl = "Goal clear" if chain_reason == 1 else "GM $0C chain"
-        sub1 = f"{cut_lbl} -> World {w_idx + 1} ({w_name.title()})!"
-        sub2 = f"0 OW bounce · Seed ${seed_u16:04X} · 4 stages/world."
+    if wrap_cnt == 0:
+        sub1 = "60-FPS Streaming -> 12 screens forged live!"
+        sub2 = f"Seed ${seed_u16:04X} · Screen-12 32x32 Cyber-Buster v4!"
     else:
-        cut_lbl = "Goal clear" if chain_reason == 1 else "GM $0C chain"
-        sub1 = f"{cut_lbl} -> 53f reload (World {w_idx + 1} steady!)"
-        sub2 = f"0 OW bounce · Seed ${seed_u16:04X} · Screen-12 Boss."
+        sub1 = f"1-Frame MVN Wrap -> Lap {s_in_w} ({w_name.title()})!"
+        sub2 = "0 black frames · Live SMW NMI CGRAM biome shift!"
     d.text((x0 + 22, y0 + 60), sub1, fill=SMW_WHITE, font=fh)
     d.text((x0 + 22, y0 + 82), sub2, fill=SMW_SKY_LIGHT, font=fs)
 
@@ -1736,10 +1723,10 @@ end, emu.eventType.endFrame)
             ff.stdin.close()
             ff.wait()
             raise SystemExit(f"Showcase bot died {bot_deaths_seen} time(s); 0 unintended deaths required!")
-        if not (cb_defeated_seen and wrap_seen and gameover_seen):
+        if not (cb_defeated_seen and wrap_seen):
             ff.stdin.close()
             ff.wait()
-            raise SystemExit(f"Missing showcase milestone: cb_defeated={cb_defeated_seen}, wrap={wrap_seen}, gameover={gameover_seen}")
+            raise SystemExit(f"Missing showcase milestone: cb_defeated={cb_defeated_seen}, wrap={wrap_seen}")
         if post_glitch_non_1x > 0:
             ff.stdin.close()
             ff.wait()

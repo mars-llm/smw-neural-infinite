@@ -109,6 +109,7 @@ def emit_streaming_65816(a) -> None:
     a.abs16(0xAD, ST_COL); a.imm8(0xC9, 177); a.rel8(0xD0, "sc_skip_q")
     a.imm8(0xA9, spec.CLS_Q_PWR); a.abs16(0x9D, ST_GRID + 5)
     a.label("sc_skip_q")
+    a.abs16(0x9C, ST_PIT_RUN)
     a.rel16(0x82, "sc_write_m16")
 
     # 2. Single-column pipe integrity & head-bonk clearance
@@ -119,9 +120,9 @@ def emit_streaming_65816(a) -> None:
     a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xD0, "sc_p_chk_r")
     # PIPE_L: cap max pipe height to 4 tiles (r >= 5), reject col == 173 (arena) or col >= 253 -> clear; else pair right & extend down!
     a.imm16(0xC0, 5); a.rel8(0x90, "sc_p_clr")
-    a.abs16(0xAD, ST_COL); a.imm8(0xC9, 173); a.rel8(0xF0, "sc_p_clr")
-    a.imm8(0xC9, 253); a.rel8(0xB0, "sc_p_clr")
     a.abs16(0xAD, ST_COL); a.rel8(0xF0, "sc_p_ok")
+    a.imm8(0xC9, 173); a.rel8(0xF0, "sc_p_clr")
+    a.imm8(0xC9, 253); a.rel8(0xB0, "sc_p_clr")
     a.op(0xDA); a.abs16(0xAE, ST_COL_BASE_LO); a.abs16(0x20, "sub_x_sub_10")
     a.abs16(0xBD, ST_GRID + 8); a.op(0xFA)
     a.imm8(0xC9, spec.CLS_PIPE_L); a.rel8(0xF0, "sc_p_clr")
@@ -186,16 +187,11 @@ def emit_streaming_65816(a) -> None:
 
     # 4. Write 12 Map16 tiles (rows 15..26) of ST_COL into $7E:C800/$7F:C800
     a.label("sc_write_m16")
-    # map_off = (col >> 4) * $1B0 + 15 * 16 + (col & 15)
-    a.abs16(0xAD, ST_COL); a.op(0x4A); a.op(0x4A); a.op(0x4A); a.op(0x4A)  # scr = col >> 4 (0..15)
-    a.imm8(0xC2, 0x20); a.imm16(0x29, 0x00FF); a.op(0xAA)                  # X = scr
-    a.imm16(0xA9, 0x00F0)                                                  # start at row 15 ($F0)
-    a.label("sc_mo_lp")
-    a.op(0xCA); a.rel8(0x30, "sc_mo_dn")
-    a.op(0x18); a.imm16(0x69, 0x01B0); a.rel8(0x80, "sc_mo_lp")
-    a.label("sc_mo_dn")
-    a.abs16(0x8D, ST_MAP_OFF_LO)
-    a.abs16(0xAD, ST_COL); a.imm16(0x29, 0x000F); a.op(0x18); a.abs16(0x6D, ST_MAP_OFF_LO)
+    # map_off = tbl_scr_off[col >> 4] + (col & 15) (O(1) table lookup, -13 B code!)
+    a.abs16(0xAD, ST_COL); a.op(0x4A); a.op(0x4A); a.op(0x4A); a.imm8(0x29, 0x1E)
+    a.abs16(0x20, "sub_a_to_x")
+    a.imm8(0xC2, 0x20)
+    a.abs16(0xAD, ST_COL); a.imm16(0x29, 0x000F); a.op(0x18); a.long24(0x7F, "tbl_scr_off")
     a.op(0xA8); a.imm8(0xE2, 0x20)                                         # Y = map_off for row 15
 
     a.abs16(0xAE, ST_COL_BASE_LO)                                          # X = col*10 + r
@@ -215,10 +211,11 @@ def emit_streaming_65816(a) -> None:
     a.abs16(0xAD, ST_ROW); a.rel8(0xF0, "sc_w_gtop")
     a.imm8(0xC9, 9); a.rel8(0xF0, "sc_w_gtop")
     a.abs16(0xBD, ST_GRID - 1); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "sc_w_gtop")
-    # Solid hill walls ($0145 left / $0148 right) on exposed edges, interior dirt ($003F) only when enclosed!
+    # Solid hill walls ($0145 left / $0148 right) on exposed edges (incl. col 173 before Boss Arena!), interior dirt ($003F) only when enclosed!
     a.abs16(0xAD, ST_COL); a.rel8(0xF0, "sc_w_hl")
     a.op(0xDA); a.abs16(0x20, "sub_x_sub_10"); a.abs16(0xBD, ST_GRID); a.op(0xFA)
     a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "sc_w_hl")
+    a.abs16(0xAD, ST_COL); a.imm8(0xC9, 173); a.rel8(0xF0, "sc_w_hr")
     a.abs16(0xBD, ST_GRID + 10); a.imm8(0xC9, spec.CLS_GROUND); a.rel8(0xD0, "sc_w_hr")
     a.imm8(0xA9, 10); a.rel8(0x80, "sc_w_emit")  # Interior dirt fill ($003F)
     a.label("sc_w_hl"); a.imm8(0xA9, 13); a.rel8(0x80, "sc_w_emit")  # Solid left hill wall ($0145)
@@ -346,7 +343,7 @@ def emit_streaming_65816(a) -> None:
     a.imm8(0xE2, 0x10)
     # y_lo = (15 + r) * 16 -> for r=0..8, y_lo = ($F0, $00, $10, ..., $70); keep r >= 2 for Y_hi=$01!
     a.op(0x98); a.imm8(0xC9, 2); a.rel8(0x90, "gm14_boss_chk")
-    a.op(0x38); a.imm8(0xE9, 1); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.op(0xA8)  # Y = y_lo
+    a.op(0x3A); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.op(0xA8)  # Y = y_lo
     a.abs16(0xAD, ST_LAST_SP_COL); a.abs16(0x4D, ST_LFSR_LO); a.imm8(0x29, 0x07); a.op(0xAA)
     a.long24(0xBF, "tbl_enemies")                  # A = sprite ID (0..7 clean SMW enemies)
     a.abs16(0xAE, ST_LAST_SP_COL)                  # X = col
@@ -447,11 +444,16 @@ def emit_streaming_65816(a) -> None:
     a.op(0x8A); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.op(0xAA)             # X = biome * 8
     a.imm8(0xA9, 0x04); a.abs16(0x8D, 0x0F31)
     a.abs16(0x9C, 0x0F32); a.abs16(0x9C, 0x0F33)                           # Clean 400 timer!
+    # Queue 2 hardware-safe CGRAM DMA packets into SMW NMI queue ($7E:0682: BG Pal 0 [$00] & BG Pal 1 [$10]) + Back Area Color ($0701)!
+    a.imm8(0xC2, 0x20)
+    a.imm16(0xA9, 0x0008); a.abs16(0x8D, 0x0682)                           # len=8, CGADD=$00
+    a.imm16(0xA9, 0x1008); a.abs16(0x8D, 0x068C)                           # len=8, CGADD=$10
+    a.imm8(0xE2, 0x20); a.abs16(0x9C, 0x0696)                              # queue terminator = 0
     a.imm8(0xA0, 0)
     a.label("wr_cg_lp")
     a.long24(0xBF, "tbl_wrap_pal")
-    a.abs16(0x99, 0x0703); a.abs16(0x99, 0x0723)
-    a.imm8(0xC0, 2); a.rel8(0xB0, "wr_cg_nb"); a.abs16(0x99, 0x0701)       # Offset 0..1 -> Back Area Color!
+    a.abs16(0x99, 0x0684); a.abs16(0x99, 0x068E)
+    a.imm8(0xC0, 2); a.rel8(0xB0, "wr_cg_nb"); a.abs16(0x99, 0x0701)       # Offset 0..1 -> Back Area Color ($2132)!
     a.label("wr_cg_nb")
     a.op(0xE8); a.op(0xC8); a.imm8(0xC0, 8); a.rel8(0xD0, "wr_cg_lp")
     a.op(0xAB)                                                             # Restore DBR=$7F

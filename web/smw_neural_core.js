@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Marsmensch <marsmensch+928334@users.noreply.github.com>
 // SPDX-License-Identifier: MIT
-// Shared clean-room SMW2 bundle parser, multi-region LoROM patcher, and bit-exact 192-column 65C816 neural rollout.
+// Shared clean-room SMW3 bundle parser, multi-region LoROM patcher, and bit-exact 192-column 65C816 neural rollout.
 (function (root) {
   "use strict";
 
@@ -21,6 +21,7 @@
         for (let r = 0; r < 9; r++) grid[r][c] = 0;
         grid[9][c] = 1;
         if (c === 177) grid[5][c] = 4;
+        pitRun = 0;
         return;
       }
       for (let r = 0; r < 9; r++) {

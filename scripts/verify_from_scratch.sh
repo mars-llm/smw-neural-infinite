@@ -283,8 +283,12 @@ with tempfile.TemporaryDirectory(prefix="smw_stage5_") as td:
         raise RuntimeError("Bad Cyber-Buster OAM: " + seen["MODE2_CB_LIVE"])
     if "orb_t=$FF" not in seen["MODE2_CB_EXPLODE"]:
         raise RuntimeError("Bad Cyber-Buster explosion OAM: " + seen["MODE2_CB_EXPLODE"])
-    if "lives=3" not in seen["MODE2_RESPAWN"] or "wrap_cnt=1" not in seen["MODE2_RESPAWN"]:
+    if "wrap_cnt=1" not in seen["MODE2_MVN_WRAP"] or "boss_sp=0" not in seen["MODE2_MVN_WRAP"]:
+        raise RuntimeError("Bad MODE2_MVN_WRAP state: " + seen["MODE2_MVN_WRAP"])
+    if "lives=3" not in seen["MODE2_RESPAWN"] or "wrap_cnt=1" not in seen["MODE2_RESPAWN"] or "gen_col=48" not in seen["MODE2_RESPAWN"]:
         raise RuntimeError("Bad MODE2_RESPAWN state: " + seen["MODE2_RESPAWN"])
+    if "gm=$16" not in seen["MODE2_GAMEOVER"] or "lives=$FF" not in seen["MODE2_GAMEOVER"]:
+        raise RuntimeError("Bad MODE2_GAMEOVER state: " + seen["MODE2_GAMEOVER"])
     print("PASS: Mode 2 60-FPS Seamless Streaming + 32x32 Cyber-Buster v4 + 1-Frame MVN Wrap + Non-Zero-Life Respawn + Real Game Over verified live in Mesen 2!")
 PY
     if [[ "$STAGE5_OK" -eq 1 ]]; then

@@ -643,7 +643,7 @@ def check_stage_playable(grid: np.ndarray, big_mario: bool = True) -> bool:
                     if not can_occupy(dr, nc):
                         dr = -1
                         break
-                if dr >= 1 and can_stand(dr, nc) and not vis[dr, nc]:
+                if dr >= (1 if big_mario else 0) and can_stand(dr, nc) and not vis[dr, nc]:
                     vis[dr, nc] = True
                     q.append((dr, nc))
     return False
@@ -707,7 +707,7 @@ def commit_col_streaming_65816(grid: np.ndarray, c: int, pit_run: int) -> int:
         grid[9, c] = spec.CLS_GROUND
         if c == 177:
             grid[5, c] = spec.CLS_Q_PWR
-        return pit_run
+        return 0
 
     for r in range(9):
         t = int(grid[r, c])
@@ -943,7 +943,7 @@ def evaluate_quantized_weights(
                 train_sliding_vecs.append(win.reshape(-1))
     train_sliding_mat = np.stack(train_sliding_vecs, axis=0)
 
-    val_x, val_y, val_rows, _ = build_corpus(num_stages=10, seed=seed + 77)
+    val_x, val_y, val_rows, _ = build_corpus(num_stages=10, seed=seed + 99)  # Strictly unseen test split (disjoint from val seed+77!)
     row_maj_acc = float(np.mean(row_maj_cls[val_rows] == val_y))
     h_all = np.maximum(0, (val_x @ w1.T + b1).astype(np.int32)) >> spec.NN_SHIFT1
     h_all = np.minimum(15, h_all)
@@ -1082,13 +1082,15 @@ def main() -> None:
     pit_test[6, :] = spec.CLS_GROUND
     if check_stage_playable(pit_test, big_mario=True):
         raise RuntimeError("BFS regression: crossed 3-tile pit under low ceiling!")
-    ov_test = np.zeros((spec.SMW_FORGE_PLAY_ROWS, spec.SMW_FORGE_COLS), dtype=np.int32)
+    ov_test = np.zeros((spec.SMW_FORGE_PLAY_ROWS, spec.SMW_FORGE_COLS + 2), dtype=np.int32)
     ov_test[9, :] = spec.CLS_GROUND
     ov_test[7, 10] = spec.CLS_PIPE_L
     ov_test[6, 11] = spec.CLS_PIPE_L
-    ov_rep, _ = apply_minimal_guardrail(ov_test)
-    if not check_pipe_integrity(ov_rep):
-        raise RuntimeError("Guardrail regression: overlapping PIPE_L produced malformed pipe!")
+    pr = 0
+    for c in range(25):
+        pr = commit_col_streaming_65816(ov_test, c, pr)
+    if not check_pipe_integrity(ov_test[:, :25]):
+        raise RuntimeError("Live streaming guardrail regression: overlapping PIPE_L produced malformed pipe!")
     rp_test = np.zeros((spec.SMW_FORGE_PLAY_ROWS, spec.SMW_FORGE_COLS), dtype=np.int32)
     rp_test[9, :] = spec.CLS_GROUND
     rp_test[8, 10] = spec.CLS_PIPE_L; rp_test[8, 11] = spec.CLS_PIPE_R

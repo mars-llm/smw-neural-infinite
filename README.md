@@ -15,7 +15,7 @@ It ships with two usable ways to play using your own legally dumped ROM: a **0-b
 
 ## How It Works
 
-- **Tiny 65C816 neural network (`658 B` weights):** A 2-layer causal per-tile MLP (`16 -> 24 ReLU -> 10`, quantized INT7/INT5 weights, trained on synthetic procedural stages) predicts each `(row, col)` Map16 tile and neural enemy spot with zero column templates. Layer 2 uses the stock SNES Ricoh 5A22 8×8 hardware multiplier (`$4202/$4203 -> $4216/$4217`) via fast Direct-Page `D=$4200`; Layer 1 uses `i`-outer binary zero-skip add/subtract.
+- **Tiny 65C816 neural network (`658 B` weights):** A 2-layer causal per-tile MLP (`16 -> 24 ReLU -> 10`, quantized INT7/INT5 weights, `624` MACs/tile, trained on synthetic procedural stages) predicts each `(row, col)` Map16 tile and neural enemy spot with zero column templates. Layer 2 uses the stock SNES Ricoh 5A22 8×8 hardware multiplier (`$00:4202/$4203 -> $00:4216/$4217`) with `D=$0000` (100% NMI-safe during `GM $14`); Layer 1 uses `i`-outer binary zero-skip add/subtract.
 - **60-FPS Seamless Endless Streaming (`src/smw_streaming_65816.py`):**
   - **Fast 3-screen boot (`48` cols = `~3.5 s`):** On Yoshi's Island 2 (`$13BF == $2A`) entry, `smw_neural_forge` forges the first 3 screens, shows our vibrant Mode-0 SNES PPU Splash + 16×16 **Pixel-Bot Giovanni** Easter Egg on cold boot, and sets `5` real lives (`$0DBE = 4`).
   - **Live 60-FPS background forging (`GM $14` hook):** Every frame after stock SMW gameplay (`JSR gm14_orig; JSL gm14_stream_hook; RTS`), the 65C816 forges **1 neural tile/frame** (`~2.4%` CPU; **2 tiles/frame** if Mario sprints within 24 cols), running a single-column safety guardrail and writing Map16 tiles (`rows 15..26`) straight into `$7E:C800/$7F:C800` **44 columns ahead of Mario**. Enemies spawn dynamically `14` cols ahead across 8 verified clean-GFX YI2 sprites (`$04/$05/$06/$07/$08/$09/$0F/$BD`).
@@ -32,9 +32,9 @@ It ships with two usable ways to play using your own legally dumped ROM: a **0-b
 
 | Mode | ROM Bytes Written | How It Works |
 | --- | --- | --- |
-| **Mode 1 — ACE + Mesen 2 WRAM Bridge** (`./scripts/play.sh --ace`) | `0 / 524,288 B` | Pure controller inputs run the 1990 Yoshi's Island 2 Arbitrary Code Execution (ACE) sprite glitch (`PC = $00:4A15`) on an unmodified USA ROM in Mesen 2. Mesen Lua catches `exec $00:4A15`, loads the `5,490 B` 65C816 streaming engine into untouched WRAM (`$7F:9A7C`), jumps directly into Level `$0106` -> SMW-style splash screen, hooks `GM $12`, `GM $0B` (respawn / real Game Over), and post-`GM $14` (`$00:8075`) with `'SMW3'` WRAM magic & reset guards for 60-FPS streaming + Cyber-Buster v4 OAM, and hands 100% live control to you on `START`. |
-| **Mode 2 — Standalone 2-Cave Patched ROM** (`src/patch_smw.py` & `web/index.html` + `web/smw_neural_core.js`) | 6 B `GM` hooks (`$0B/$12/$14`) + 24 B Bank `$00` triple trampoline (`$00:F9F5`) + `3,705 B` code + `1,424 B` data in 2 `$FF` caves across Banks `$0F..$06` + 4 B LoROM checksum/complement | Validates the input LoROM checksum (rejecting already-patched ROMs), locates `GM $0B`, `GM $12`, & `GM $14` handlers, relocates code (`$0F` or `$0E`) and read-only weights/tables (`$0E` or `$07/$06`) into unused `$FF` caves, and updates the checksum. Runs natively with **zero Lua** at 60 FPS with seamless 12-screen `MVN` wraps, random bosses + Cyber-Buster, and real Game Over. |
-| **Mode 3 — Controller-Only `.r16m` ACE Movie PoC** (`src/build_smw_pure_ace_r16m.py`) | `0 / 524,288 B` | Prototype (`99,408 B`, `6,213` polls) combining the MIT-licensed `tewtal/snes-pcm-streaming` prefix (`data/smw_ace_prefix.r16m`), a Stage-1 `$4218` bootloader, and a Stage-2 `$4016` serial stream (`lsnes`/TASBot format). Build determinism is verified in Stage 6; end-to-end `lsnes` replay is pending. |
+| **Mode 1 — ACE + Mesen 2 WRAM Bridge** (`./scripts/play.sh --ace`) | `0 / 524,288 B` | Pure controller inputs run the 1990 Yoshi's Island 2 Arbitrary Code Execution (ACE) sprite glitch (`PC = $00:4A15`) on an unmodified USA ROM in Mesen 2. Mesen Lua catches `exec $00:4A15`, loads the `5,500 B` 65C816 streaming engine into untouched WRAM (`$7F:9A7C`), jumps directly into Level `$0106` -> SMW-style splash screen, hooks `GM $12`, `GM $0B` (respawn / real Game Over), and post-`GM $14` (`$00:8075`) with `'SMW3'` WRAM magic & reset guards for 60-FPS streaming + Cyber-Buster v4 OAM, and hands 100% live control to you on `START`. |
+| **Mode 2 — Standalone 2-Cave Patched ROM** (`src/patch_smw.py` & `web/index.html` + `web/smw_neural_core.js`) | 6 B `GM` hooks (`$0B/$12/$14`) + 24 B Bank `$00` triple trampoline (`$00:F9F5`) + `3,824 B` code + `1,676 B` data in 2 tail-aligned `$FF` caves (16-B sentinel guard) across Banks `$0F..$06` + 4 B LoROM checksum/complement | Validates the input LoROM checksum (rejecting already-patched ROMs), locates `GM $0B`, `GM $12`, & `GM $14` handlers, relocates code (`$0F` or `$0E`) and read-only weights/tables (`$0E` or `$07/$06`) into unused `$FF` caves, and updates the checksum. Runs natively with **zero Lua** at 60 FPS with seamless 12-screen `MVN` wraps, random bosses + Cyber-Buster v4, and real Game Over. |
+| **Mode 3 — Controller-Only `.r16m` ACE Movie PoC** (`src/build_smw_pure_ace_r16m.py`) | `0 / 524,288 B` | Prototype (`105,168 B`, `6,573` polls) combining the MIT-licensed `tewtal/snes-pcm-streaming` prefix (`data/smw_ace_prefix.r16m`), a Stage-1 `$4218` bootloader (`PEA $0000; PLD`), and a Stage-2 `$4016` serial stream (`lsnes`/TASBot format). Build determinism is verified in Stage 6; end-to-end `lsnes` replay is pending. |
 
 ---
 
@@ -46,10 +46,10 @@ See [docs/VERIFICATION.md](docs/VERIFICATION.md) for full reproduction commands,
 
 | Metric | Value | Method & Sample |
 | --- | --- | --- |
-| Held-out per-tile accuracy | `90.9%` (`+12.5 pp` vs. `78.4%` same-split row-majority; `10.0%` uniform) | `src/train_smw_neural.py --eval-only`, 10 held-out synthetic 12-screen stages, `10/10` classes |
-| Closed-loop terrain reachability | `0/32 (0.0%)` raw → `32/32 (100.0%)` repaired | 32-seed swept parabolic Big-Mario **terrain-only** BFS across 12 screens |
-| Pipe integrity | `10/32 (31.2%)` raw → `32/32 (100.0%)` repaired | 32-seed structural pipe-pair & foundation check |
-| Guardrail edit rate | `2.57%` of `1,920` neural cells (`+384` auto-dirt/sky = `2,304` Map16) | 32-seed exact 192-col rollout (`raw != rep` cell count) |
+| Held-out per-tile accuracy | `92.6%` (`+18.0 pp` vs. `74.6%` same-split row-majority; `10.0%` uniform) | `src/train_smw_neural.py --eval-only`, 10 unseen held-out synthetic 12-screen stages (`seed+99`, disjoint from val `seed+77`), `10/10` classes |
+| Closed-loop terrain reachability | `6/32 (18.8%)` raw → `32/32 (100.0%)` repaired (`200/200` on 200-seed sweep) | 32-seed exact 65C816 streaming rollout + parabolic Big-Mario **terrain-only** BFS across 12 screens |
+| Pipe integrity | `25/32 (78.1%)` raw → `32/32 (100.0%)` repaired (`200/200` on 200-seed sweep) | 32-seed structural pipe-pair & foundation check |
+| Guardrail edit rate | `4.48%` of `1,920` neural cells (`2.57%` on gameplay cols `2..173` + fixed 18-col Boss Arena; `+384` auto-dirt/sky = `2,304` Map16) | 32-seed exact 192-col streaming rollout (`raw != rep` cell count) |
 | Screen novelty & terrain richness | `352/352 (100.0%)` unique gameplay screens (`353/384` incl. shared Boss Arena), `0/384` exact aligned or stride-1 overlap, `24.1/160` mean stride-1 NN Hamming distance, `7.8` pit gaps/stage | 384 generated screens (32 seeds × 12 screens) vs. full 140-stage training corpus; `12.2` spawned enemies/stage (`268` elevated) |
 
 ### 2. Mesen 2 SNES Emulator Verification (USA Rev 0 — `verify_from_scratch.sh --strict`: 6/6 Passed, 0 Skipped)
@@ -67,9 +67,9 @@ See [docs/VERIFICATION.md](docs/VERIFICATION.md) for full reproduction commands,
 
 | Component | Verified Value |
 | --- | --- |
-| 65C816 streaming engine (`src/smw_inram_65816.py` + `smw_streaming_65816.py` + `smw_cyber_buster_65816.py` + `smw_splash_65816.py`) | `5,490 B` total (`3,836 B` code + `1,654 B` read-only weights/tables/CHR, `0 B` column templates; tail-aligned with 16-B sentinel guard in 2-cave LoROM `$0F+$0E` or `$0E+$07/$06` with `>= 4 B` spare in Bank `$0E`, and WRAM `$7F:9A7C..$7F:AFED` with `18 B` spare before `$7F:B000`) |
-| Clean-room 2-cave bundle (`web/smw_patch_payload.bin`) | `5,668 B` (`SMW3` header + `47×16b`/`28×24b` relocs + `5,490 B` payload); bit-for-bit `cmp -s` verified in Stage 5 |
-| Autonomous ACE Lua bridge (`web/smw_auto_ace_mesen.lua`) | `40,834 B` (clean-room generated by `src/smw_auto_ace_play.py`; bit-for-bit `cmp -s` verified in Stage 5) |
+| 65C816 streaming engine (`src/smw_inram_65816.py` + `smw_streaming_65816.py` + `smw_cyber_buster_65816.py` + `smw_splash_65816.py`) | `5,500 B` total (`3,824 B` code + `1,676 B` read-only weights/tables/CHR, `0 B` column templates; tail-aligned with 16-B sentinel guard in 2-cave LoROM `$0F+$0E` or `$0E+$07/$06` with `>= 16 B` spare in Bank `$0E`, and WRAM `$7F:9A7C..$7F:AFF7` with `8 B` spare before `$7F:B000`) |
+| Clean-room 2-cave bundle (`web/smw_patch_payload.bin`) | `5,682 B` (`SMW3` header + `48×16b`/`29×24b` relocs + `5,500 B` payload); bit-for-bit `cmp -s` verified in Stage 5 |
+| Autonomous ACE Lua bridge (`web/smw_auto_ace_mesen.lua`) | `42,502 B` (clean-room generated by `src/smw_auto_ace_play.py`; bit-for-bit `cmp -s` verified in Stage 5) |
 | Shared JS core (`web/smw_neural_core.js`) & UI (`web/index.html`) | UMD module imported by both `web/index.html` and Node.js Stage 5 (`0`-diff vs. Python across `patchSmwBytes`, double-patch rejection, and `5,760`-cell neural rollout) |
 | Multi-region relocation | Real USA Rev 0 verified live in Mesen 2; JP Bank-`$0E`/`$07` and headered PAL `.smc` tested on synthetic USA-derived fixtures (`--self-test-regions`) |
 
