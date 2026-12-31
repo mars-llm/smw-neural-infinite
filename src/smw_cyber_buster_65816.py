@@ -22,7 +22,7 @@ from __future__ import annotations
 
 # WRAM state block for Cyber-Buster Boss ($7F:B0B0..$7F:B0CF = 32 B)
 CB_STATE = 0xB0B0       # 0=inactive, 1=active, 2=exploding (8-way orbs)
-CB_HP = 0xB0B1          # 3 -> 0
+CB_HP = 0xB0B1          # 5 -> 0 (Phase 2 ENRAGED at HP <= 2!)
 CB_X_LO = 0xB0B2        # 16-bit world X
 CB_X_HI = 0xB0B3
 CB_Y_LO = 0xB0B4        # 16-bit world Y (feet at floor=$0180 -> 24px tall top = $0168)
@@ -230,16 +230,16 @@ def emit_cyber_buster_ai_65816(a) -> None:
     a.op(0x60)
 
     a.label("sub_cb_tick")
-    # Hide our 16 OAM slots ($0380..$03BF -> Y=$F0) & clear BOTH packed High-OAM ($0418..$041B) and SMW table ($0480..$048F) => 8x8!
+    # Hide our 20 OAM slots ($0380..$03CF = body 9 + shots 3 + HP bar 5 -> Y=$F0) & clear High-OAM => 8x8!
     a.imm8(0xA2, 0x00); a.imm8(0xA9, 0xF0)
     a.label("cbt_clr_oam")
     a.long24(0x9F, 0x7E0381)
     a.op(0xE8); a.op(0xE8); a.op(0xE8); a.op(0xE8)
-    a.imm8(0xE0, 64); a.rel8(0xD0, "cbt_clr_oam")
-    a.imm8(0xA2, 3); a.imm8(0xA9, 0x00)
+    a.imm8(0xE0, 80); a.rel8(0xD0, "cbt_clr_oam")
+    a.imm8(0xA2, 4); a.imm8(0xA9, 0x00)
     a.label("cbt_clr_hi")
     a.long24(0x9F, 0x7E0418); a.op(0xCA); a.rel8(0x10, "cbt_clr_hi")
-    a.imm8(0xA2, 15)
+    a.imm8(0xA2, 19)
     a.label("cbt_clr_hi2")
     a.long24(0x9F, 0x7E0480); a.op(0xCA); a.rel8(0x10, "cbt_clr_hi2")
 
@@ -287,19 +287,44 @@ def emit_cyber_buster_ai_65816(a) -> None:
     a.imm8(0xE2, 0x20); a.imm8(0xA9, 0x00); a.rel8(0x90, "cbt_f_st"); a.op(0x1A)
     a.label("cbt_f_st"); a.abs16(0x8D, CB_DIR)
 
-    # Hop physics (24px tall -> feet at $0180 => top at $0168; leap vy=-5 every 64 frames!)
+    # Active Mega-Man Arena Patrol & Phase-2 Dash ($0B18..$0BA4 = 140px arena!)
+    # Phase 1 (HP 5..3): +/-1 px every 2nd frame; Phase 2 ENRAGED (HP <= 2): +/-2 px every frame!
+    a.imm8(0xA0, 1)                                   # Y = step (1 in P1, 2 in P2)
+    a.abs16(0xAD, CB_HP); a.imm8(0xC9, 3); a.rel8(0xB0, "cbt_p1_chk")
+    a.op(0xC8); a.rel8(0x80, "cbt_mv_go")             # P2: Y=2 every frame!
+    a.label("cbt_p1_chk")
+    a.abs16(0xAD, CB_TIMER); a.imm8(0x29, 0x01); a.rel8(0xD0, "cbt_hop")
+    a.label("cbt_mv_go")
+    a.op(0x98); a.abs16(0x8D, 0xB0C8)                 # $B0C8 = step (1 or 2)
+    a.abs16(0xAD, CB_X_LO)
+    a.abs16(0xAE, CB_DIR); a.rel8(0xD0, "cbt_mv_r")
+    a.imm8(0xC9, 0x1C); a.rel8(0x90, "cbt_hop")
+    a.op(0x38); a.abs16(0xED, 0xB0C8); a.rel8(0x80, "cbt_mv_st")
+    a.label("cbt_mv_r")
+    a.imm8(0xC9, 0xA0); a.rel8(0xB0, "cbt_hop")
+    a.op(0x18); a.abs16(0x6D, 0xB0C8)
+    a.label("cbt_mv_st"); a.abs16(0x8D, CB_X_LO)
+
+    # Hop physics (24px tall -> feet at $0180 => top at $0168; leap vy=-6 every 64f, or every 32f in P2 ENRAGED!)
+    a.label("cbt_hop")
     a.abs16(0xAD, CB_Y_LO); a.op(0x18); a.abs16(0x6D, CB_VY); a.abs16(0x8D, CB_Y_LO)
     a.imm8(0xC9, 0x68); a.rel8(0x90, "cbt_in_air")
     a.imm8(0xA9, 0x68); a.abs16(0x8D, CB_Y_LO); a.abs16(0x9C, CB_VY)
-    a.abs16(0xAD, CB_TIMER); a.imm8(0x29, 0x3F); a.rel8(0xD0, "cbt_fire")
-    a.imm8(0xA9, 0xFB); a.abs16(0x8D, CB_VY); a.rel8(0x80, "cbt_fire")
+    a.imm8(0xA9, 0x3F); a.abs16(0xAE, CB_HP); a.imm8(0xE0, 3); a.rel8(0xB0, "cbt_jm")
+    a.imm8(0xA9, 0x1F)
+    a.label("cbt_jm")
+    a.abs16(0x2D, CB_TIMER); a.rel8(0xD0, "cbt_fire")
+    a.imm8(0xA9, 0xFA); a.abs16(0x8D, CB_VY); a.rel8(0x80, "cbt_fire")
     a.label("cbt_in_air")
     a.abs16(0xAD, CB_TIMER); a.imm8(0x29, 0x03); a.rel8(0xD0, "cbt_fire")
     a.abs16(0xEE, CB_VY)
 
-    # Fire 3-shot Plasma Buster burst (timers 16, 30, 44 mod 128)
+    # Fire 3-shot Plasma Buster burst (timers 16, 30, 44 mod 128; P2 ENRAGED mod 64 incl. mid-air Jump-Shots!)
     a.label("cbt_fire")
-    a.abs16(0xAD, CB_TIMER); a.imm8(0x29, 0x7F)
+    a.imm8(0xA9, 0x7F); a.abs16(0xAE, CB_HP); a.imm8(0xE0, 3); a.rel8(0xB0, "cbt_fm")
+    a.imm8(0xA9, 0x3F)
+    a.label("cbt_fm")
+    a.abs16(0x2D, CB_TIMER)
     a.imm8(0xC9, 16); a.rel8(0xF0, "cbt_sp0")
     a.imm8(0xC9, 30); a.rel8(0xF0, "cbt_sp1")
     a.imm8(0xC9, 44); a.rel8(0xD0, "cbt_upd_shots")
@@ -313,7 +338,7 @@ def emit_cyber_buster_ai_65816(a) -> None:
     a.abs16(0xAD, CB_Y_LO); a.op(0x18); a.imm8(0x69, 11); a.abs16(0x9D, CB_SHOTS + 3)
     a.imm8(0xA9, 0x06); a.long24(0x8F, 0x7E1DFC)
 
-    # Update & draw 3 Plasma Buster shots (OAM slots 108..110 = $03B0..$03BB, tile $FE, Pal 6!)
+    # Update & draw 3 fast Plasma Buster shots (+/-3 px/frame! OAM slots 108..110 = $03B0..$03BB, tile $FE, Pal 6!)
     a.label("cbt_upd_shots")
     a.imm8(0xA9, 0x3D); a.abs16(0x8D, 0xB0CB)
     a.imm8(0xA2, 0x30); a.abs16(0x9C, 0xB0CF)                       # X=OAM_off ($30 = slot 108, after 9 body tiles!)
@@ -321,9 +346,9 @@ def emit_cyber_buster_ai_65816(a) -> None:
     a.op(0xDA); a.abs16(0xAE, 0xB0CF)
     a.abs16(0xBD, CB_SHOTS); a.rel8(0xF0, "cbt_sh_nx")
     a.imm8(0xC9, 0x01); a.rel8(0xD0, "cbt_sh_r")
-    a.imm8(0xC2, 0x20); a.abs16(0xBD, CB_SHOTS + 1); a.op(0x38); a.imm16(0xE9, 2); a.rel8(0x80, "cbt_sh_mv")
+    a.imm8(0xC2, 0x20); a.abs16(0xBD, CB_SHOTS + 1); a.op(0x38); a.imm16(0xE9, 3); a.rel8(0x80, "cbt_sh_mv")
     a.label("cbt_sh_r")
-    a.imm8(0xC2, 0x20); a.abs16(0xBD, CB_SHOTS + 1); a.op(0x18); a.imm16(0x69, 2)
+    a.imm8(0xC2, 0x20); a.abs16(0xBD, CB_SHOTS + 1); a.op(0x18); a.imm16(0x69, 3)
     a.label("cbt_sh_mv")
     a.abs16(0x9D, CB_SHOTS + 1)
     a.op(0x38); a.long24(0xEF, 0x7E001A); a.imm16(0xC9, 248); a.rel8(0x90, "cbt_sh_vis")
@@ -412,6 +437,20 @@ def emit_cyber_buster_ai_65816(a) -> None:
     a.imm8(0xA9, 0xF5); a.op(0x18); a.abs16(0x6D, 0xB0CF)           # tile = $F5 + idx
     a.abs16(0x20, "sub_cb_oam")
     a.abs16(0xEE, 0xB0CF); a.abs16(0xAD, 0xB0CF); a.imm8(0xC9, 9); a.rel8(0xD0, "cbt_b_lp")
+
+    # Draw visible Mega-Man-style 5-segment vertical Boss HP Bar (OAM slots 111..115 = $03BC..$03CF at X=236, Y=44..76!)
+    a.abs16(0xAD, CB_HP); a.rel8(0xF0, "cbt_hp_done")
+    a.abs16(0x8D, 0xB0CF)                                            # remaining segments = CB_HP
+    a.imm8(0xA9, 236); a.abs16(0x8D, 0xB0C8)                         # X = 236 (top-right boss meter)
+    a.imm8(0xA9, 76); a.abs16(0x8D, 0xB0C9)                          # bottom segment Y = 76 (grows upward!)
+    a.imm8(0xA9, 0x3D); a.abs16(0x8D, 0xB0CB)                        # attr = Pal 6, Page 1
+    a.imm8(0xA2, 0x3C)                                               # OAM_off = $3C (slot 111)
+    a.label("cbt_hp_lp")
+    a.imm8(0xA9, 0xFF)                                               # glowing energy orb/bar tile $FF
+    a.abs16(0x20, "sub_cb_oam")
+    a.abs16(0xAD, 0xB0C9); a.op(0x38); a.imm8(0xE9, 8); a.abs16(0x8D, 0xB0C9)
+    a.abs16(0xCE, 0xB0CF); a.rel8(0xD0, "cbt_hp_lp")
+    a.label("cbt_hp_done")
     a.op(0x60)
 
     a.label("tbl_cb_dx");   a.raw([1, 1, 0, 255, 255, 255, 0, 1])

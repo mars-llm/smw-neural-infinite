@@ -357,15 +357,15 @@ def emit_streaming_65816(a) -> None:
     a.abs16(0xAD, ST_LFSR_LO); a.abs16(0x4D, ST_WRAP_CNT); a.imm8(0x29, 0x03)
     a.abs16(0x8D, ST_LAST_BOSS)
     a.rel8(0xD0, "gm14_boss_smw")
-    # --- Spawn MEGA-MAN-INSPIRED 24x24 CYBER-BUSTER BOSS at col 184 ($0B80, $0168)! ---
+    # --- Spawn MEGA-MAN-INSPIRED 24x24 CYBER-BUSTER v2 BOSS at col 184 ($0B80, $0168, 5 HP + Phase-2 Enrage)! ---
     a.imm8(0xA9, 0x01); a.abs16(0x8D, CB_STATE)
-    a.imm8(0xA9, 0x03); a.abs16(0x8D, CB_HP)
+    a.imm8(0xA9, 0x05); a.abs16(0x8D, CB_HP)
     a.imm8(0xA9, 0x80); a.abs16(0x8D, CB_X_LO)
     a.imm8(0xA9, 0x0B); a.abs16(0x8D, CB_X_HI)
     a.imm8(0xA9, 0x68); a.abs16(0x8D, CB_Y_LO)
     a.imm8(0xA9, 0x01); a.abs16(0x8D, CB_Y_HI)
-    for z in (CB_VY, CB_TIMER, CB_INVULN, CB_DIR, CB_SHOTS, CB_SHOTS + 4, CB_SHOTS + 8):
-        a.abs16(0x9C, z)
+    a.imm8(0xA2, 17)
+    a.label("cb_clr_lp"); a.abs16(0x9E, CB_VY); a.op(0xCA); a.rel8(0x10, "cb_clr_lp")
     a.imm8(0xA9, 0x29); a.long24(0x8F, 0x7E1DFC)   # Boss arrival fanfare SFX!
     a.rel8(0x80, "gm14_cb_tick")
 
@@ -449,6 +449,13 @@ def emit_streaming_65816(a) -> None:
     # Keep level timer topped up to 400 so player NEVER dies to SMW's 400s clock in endless run!
     a.imm8(0xA9, 0x04); a.long24(0x8F, 0x7E0F31)
     a.imm8(0xA9, 0x00); a.long24(0x8F, 0x7E0F32); a.long24(0x8F, 0x7E0F33)
+    # Live 1-Frame Lap Biome Shift: switch SMW backdrop sky color ($7E:0701/$0702) & music ($1DFB) for the new Lap!
+    a.abs16(0xAD, ST_WRAP_CNT); a.imm8(0x29, 0x03); a.op(0xAA)
+    a.long24(0xBF, "tbl_biome_mus"); a.long24(0x8F, 0x7E1DFB)
+    a.op(0x8A); a.op(0x0A); a.op(0xAA)             # X = biome_idx * 2
+    a.long24(0xBF, "tbl_wrap_sky"); a.long24(0x8F, 0x7E0701)
+    a.op(0xE8)
+    a.long24(0xBF, "tbl_wrap_sky"); a.long24(0x8F, 0x7E0702)
 
     a.label("gm14_done")
     a.rel16(0x82, "gm14_exit")

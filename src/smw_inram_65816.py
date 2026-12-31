@@ -492,7 +492,7 @@ def build_smw_65816_payload(
     a.abs16(0xAD, ST_LFSR_LO); a.imm8(0x29, 0x03); a.abs16(0x8D, ST_Z_MICRO)
 
     a.label("chk_macro")
-    a.abs16(0xAD, ST_LFSR_LO); a.imm8(0x29, 0x18); a.rel8(0xD0, "done_z")
+    a.abs16(0xAD, ST_LFSR_LO); a.imm8(0x29, 0xD8); a.rel8(0xD0, "done_z")
     a.abs16(0xAD, ST_LFSR_LO)
     a.op(0x0A); a.op(0x0A); a.op(0x0A)
     a.abs16(0xAD, ST_Z_MACRO); a.imm8(0x69, 0x01)
@@ -716,6 +716,9 @@ def build_smw_65816_payload(
     a.label("tbl_biome_bg");  a.raw([0, 1, 2, 5])
     a.label("tbl_biome_sky"); a.raw([7, 1, 2, 5])
     a.label("tbl_biome_mus"); a.raw([0x02, 0x01, 0x08, 0x06])
+    # 4 distinct BGR555 live sky backdrop colors for instant 1-frame MVN Lap biome switch:
+    # 0=Emerald Forest ($1E4A), 1=Azure Sky ($7E70), 2=Sunset Canyon ($11D8), 3=Twilight Storm ($38C4)
+    a.label("tbl_wrap_sky");  a.raw([0x4A, 0x1E, 0x70, 0x7E, 0xD8, 0x11, 0xC4, 0x38])
     a.label("tbl_cb_chr");    a.raw(build_cyber_buster_chr_2bpp())
     a.label("tbl_sp_cgram");  a.raw(splash_data["cgram"])  # type: ignore[arg-type]
     a.label("tbl_sp_font");   a.raw(splash_data["font_1bpp"])  # type: ignore[arg-type]

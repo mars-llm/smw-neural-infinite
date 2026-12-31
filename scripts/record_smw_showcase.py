@@ -361,7 +361,7 @@ def simulate_stage_with_activations(seed_u16: int, weights_npz: Path, is_boss: b
             lfsr ^= 0xB400
         if col == 0 or (lfsr & 0x04) == 0:
             z_micro = lfsr & 0x03
-        if (lfsr & 0x18) == 0:
+        if (lfsr & 0xD8) == 0:
             z_macro = (z_macro + 1 + ((lfsr >> 5) & 1)) & 0x03
         left_floor = int(raw[9, col - 1]) if col > 0 else spec.CLS_GROUND
         best_non_sky = None
@@ -1277,12 +1277,13 @@ emu.addEventCallback(function()
     end
   else
     -- Press START after ~2.4s (144 visible SNES frames) of live SMW Splash so viewer sees full splash + START!
-    if gm == 0x12 and splash_vis_f > 0 and (f - splash_vis_f) >= 144 then
+    if gm == 0x12 and splash_vis_f > 0 and (f - splash_vis_f) >= 147 then
       inp.start = true
     elseif gm == 0x14 then
       local p_anim = emu.read(0x0071, W)
       local cb_st = emu.read(0x1B0B0, W)
-      if p_anim == 0 and cb_st == 1 then
+      local mx_pre = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
+      if p_anim == 0 and cb_st == 1 and mx_pre >= 2784 then
         -- 100% REAL, 100% VISIBLE Cyber-Buster Easter Egg Boss Duel (ZERO invuln blink, ZERO teleport!)
         local mx = emu.read(0x0094, W) + emu.read(0x0095, W) * 256
         local my = emu.read(0x0096, W) + emu.read(0x0097, W) * 256
@@ -1298,41 +1299,33 @@ emu.addEventCallback(function()
           local s_act = emu.read(0x1B0BC + si * 4, W)
           if s_act ~= 0 then
             local sx = emu.read(0x1B0BD + si * 4, W) + emu.read(0x1B0BE + si * 4, W) * 256
-            if math.abs(sx - mx) < 46 then shot_near = true end
+            if math.abs(sx - mx) < 64 then shot_near = true end
           end
         end
-        if duel_dt < 75 then
-          -- Showcase standoff: Mario stands visibly ~72px left of Cyber-Buster & jumps cleanly over Plasma shots!
-          local stand_x = cbx - 72
+        if duel_dt < 45 then
+          -- Showcase standoff: Mario faces Cyber-Buster v2 inside the arena & jumps cleanly over fast 3px/f Plasma shots!
+          local stand_x = math.max(2808, cbx - 76)
           if mx < stand_x - 6 then inp.right = true elseif mx > stand_x + 6 then inp.left = true end
           if (on_g and shot_near) or (not on_g and vy < 0) then inp.b = true end
         elseif cb_inv > 0 then
-          -- After a stomp, retreat left cleanly while Cyber-Buster flashes so Mario never clips him!
-          if mx > cbx - 64 then inp.left = true end
-          if not on_g and vy < 0 then inp.b = true end
+          -- After a stomp, retreat safely left inside arena while Cyber-Buster flashes!
+          if mx > math.max(2808, cbx - 64) then inp.left = true end
+          if (on_g and shot_near) or (not on_g and vy < 0) then inp.b = true end
         else
-          -- Real stomp attack: only approach when Mario is high in the air OR Cyber-Buster is grounded (cby >= 0x62)!
+          -- Real stomp attack against moving Cyber-Buster v2 (5 HP + Phase-2 Enrage)!
           local dx = cbx - mx
           if on_g then
-            if cby < 0x62 then
-              -- Boss is mid-hop: stay safely left and wait for landing
-              if mx > cbx - 64 then inp.left = true end
-              if shot_near then inp.b = true end
-            elseif dx > 52 then
-              inp.right = true
-              if shot_near then inp.b = true end
-            elseif dx < -52 then
-              inp.left = true
-              if shot_near then inp.b = true end
-            else
-              -- Launch a high jump to land cleanly on Cyber-Buster's head!
+            if shot_near or math.abs(dx) < 84 then
               inp.b = true
               if dx > 4 then inp.right = true elseif dx < -4 then inp.left = true end
+            elseif dx > 52 then
+              inp.right = true
+            elseif dx < -52 then
+              inp.left = true
             end
           else
-            -- Airborne: hold jump while rising, steer smoothly directly over Cyber-Buster's head while falling!
             if vy < 0 then inp.b = true end
-            if dx > 3 then inp.right = true elseif dx < -3 then inp.left = true end
+            if dx > 2 then inp.right = true elseif dx < -2 then inp.left = true end
           end
         end
       elseif p_anim == 0 then
@@ -1349,9 +1342,10 @@ emu.addEventCallback(function()
                         or is_solid(read_tile(col + 2, foot_row - 1))
                         or is_solid(read_tile(col + 2, foot_row - 2))
                         or is_solid(read_tile(col + 3, foot_row - 1))
-        local pit_ahead  = (not is_solid(read_tile(col + 1, 24)))
-                        or (vx > 28 and (not is_solid(read_tile(col + 2, 24))))
-        local drop_ahead = (foot_row < 24) and ((not is_solid(read_tile(col + 1, foot_row))) or (not is_solid(read_tile(col + 2, foot_row))))
+        local pit_ahead  = (not is_solid(read_tile(col, 24)))
+                        or (not is_solid(read_tile(col + 1, 24)))
+                        or (vx > 16 and (not is_solid(read_tile(col + 2, 24))))
+        local drop_ahead = (foot_row < 24) and (not is_solid(read_tile(col + 1, foot_row))) and (not is_solid(read_tile(col + 1, 24)) or not is_solid(read_tile(col + 2, 24)))
         local pwr_above  = (read_tile(col, foot_row - 4) == 0x011F) or (read_tile(col + 1, foot_row - 4) == 0x011F)
         local enemy_ahead = false
         local enemy_close = false
@@ -1406,7 +1400,7 @@ emu.addEventCallback(function()
           inp.left = true
         elseif enemy_air_block and safe_brake and (not enemy_behind) then
           inp.left = true
-        elseif on_ground and prev_j and enemy_close and safe_brake and (not enemy_behind) then
+        elseif on_ground and prev_j and (pit_ahead or (enemy_close and safe_brake and (not enemy_behind))) then
           inp.left = true
         else
           inp.right = true
@@ -1415,11 +1409,12 @@ emu.addEventCallback(function()
         if on_ground and vy >= 0 and jump_hold < 20 then jump_hold = 0 end
         if backoff_f == 0 and on_ground and (not prev_j) then
           if wall_ahead or pit_ahead or drop_ahead or enemy_ahead or pwr_above then
-            jump_hold = boss_ahead and 32 or 28
+            local low_ceil_pit = pit_ahead and (is_solid(read_tile(col + 1, foot_row - 3)) or is_solid(read_tile(col + 2, foot_row - 3)))
+            jump_hold = boss_ahead and 32 or (low_ceil_pit and 11 or 28)
             spin_jump = (col >= 170) or boss_ahead or enemy_ahead
           end
         end
-        if jump_hold > 0 or stomp_below or ((not on_ground) and vy < 0) or (boss_ahead and (not on_ground) and vy > 0) then
+        if jump_hold > 0 or stomp_below or ((not on_ground) and vy < 0 and (not is_solid(read_tile(col, foot_row - 3))) and (not is_solid(read_tile(col + 1, foot_row - 3)))) or (boss_ahead and (not on_ground) and vy > 0) then
           if spin_jump or boss_ahead then inp.a = true else inp.b = true end
           if jump_hold > 0 then jump_hold = jump_hold - 1 end
         end
@@ -1630,6 +1625,7 @@ end, emu.eventType.endFrame)
         cb_defeated_seen = False
         wrap_seen = False
         gameover_seen = False
+        post_glitch_non_1x = 0
         chapter_shown: set[str] = set()
 
         CHAPTER_DEFS = {
@@ -1745,6 +1741,8 @@ end, emu.eventType.endFrame)
                     splash_frames += 1
                 elif act == 4 and phase_id in phase_frames:
                     # ZERO mid-gameplay chapter cards! Keep one continuous, uninterrupted 1X take from Stage Start -> Boss -> MVN Wrap -> Lap 2 -> Game Over!
+                    if spd != "1X":
+                        post_glitch_non_1x += 1
                     phase_frames[phase_id] += 1
 
                 cur_chunk = max(0, min(len(chunks) - 1, (mx - 256) // 64)) if (chunks and mx >= 256) else 0
@@ -1795,6 +1793,14 @@ end, emu.eventType.endFrame)
             ff.stdin.close()
             ff.wait()
             raise SystemExit(f"Missing showcase milestone: cb_defeated={cb_defeated_seen}, wrap={wrap_seen}, gameover={gameover_seen}")
+        if post_glitch_non_1x > 0:
+            ff.stdin.close()
+            ff.wait()
+            raise SystemExit(f"Showcase integrity violation: {post_glitch_non_1x} non-1X frame(s) after glitch!")
+        if phase_frames[3] < 60:
+            ff.stdin.close()
+            ff.wait()
+            raise SystemExit(f"Cyber-Buster duel too short ({phase_frames[3]} frames < 60); must show a real visible fight!")
 
         # Joyful SMW-styled Endless End-Card (4.5s = 135 frames @ 30 FPS)
         end_frames = 135
@@ -1806,6 +1812,16 @@ end, emu.eventType.endFrame)
         ff.stdin.close()
         if ff.wait() != 0:
             raise SystemExit("ffmpeg failed")
+
+    # Automated post-render blackdetect self-audit (0 black segments >= 0.4s allowed)
+    bd = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-i", str(args.out), "-vf", "blackdetect=d=0.4:pic_th=0.95", "-f", "null", "-"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if "black_start:" in bd.stderr:
+        raise SystemExit(f"Showcase video failed blackdetect audit:\n{bd.stderr}")
 
     size_mb = args.out.stat().st_size / (1024 * 1024)
     print(

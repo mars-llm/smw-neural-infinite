@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import subprocess
 import sys
 import zlib
@@ -115,9 +116,34 @@ def check_policy_files(lic_text: str, gi_text: str, source_label: str, errors: l
             errors.append(f"[{source_label}] .gitignore contains forbidden negation rule: {ln}")
 
 
+def check_showcase_integrity(repo_root: Path, errors: list[str]) -> None:
+    """Enforce structural no-cheat / no-mid-gameplay-cut invariants on scripts/record_smw_showcase.py."""
+    sc_path = repo_root / "scripts" / "record_smw_showcase.py"
+    if not sc_path.is_file():
+        return
+    txt = sc_path.read_text(encoding="utf-8", errors="replace")
+    forbidden_patterns = (
+        ("emu.write(0x0094", "Mario X-teleport cheat forbidden in showcase script"),
+        ("emu.write(0x0096", "Mario Y-teleport cheat forbidden in showcase script"),
+        ("emit_chapter(f\"p", "Mid-gameplay fullscreen chapter-card cut forbidden in showcase script"),
+        ("GOAL TAPE CLEARED!", "Stale Goal-Tape banner forbidden (engine uses 1-frame MVN ring-buffer wrap)"),
+    )
+    for pat, reason in forbidden_patterns:
+        if pat in txt:
+            errors.append(f"[showcase-integrity] scripts/record_smw_showcase.py contains `{pat}`: {reason}")
+    for m in re.finditer(r"emu\.write\(\s*0x1497\s*,\s*(0x[0-9a-fA-F]+|\d+)", txt):
+        val = int(m.group(1), 0)
+        if val != 0:
+            errors.append(
+                f"[showcase-integrity] scripts/record_smw_showcase.py writes non-zero ${val:02X} to $1497 "
+                "(causes Mario invisibility blink during live gameplay)"
+            )
+
+
 def main() -> int:
     repo_root = Path(__file__).resolve().parent.parent
     errors: list[str] = []
+    check_showcase_integrity(repo_root, errors)
 
     lic = repo_root / "LICENSE"
     gi = repo_root / ".gitignore"

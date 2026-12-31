@@ -18,7 +18,7 @@
       const lsb = lfsr & 1;
       lfsr = (lfsr >> 1) ^ (lsb ? 0xb400 : 0);
       if (col === 0 || (lfsr & 4) === 0) zMicro = lfsr & 3;
-      if ((lfsr & 0x18) === 0) zMacro = (zMacro + 1 + ((lfsr >> 5) & 1)) & 3;
+      if ((lfsr & 0xD8) === 0) zMacro = (zMacro + 1 + ((lfsr >> 5) & 1)) & 3;
       const lfFloor = col > 0 ? grid[9][col - 1] : 1;
 
       for (let r = 9; r >= 0; r--) {

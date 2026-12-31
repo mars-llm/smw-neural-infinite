@@ -159,10 +159,10 @@ def generate_continuous_training_stage(
         z_micro[c] = trig
 
         if mood == 0:
-            # Mood 0: Wide rolling grass hills (4..7 cols, r=6..9 or r=7..9) + ?-block canopies + coin arcs
-            if trig in (0, 1) and c + 4 < cols - 3:
-                w = int(rng.integers(4, 7))
-                h_top = 6 if trig == 0 else 7
+            # Mood 0 (Highland Terraces): Dramatic 3-4 tile high rolling grass plateaus (r=5..9 or 6..9) + coin arcs!
+            if trig in (0, 1) and c + 5 < cols - 3:
+                w = int(rng.integers(5, 8))
+                h_top = 5 if trig == 0 else 6
                 grid[h_top:10, c : c + w] = spec.CLS_GROUND
                 for k in range(w):
                     z_macro[c + k] = mood
@@ -205,13 +205,13 @@ def generate_continuous_training_stage(
                 continue
 
         elif mood == 1:
-            # Mood 1: Ascending cement staircases (3..4 steps) + 2-tile canyon jumps + pipes
-            if trig in (0, 1) and c + 4 < cols - 3:
-                steps = int(rng.integers(3, 5))
+            # Mood 1 (Cement Fortress): Tall 4-step cement pyramids (r=5..8) + deep 2-tile canyon jumps + pipes!
+            if trig in (0, 1) and c + 5 < cols - 3:
+                steps = int(rng.integers(4, 6))
                 for k in range(steps):
                     z_macro[c + k] = mood
                     z_micro[c + k] = 1
-                    h_top = max(6, 8 - k)
+                    h_top = max(5, 8 - k)
                     grid[h_top:9, c + k] = spec.CLS_CEMENT
                     grid[h_top - 2, c + k] = spec.CLS_COIN
                 c += steps
@@ -272,9 +272,9 @@ def generate_continuous_training_stage(
                 grid[5, c] = spec.CLS_Q_PWR
 
         else:  # mood == 3
-            # Mood 3 (Twilight Gauntlet): Tall pipes + cement plinths + ?-block shrines + canyon pits
+            # Mood 3 (Twilight Pipe Gauntlet): Tall 2-4 tile pipe towers (r=5..7) + cement plinths + ?-block shrines!
             if trig in (0, 1) and pipe_cooldown <= 0 and c + 2 < cols - 3:
-                p_top = int(rng.choice([6, 7]))
+                p_top = int(rng.choice([5, 6, 7]))
                 grid[p_top:9, c] = spec.CLS_PIPE_L
                 grid[p_top:9, c + 1] = spec.CLS_PIPE_R
                 grid[p_top - 2, c : c + 2] = spec.CLS_COIN
@@ -722,7 +722,7 @@ def rollout_stage_exact(
         # Geometric micro-trigger hold (~2-3 cols avg) + guaranteed non-repeating macro-mood (~4-6 cols avg)
         if col == 0 or (lfsr & 0x04) == 0:
             z_micro = lfsr & 0x03
-        if (lfsr & 0x18) == 0:
+        if (lfsr & 0xD8) == 0:
             z_macro = (z_macro + 1 + ((lfsr >> 5) & 1)) & 0x03
 
         left_floor = int(raw[9, col - 1]) if col > 0 else spec.CLS_GROUND

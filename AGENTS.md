@@ -49,6 +49,11 @@ Physical SNES-001 console verification has not yet been performed; all live capt
 4. **Python ↔ 65C816 ↔ Browser JS Bit-Parity:**
    - `src/patch_smw.py` and `web/smw_neural_core.js` MUST stay 0-diff bit-exact across `SMW3` 2-cave patching, double-patch rejection, and `192`-col neural rollout. Regenerate `web/smw_patch_payload.bin` and `web/smw_auto_ace_mesen.lua` whenever 65C816 code or weights change.
 
+5. **Showcase & Boss-Duel Integrity (Enforced by `scripts/check_clean_room.py` + `record_smw_showcase.py`):**
+   - **Zero Showcase Cheats:** `scripts/record_smw_showcase.py` MUST NEVER write non-zero values to `$1497` (which makes Mario blink invisible) and MUST NEVER teleport Mario (`$0094`/`$0096`) during live gameplay or boss fights.
+   - **One Uncut `1×` Post-Glitch Take:** After the `PC = $00:4A15` glitch and live SNES PPU splash, the showcase video MUST run as one continuous, uninterrupted `1×` real-time take (zero mid-gameplay chapter cards, zero speed jumps, `0` `ffmpeg blackdetect` segments, `0` unintended deaths).
+   - **Mandatory Closeup Visual Audit:** Every visual, boss, or showcase change MUST be audited on extracted closeup frames (not just thumbnails) before being considered verified.
+
 ---
 
 ## 4. Strict Clean-Room & Legal Hygiene
