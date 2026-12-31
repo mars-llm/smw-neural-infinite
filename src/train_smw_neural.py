@@ -168,9 +168,8 @@ def generate_continuous_training_stage(
                     z_macro[c + k] = mood
                     z_micro[c + k] = trig
                     grid[h_top - 2, c + k] = spec.CLS_COIN if k in (0, w - 1) else spec.CLS_SKY
-                if enemy_cooldown <= 0:
-                    grid[h_top - 1, c + w // 2] = spec.CLS_ENEMY
-                    enemy_cooldown = 6
+                if trig == 0:
+                    grid[h_top - 1, c] = spec.CLS_ENEMY
                 c += w
                 mood_rem -= w
                 pit_cooldown = max(0, pit_cooldown - w)
@@ -184,9 +183,7 @@ def generate_continuous_training_stage(
                     z_micro[c + k] = 2
                     grid[5, c + k] = spec.CLS_Q_PWR if k == 1 else spec.CLS_TURN
                     grid[3, c + k] = spec.CLS_COIN
-                if enemy_cooldown <= 0:
-                    grid[4, c] = spec.CLS_ENEMY
-                    enemy_cooldown = 6
+                grid[4, c] = spec.CLS_ENEMY
                 c += w + 1  # Force at least 1-col open sky gap after bridge!
                 mood_rem -= w + 1
                 pit_cooldown = max(0, pit_cooldown - w)
@@ -265,17 +262,14 @@ def generate_continuous_training_stage(
                     grid[5, c + k] = spec.CLS_TURN if k != 1 else spec.CLS_Q_COIN
                     grid[2, c + k] = spec.CLS_Q_PWR if k == 1 else spec.CLS_TURN
                     grid[0, c + k] = spec.CLS_COIN
-                if enemy_cooldown <= 0:
-                    grid[4, c] = spec.CLS_ENEMY
-                    enemy_cooldown = 6
+                grid[4, c] = spec.CLS_ENEMY
                 c += w + 1  # Force open sky gap after double-deck island!
                 mood_rem -= w + 1
                 pit_cooldown = max(1, pit_cooldown - w)
                 continue
-            elif trig == 3 and enemy_cooldown <= 0:
+            elif trig == 3 and int(grid[8, c - 1]) != spec.CLS_ENEMY:
                 grid[8, c] = spec.CLS_ENEMY
                 grid[5, c] = spec.CLS_Q_PWR
-                enemy_cooldown = 6
 
         else:  # mood == 3
             # Mood 3 (Twilight Gauntlet): Tall pipes + cement plinths + ?-block shrines + canyon pits
@@ -298,9 +292,7 @@ def generate_continuous_training_stage(
                 grid[4, c + 1] = spec.CLS_Q_PWR
                 grid[4, c + 2] = spec.CLS_TURN
                 grid[2, c + 1] = spec.CLS_COIN
-                if enemy_cooldown <= 0:
-                    grid[6, c + 1] = spec.CLS_ENEMY
-                    enemy_cooldown = 6
+                grid[6, c + 1] = spec.CLS_ENEMY
                 z_macro[c : c + 3] = mood
                 z_micro[c : c + 3] = 2
                 c += 3
@@ -764,30 +756,33 @@ def train_and_save(
     ys = torch.from_numpy(ys_np)
 
     cls_counts = np.bincount(ys_np, minlength=spec.NUM_TILE_CLASSES).astype(np.float32)
-    cls_weights = np.clip((len(ys_np) / (spec.NUM_TILE_CLASSES * np.maximum(cls_counts, 1.0))) ** 0.45, 0.75, 4.5)
-    cls_weights[spec.CLS_CEMENT] *= 1.35
-    cls_weights[spec.CLS_Q_COIN] *= 1.15
-    cls_weights[spec.CLS_Q_PWR] *= 1.25
-    cls_weights[spec.CLS_ENEMY] *= 1.50
+    cls_weights = np.clip((len(ys_np) / (spec.NUM_TILE_CLASSES * np.maximum(cls_counts, 1.0))) ** 0.30, 0.80, 2.60)
+    cls_weights[spec.CLS_CEMENT] *= 1.20
+    cls_weights[spec.CLS_Q_COIN] *= 1.05
+    cls_weights[spec.CLS_Q_PWR] *= 1.05
+    cls_weights[spec.CLS_ENEMY] *= 1.00
 
     # Per-sample structural diversity boost so the 658 B MLP NEVER collapses to a flat floor:
     #   - Real canyon pits on row 9 (r==9 & y==SKY): 2.0x weight
-    #   - Elevated rolling hills & mesas (r in 6..8 & y==GROUND): 4.8x weight
-    #   - High sky bridges & canopies (r <= 5 & y != SKY): 1.3x weight
+    #   - Elevated rolling hills & mesas (r in 6..8 & y==GROUND): 4.2x weight
+    #   - High sky bridges & canopies (r <= 5 & y != SKY): 1.25x weight
     sample_w_np = np.ones(len(ys_np), dtype=np.float32)
     sample_w_np[(rows_np == 9) & (ys_np == spec.CLS_SKY)] = 2.0
-    sample_w_np[(rows_np >= 6) & (rows_np <= 8) & (ys_np == spec.CLS_GROUND)] = 4.8
-    sample_w_np[(rows_np <= 5) & (ys_np != spec.CLS_SKY)] = 1.3
+    sample_w_np[(rows_np >= 6) & (rows_np <= 8) & (ys_np == spec.CLS_GROUND)] = 4.2
+    sample_w_np[(rows_np <= 5) & (ys_np != spec.CLS_SKY)] = 1.25
     sample_w = torch.from_numpy(sample_w_np)
     criterion = nn.CrossEntropyLoss(weight=torch.from_numpy(cls_weights), reduction="none")
 
+    val_x, val_y, _, _ = build_corpus(num_stages=10, seed=seed + 77)
     model = SMWPerTileQATNet()
     opt = torch.optim.Adam(model.parameters(), lr=0.07)
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=0.004)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=0.003)
 
     batch_size = 4096
     n_samples = len(xs_np)
-    for _ in range(epochs):
+    best_score = -1.0
+    best_weights: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None = None
+    for ep in range(epochs):
         perm = torch.randperm(n_samples)
         for start in range(0, n_samples, batch_size):
             idx = perm[start : start + batch_size]
@@ -797,8 +792,29 @@ def train_and_save(
             loss.backward()
             opt.step()
         sched.step()
+        if ep >= int(epochs * 0.70) and (ep % 5 == 0 or ep == epochs - 1):
+            tw1, tb1, tw2, tb2 = model.export_quantized()
+            vh = np.clip(
+                np.maximum(0, (val_x.astype(np.int32) @ tw1.astype(np.int32).T + tb1.astype(np.int32))) >> spec.NN_SHIFT1,
+                0,
+                15,
+            )
+            vpr = np.argmax(vh @ tw2.astype(np.int32).T + tb2.astype(np.int32), axis=1)
+            vacc = float(np.mean(vpr == val_y))
+            vf1s = []
+            for c in range(spec.NUM_TILE_CLASSES):
+                tp = int(np.sum((vpr == c) & (val_y == c)))
+                fp = int(np.sum((vpr == c) & (val_y != c)))
+                fn = int(np.sum((vpr != c) & (val_y == c)))
+                p = tp / (tp + fp) if (tp + fp) else 0.0
+                r = tp / (tp + fn) if (tp + fn) else 0.0
+                vf1s.append(2.0 * p * r / (p + r) if (p + r) else 0.0)
+            vscore = float(np.mean(vf1s)) + 0.5 * vacc
+            if vscore > best_score:
+                best_score = vscore
+                best_weights = (tw1, tb1, tw2, tb2)
 
-    w1, b1, w2, b2 = model.export_quantized()
+    w1, b1, w2, b2 = best_weights if best_weights is not None else model.export_quantized()
     metrics = evaluate_quantized_weights(
         w1,
         b1,

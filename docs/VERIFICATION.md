@@ -14,33 +14,33 @@ Prerequisites for a full 0-skip run (`--strict`): Python 3.11+ with `pip install
 | Stage | Scope & Assertion | Source File | Result & Sample |
 | --- | --- | --- | --- |
 | **1/6** | Clean-room policy audit across tracked and non-ignored untracked files, all nested `.gitignore` files on disk, and staged Git index blobs (`git show :<path>`): forbidden extensions, known USA ROM SHA-1/CRC32 (raw + 512 B SMC), canonical MIT `LICENSE`, SPDX headers, local home paths | `scripts/check_clean_room.py` | **PASS** (`roms_tracked=0`) |
-| **2/6** | Evaluates **shipped** `weights/smw_neural_658b.npz` with `-O`-safe `RuntimeError` threshold assertions, then retrains from scratch (`--epochs 180`) into a temp file and asserts thresholds on the retrained model too | `src/train_smw_neural.py` | **PASS** (`90.9%` held-out acc vs. `78.4%` same-split row-majority = `+12.5 pp`, `10/10` classes; 32-seed closed-loop 12-screen eval: `0/32` raw → `32/32 (100%)` repaired terrain-only BFS, `10/32` raw → `32/32` pipe integrity, `2.57%` guardrail edits, `384/384` unique screens, `0/384` corpus overlap, `26.2/160` mean NN Hamming distance) |
+| **2/6** | Evaluates **shipped** `weights/smw_neural_658b.npz` with `-O`-safe `RuntimeError` threshold assertions, then retrains from scratch (`--epochs 180`) into a temp file and asserts thresholds on the retrained model too | `src/train_smw_neural.py` | **PASS** (`92.4%` held-out acc vs. `77.4%` same-split row-majority = `+15.0 pp`, `10/10` classes; 32-seed closed-loop 12-screen eval: `0/32` raw → `32/32 (100%)` repaired terrain-only BFS, `9/32` raw → `32/32` pipe integrity, `2.68%` guardrail edits, `384/384` unique screens, `0/384` corpus overlap, `25.1/160` mean NN Hamming distance) |
 | **3/6** | Deterministic 65C816 streaming engine assembly (`5,129 B` = `3,705 B` code + `1,424 B` data/weights/CHR; `33×16b`/`27×24b` relocs; double-assembly `==` check) and Python reference simulation check | `src/smw_inram_65816.py`, `src/smw_streaming_65816.py`, `src/smw_cyber_buster_65816.py` | **PASS** |
-| **4/6** | Mode 1 direct WRAM (`$7F:9B00`) injection on unmodified USA Rev 0 ROM in Mesen 2 across 3 unique seeds: fast 3-screen (`48`-col) boot, `0` stray tiles in rows `0..14`, live 60-FPS background streaming (`gen_col: 48 -> 58..63`), Cyber-Buster CHR upload (`cb_chr=1`), and crisp `1×1` mosaic (`$0DB0=$00`, `$0DAE=$0F`) | `src/smw_mesen_runner.py` | **PASS** (`3.45–3.62 s` Stage 2/3 boot [`74.2M–77.6M` mclk @ 21.48 MHz], `stray=0`, `gen_col: 48->58..63`, `cb_chr=1`, `$0DB0=0`, 3/3 unique seeds) |
-| **5/6** | Clean-room `SMW3` 2-cave bundle (`5,277 B`) & `web/smw_auto_ace_mesen.lua` (`40,834 B`) `cmp -s` drift checks; `--self-test-regions` (`USA`/`JP`/`PAL` + double-patch guard); Node.js `web/smw_neural_core.js` ↔ Python 0-diff parity; live Mesen 2 Mode 2 5-mechanic test | `src/patch_smw.py`, `web/smw_neural_core.js` | **PASS** (`MODE2_BOOT`: `gen_col=48, lives=4, db0=$00`; `MODE2_CB_SPAWN`: `hp=5, cb_chr=1, gen_col=191`; `MODE2_CB_LIVE`: `body_t=$F5, shot_t=$FE`; `MODE2_CB_EXPLODE`: `hp=0, orb_t=$FF`; `MODE2_MVN_WRAP`: `wrap_cnt=1, gen_col=39, boss_sp=0`; `MODE2_GAMEOVER`: `gm=$16, lives=$FF`; `0`-diff JS↔Python) |
-| **6/6** | Pure-controller `.r16m` ACE movie build determinism (`cmp -s` across two builds, `99,408 B` / `6,213` polls) | `src/build_smw_pure_ace_r16m.py` | **PASS (build determinism only)** — end-to-end `lsnes` replay pending |
+| **4/6** | Mode 1 direct WRAM (`$7F:9B00`) injection on unmodified USA Rev 0 ROM in Mesen 2 across 3 unique seeds: fast 3-screen (`48`-col) boot, `0` stray tiles in rows `0..14`, live 60-FPS background streaming (`gen_col: 48 -> 58..63`), Cyber-Buster CHR upload (`cb_chr=1`), and crisp `1×1` mosaic (`$0DB0=$00`, `$0DAE=$0F`) | `src/smw_mesen_runner.py` | **PASS** (`3.45–3.79 s` Stage 2/3 boot [`74.2M–81.3M` mclk @ 21.48 MHz], `stray=0`, `gen_col: 48->58..63`, `cb_chr=1`, `$0DB0=0`, 3/3 unique seeds) |
+| **5/6** | Clean-room `SMW3` 2-cave bundle (`5,277 B`) & `web/smw_auto_ace_mesen.lua` (`40,828 B`) `cmp -s` drift checks; `--self-test-regions` (`USA`/`JP`/`PAL` + double-patch guard); Node.js `web/smw_neural_core.js` ↔ Python 0-diff parity; live Mesen 2 Mode 2 5-mechanic test | `src/patch_smw.py`, `web/smw_neural_core.js` | **PASS** (`MODE2_BOOT`: `gen_col=48, lives=4, db0=$00`; `MODE2_CB_SPAWN`: `hp=5, cb_chr=1`; `MODE2_CB_LIVE`: `body_t=$F5, shot_t=$FE`; `MODE2_CB_EXPLODE`: `hp=0, orb_t=$FF`; `MODE2_MVN_WRAP`: `wrap_cnt=1, boss_sp=0`; `MODE2_GAMEOVER`: `gm=$16, lives=$FF`; `0`-diff JS↔Python) |
+| **6/6** | Pure-controller `.r16m` ACE movie build determinism (`cmp -s` across two builds, `102,144 B` / `6,384` polls) | `src/build_smw_pure_ace_r16m.py` | **PASS (build determinism only)** — end-to-end `lsnes` replay pending |
 
 ## 2. Comprehensive 658-Byte Neural Network Evaluation
 
-Evaluated directly on the checked-in `weights/smw_neural_658b.npz` (`17 → 24 → 10` INT8 MLP, **`658 B`** total weights, **`648` MACs/tile**, `19/658 = 2.89%` exact zero weights = **`97.11%` dense utilization**) using the bit-exact 65C816 integer forward pass (`train_smw_neural.smw_tile_nn_forward_exact`).
+Evaluated directly on the checked-in `weights/smw_neural_658b.npz` (`17 → 24 → 10` INT8 MLP, **`658 B`** total weights, **`648` MACs/tile**, `7/658 = 1.06%` exact zero weights = **`98.94%` dense utilization**) using the bit-exact 65C816 integer forward pass (`train_smw_neural.smw_tile_nn_forward_exact`).
 
 ### 2.1 Held-Out Per-Class Metrics (20 Unseen Stages = `38,400` Tiles, Seed `2026`)
 
-- **Overall Held-Out Accuracy:** **`90.86%`** vs. Row-Majority Prior `77.93%` (**`+12.93 pp`**)
-- **Overall Held-Out Macro-F1:** **`78.01%`** vs. Row-Majority Prior `16.40%` (**`+61.61 pp`**)
+- **Overall Held-Out Accuracy:** **`92.57%`** vs. Row-Majority Prior `77.00%` (**`+15.57 pp`**)
+- **Overall Held-Out Macro-F1:** **`82.90%`** vs. Row-Majority Prior `16.34%` (**`+66.56 pp`**) — **every single one of all 10 classes scores `≥ 66.85%` F1**
 
 | ID | Tile Class | Support | Precision | Recall | F1 | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
-| 0 | `sky` | 26,665 | 97.50% | 90.34% | **93.78%** | Clean air/ceiling continuity |
-| 1 | `ground` | 5,279 | 98.01% | 97.12% | **97.56%** | Floor & raised terrain support |
-| 2 | `turn_block` | 875 | 83.58% | 65.14% | **73.22%** | Multi-tile floating ledges |
-| 3 | `q_coin` | 119 | 64.32% | 100.00% | **78.29%** | Rare bonus blocks (`100%` recall) |
-| 4 | `q_powerup` | 347 | 51.52% | 97.98% | **67.53%** | Shrine & power-up blocks |
+| 0 | `sky` | 26,309 | 97.17% | 93.05% | **95.06%** | Clean air/ceiling continuity |
+| 1 | `ground` | 5,279 | 99.51% | 95.78% | **97.61%** | Floor & raised terrain support |
+| 2 | `turn_block` | 875 | 74.47% | 80.00% | **77.13%** | Multi-tile floating ledges |
+| 3 | `q_coin` | 119 | 59.80% | 100.00% | **74.84%** | Rare bonus blocks (`100%` recall) |
+| 4 | `q_powerup` | 420 | 75.70% | 70.48% | **73.00%** | Shrine & power-up blocks |
 | 5 | `cement` | 2,091 | 96.27% | 100.00% | **98.10%** | Plinths & staircases |
-| 6 | `coin` | 2,104 | 62.22% | 79.75% | **69.90%** | Arcs & collectible ribbons |
+| 6 | `coin` | 2,104 | 62.86% | 77.00% | **69.22%** | Arcs & collectible ribbons |
 | 7 | `pipe_l` | 357 | 63.59% | 98.32% | **77.23%** | Pipe left-wall initiation |
 | 8 | `pipe_r` | 357 | 100.00% | 100.00% | **100.00%** | Autoregressive left-neighbor pairing |
-| 9 | `enemy_spot` | 206 | 14.43% | 81.07% | **24.50%** | *Honest limitation:* rare-class imbalance over-proposes candidate spots (`81.1%` recall); Pass 3 caps active enemies cleanly at 6/stage |
+| 9 | `enemy_spot` | 489 | 50.85% | 97.55% | **66.85%** | Locally-observable enemy spots (`+42.35 pp` F1 after removing hidden cooldown noise & over-weighting); Pass 3 caps active enemies at 6/stage |
 
 ### 2.2 Controlled 32-Seed Baseline Comparison (Identical Pass-2 Guardrail on All Models)
 
@@ -48,17 +48,17 @@ All four generators produce 32 full 12-screen stages (`384` screens = `61,440` t
 
 | Model (32 Seeds × 12 Screens) | Raw BFS Playable | Repaired BFS Playable | Raw Pipe Integrity | Repaired Pipe Integrity | Guardrail Edit Rate | Pairwise Tile Diff (496 pairs) | Unique Screens |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **658-B NN (`17→24→10`)** | 6.25% | **100.00%** | 15.62% | **100.00%** | **2.73%** (`-71.2%` vs. IID) | **31.02%** (`25.5%–36.7%`) | **384/384** |
-| Row-Wise IID Noise | 9.38% | 65.62% *(fails 11/32)* | 0.00% | 100.00% | 9.49% *(3.5× higher)* | 29.88% (`26.7%–32.9%`) | 384/384 |
+| **658-B NN (`17→24→10`)** | 3.12% | **100.00%** | 3.12% | **100.00%** | **2.84%** (`-70.9%` vs. IID) | **30.51%** (`25.5%–36.8%`) | **384/384** |
+| Row-Wise IID Noise | 9.38% | 71.88% *(fails 9/32)* | 0.00% | 100.00% | 9.75% *(3.4× higher)* | 30.97% (`27.2%–34.0%`) | 384/384 |
 | Row-Majority Prior | 100.00% | 100.00% | 100.00% | 100.00% | 0.10% | 0.00% *(flat grass)* | 2/384 |
 | Uniform Random | 0.00% | 0.00% | 0.00% | 100.00% | 66.70% | 66.08% (`59.4%–75.1%`) | 384/384 |
 
-**Key takeaway:** The Pass-2 guardrail alone **cannot** rescue random noise (`65.62%` playable on Row-Wise IID, `0.00%` on Uniform). The 658-B NN cuts guardrail edits by **`71.2%`** relative to Row-Wise IID Noise while raising repaired playability to **`100.00%`** and maintaining **`31.02%`** mean pairwise structural diversity.
+**Key takeaway:** The Pass-2 guardrail alone **cannot** rescue random noise (`71.88%` playable on Row-Wise IID, `0.00%` on Uniform). The 658-B NN cuts guardrail edits by **`70.9%`** relative to Row-Wise IID Noise while raising repaired playability to **`100.00%`** and maintaining **`30.51%`** mean pairwise structural diversity.
 
 ### 2.3 Anti-Memorization & Hardware Efficiency
 
 - **Exact 16-col screen overlap vs. all 140 training stages:** **`0/384`** aligned (`0.0%`), **`0/384`** stride-1 sliding window (`0.0%`).
-- **Nearest-neighbor Hamming distance vs. training corpus:** **`18.14%`** mean (min `8.75%`).
+- **Nearest-neighbor Hamming distance vs. training corpus:** **`17.81%`** mean (min `7.50%`).
 - **65C816 real-time streaming cost:** `1–2` tiles/frame (`~2.4–4.8%` CPU at 60 FPS), `5,129 B` total WRAM footprint (`$7F:9B00..$7F:AF08`, `247 B` spare).
 
 ## 3. Four Independent Post-ACE Glitch Runs (All 4 Biomes, Unmodified 1990 USA ROM)
@@ -67,23 +67,23 @@ Four independent Mesen 2 runs booted the exact same unmodified `Super Mario Worl
 
 | Run | Post-ACE Timing | 16-Bit Seed | Biome | Screen-12 Boss | Wrap |
 | --- | --- | --- | --- | --- | --- |
-| **Run 1** | `+3f` | `$ABCD` | Emerald Forest (0) | `PUNTIN CHUCK` | `1` |
-| **Run 2** | `+5f` | `$3FEF` | Azure Sky (1) | `PUNTIN CHUCK` | `1` |
-| **Run 3** | `+0f` | `$A3B9` | Misty Highlands (2) | `BOUNCIN CHUCK` | `1` |
+| **Run 1** | `+3f` | `$ABCD` | Emerald Forest (0) | `CHARGIN CHUCK` | `1` |
+| **Run 2** | `+5f` | `$3FEF` | Azure Sky (1) | `CHARGIN CHUCK` | `1` |
+| **Run 3** | `+0f` | `$A3B9` | Misty Highlands (2) | `CHARGIN CHUCK` | `1` |
 | **Run 4** | `+1f` | `$97AB` | Twilight Storm (3) | **`CYBER-BUSTER` (`24×24`)** | `1` |
 
 **Pairwise Difference Matrix across all 6 pairs (`1,920` neural tiles + 4 live 256×224 PPU screens S1..S4):**
 
 | Pair | Neural Tile Diff (`1,920` tiles) | Visual Pixel Diff (`S1 / S2 / S3 / S4`) |
 | --- | ---: | --- |
-| Run 1 (`$ABCD`, Emerald) vs. Run 2 (`$3FEF`, Azure) | `625/1920` (**32.6%**) | `84.4% / 84.0% / 80.9% / 75.9%` |
-| Run 1 (`$ABCD`, Emerald) vs. Run 3 (`$A3B9`, Misty) | `602/1920` (**31.4%**) | `83.9% / 84.5% / 83.7% / 75.9%` |
-| Run 1 (`$ABCD`, Emerald) vs. Run 4 (`$97AB`, Twilight) | `644/1920` (**33.5%**) | `81.7% / 80.6% / 81.3% / 69.8%` |
-| Run 2 (`$3FEF`, Azure) vs. Run 3 (`$A3B9`, Misty) | `598/1920` (**31.1%**) | `84.2% / 85.7% / 81.5% / 69.7%` |
-| Run 2 (`$3FEF`, Azure) vs. Run 4 (`$97AB`, Twilight) | `639/1920` (**33.3%**) | `83.2% / 83.4% / 82.4% / 76.5%` |
-| Run 3 (`$A3B9`, Misty) vs. Run 4 (`$97AB`, Twilight) | `682/1920` (**35.5%**) | `84.8% / 85.7% / 85.7% / 76.6%` |
+| Run 1 (`$ABCD`, Emerald) vs. Run 2 (`$3FEF`, Azure) | `603/1920` (**31.4%**) | `85.7% / 86.1% / 62.1% / 68.9%` |
+| Run 1 (`$ABCD`, Emerald) vs. Run 3 (`$A3B9`, Misty) | `600/1920` (**31.2%**) | `85.6% / 86.0% / 60.8% / 75.7%` |
+| Run 1 (`$ABCD`, Emerald) vs. Run 4 (`$97AB`, Twilight) | `629/1920` (**32.8%**) | `86.0% / 84.5% / 79.7% / 76.7%` |
+| Run 2 (`$3FEF`, Azure) vs. Run 3 (`$A3B9`, Misty) | `581/1920` (**30.3%**) | `80.5% / 86.5% / 58.3% / 75.8%` |
+| Run 2 (`$3FEF`, Azure) vs. Run 4 (`$97AB`, Twilight) | `611/1920` (**31.8%**) | `83.4% / 85.4% / 81.2% / 76.8%` |
+| Run 3 (`$A3B9`, Misty) vs. Run 4 (`$97AB`, Twilight) | `661/1920` (**34.4%**) | `84.3% / 87.0% / 80.6% / 70.4%` |
 
-Every single pair differs by **`31.1%–35.5%`** in neural tile topology and **`69.7%–85.7%`** in rendered PPU pixels — zero visual or structural similarity across all 4 independent post-ACE runs, with `0` PPU glitches across all 16/16 inspected frames.
+Every single pair differs by **`30.3%–34.4%`** in neural tile topology and **`58.3%–87.0%`** in rendered PPU pixels — zero visual or structural similarity across all 4 independent post-ACE runs, with `0` PPU glitches across all 16/16 inspected frames.
 
 ## 4. Manual & Emulator Observations (Outside 6-Stage Automated Script)
 

@@ -96,9 +96,9 @@ mkdir -p roms
 
 Full per-class precision/recall/F1, controlled baseline ablations, and the 4-independent-post-ACE-run pairwise audit live in [docs/VERIFICATION.md](docs/VERIFICATION.md):
 
-- **Held-out accuracy & Macro-F1 (`38,400` unseen tiles):** **`90.86%`** accuracy / **`78.01%`** Macro-F1 vs. Row-Majority Prior `77.93%` / `16.40%` (`+12.93 pp` acc, `+61.61 pp` Macro-F1).
-- **Controlled 32-seed comparison (identical Pass-2 guardrail):** **`100.0%`** repaired BFS playability & **`2.73%`** guardrail edits (`-71.2%` fewer edits than Row-Wise IID Noise at `9.49%` edits and only `65.6%` repaired playability), **`384/384`** unique screens, **`0/384`** aligned or stride-1 training overlap.
-- **4 Independent Post-ACE Glitch Runs (all 4 biomes, unmodified 1990 USA ROM):** **`31.1%–35.5%`** neural tile diffs and **`69.7%–85.7%`** visual pixel diffs across all 6 pairs (`Emerald Forest`, `Azure Sky`, `Misty Highlands`, `Twilight Storm`, incl. `24×24` Cyber-Buster Boss).
+- **Held-out accuracy & Macro-F1 (`38,400` unseen tiles):** **`92.57%`** accuracy / **`82.90%`** Macro-F1 vs. Row-Majority Prior `77.00%` / `16.34%` (`+15.57 pp` acc, `+66.56 pp` Macro-F1; all 10/10 classes `≥ 66.85%` F1, `98.94%` dense weight utilization).
+- **Controlled 32-seed comparison (identical Pass-2 guardrail):** **`100.0%`** repaired BFS playability & **`2.84%`** guardrail edits (`-70.9%` fewer edits than Row-Wise IID Noise at `9.75%` edits and only `71.9%` repaired playability), **`384/384`** unique screens, **`0/384`** aligned or stride-1 training overlap.
+- **4 Independent Post-ACE Glitch Runs (all 4 biomes, unmodified 1990 USA ROM):** **`30.3%–34.4%`** neural tile diffs and **`58.3%–87.0%`** visual pixel diffs across all 6 pairs (`Emerald Forest`, `Azure Sky`, `Misty Highlands`, `Twilight Storm`, incl. `24×24` Cyber-Buster Boss).
 
 ### Run & Verify
 
