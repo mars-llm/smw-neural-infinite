@@ -361,10 +361,9 @@ def build_smw_65816_payload(
     # FAST 3-SCREEN INITIAL STREAMING BOOT (48 cols = ~3.2 s! Remaining cols stream live at 60 FPS!)
     # ==================================================================
     a.abs16(0xAD, ST_LFSR_HI); a.imm8(0x29, 0x03); a.abs16(0x8D, ST_Z_MACRO)
-    for st_z in (
-        ST_GEN_COL, ST_Z_MICRO, ST_COL_BASE_LO, ST_COL_BASE_HI,
-        ST_BOSS_SPAWNED, ST_LAST_SP_COL, ST_PIT_RUN, ST_EN_CD, CB_STATE, CB_CHR_DONE,
-    ):
+    a.imm8(0xA2, 0x09)
+    a.label("clr_st_lp"); a.abs16(0x9E, 0xB056); a.op(0xCA); a.rel8(0x10, "clr_st_lp")
+    for st_z in (ST_Z_MICRO, ST_PIT_RUN, ST_EN_CD, CB_STATE, CB_CHR_DONE):
         a.abs16(0x9C, st_z)
     a.imm8(0xA9, 9); a.abs16(0x8D, ST_GEN_ROW)
     a.imm8(0xA9, 1); a.abs16(0x8D, ST_GEN_ACTIVE)

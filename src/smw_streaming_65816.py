@@ -244,24 +244,20 @@ def emit_streaming_65816(a) -> None:
     # Precondition: DBR=$7F, SEP #$30.
     # ==================================================================
     a.label("sub_spawn_smw_sprite")
-    a.abs16(0x8D, ST_SPR_TMP)      # sprite ID (preserves ST_TMP = mario_col!)
-    a.op(0x8A); a.op(0x48)         # push col
-    a.op(0x98); a.op(0x48)         # push y_lo
-    # Find free SMW sprite slot (0..11 where $7E:14C8,X == 0)
+    a.abs16(0x8D, ST_SPR_TMP)      # sprite ID
+    a.abs16(0x8E, 0xB0C9)          # col -> $B0C9
+    a.abs16(0x8C, 0xB0C8)          # y_lo -> $B0C8
     a.imm8(0xA2, 0)
     a.label("sss_find")
     a.long24(0xBF, 0x7E14C8); a.rel8(0xF0, "sss_found")
     a.op(0xE8); a.imm8(0xE0, 12); a.rel8(0xD0, "sss_find")
-    a.op(0x68); a.op(0x68); a.op(0x60)  # no free slot
+    a.op(0x60)
     a.label("sss_found")
-    a.imm8(0xA9, 0x01); a.long24(0x9F, 0x7E14C8)   # Status = 1 (Init!)
-    a.abs16(0xAD, ST_SPR_TMP); a.long24(0x9F, 0x7E009E)  # Sprite ID
-    a.op(0x68); a.long24(0x9F, 0x7E00D8)           # Y low
-    a.imm8(0xA9, 0x01); a.long24(0x9F, 0x7E14D4)   # Y high = $01 (rows 16..24!)
-    a.op(0x68); a.op(0x48)                         # A = col
-    a.op(0x0A); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.long24(0x9F, 0x7E00E4)  # X low = (col<<4)&$FF
-    a.op(0x68); a.op(0x4A); a.op(0x4A); a.op(0x4A); a.op(0x4A); a.long24(0x9F, 0x7E14E0)  # X high = col>>4
-    a.imm8(0xA9, 0x00); a.long24(0x9F, 0x7E1540); a.long24(0x9F, 0x7E15AC)
+    a.imm8(0xA9, 0x01); a.long24(0x9F, 0x7E14C8); a.long24(0x9F, 0x7E14D4)
+    a.abs16(0xAD, ST_SPR_TMP); a.long24(0x9F, 0x7E009E)
+    a.abs16(0xAD, 0xB0C8); a.long24(0x9F, 0x7E00D8)
+    a.abs16(0xAD, 0xB0C9); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.op(0x0A); a.long24(0x9F, 0x7E00E4)
+    a.abs16(0xAD, 0xB0C9); a.op(0x4A); a.op(0x4A); a.op(0x4A); a.op(0x4A); a.long24(0x9F, 0x7E14E0)
     a.op(0x60)
 
     # ==================================================================
@@ -275,13 +271,9 @@ def emit_streaming_65816(a) -> None:
 
     # Guards: on YI2 ($13BF == $2A), 'SMW3' magic initialized, streaming active, not paused ($13D4 == 0), Mario alive ($0071 == 0)
     a.long24(0xAF, 0x7E13BF); a.imm8(0xC9, 0x2A); a.rel8(0xD0, "gm14_exit")
-    a.abs16(0xAD, 0xB003); a.imm8(0xC9, 0x53); a.rel8(0xD0, "gm14_exit")
-    a.abs16(0xAD, 0xB004); a.imm8(0xC9, 0x4D); a.rel8(0xD0, "gm14_exit")
-    a.abs16(0xAD, 0xB007); a.imm8(0xC9, 0x57); a.rel8(0xD0, "gm14_exit")
-    a.abs16(0xAD, 0xB008); a.imm8(0xC9, 0x33); a.rel8(0xD0, "gm14_exit")
+    a.abs16(0x20, "sub_chk_magic"); a.rel8(0xD0, "gm14_exit")
     a.abs16(0xAD, ST_GEN_ACTIVE); a.rel8(0xF0, "gm14_exit")
-    a.long24(0xAF, 0x7E13D4); a.rel8(0xD0, "gm14_exit")
-    a.long24(0xAF, 0x7E0071); a.rel8(0xF0, "gm14_go")
+    a.long24(0xAF, 0x7E13D4); a.long24(0x0F, 0x7E0071); a.rel8(0xF0, "gm14_go")
     a.label("gm14_exit")
     a.imm8(0xC2, 0x30); a.op(0x7A); a.op(0xFA); a.op(0x68); a.op(0xAB); a.op(0x28); a.op(0x6B)
 
@@ -357,12 +349,12 @@ def emit_streaming_65816(a) -> None:
     a.abs16(0xAD, ST_LFSR_LO); a.abs16(0x4D, ST_WRAP_CNT); a.imm8(0x29, 0x03)
     a.abs16(0x8D, ST_LAST_BOSS)
     a.rel8(0xD0, "gm14_boss_smw")
-    # --- Spawn MASSIVE 32x32 CYBER-BUSTER v3 MEGA-BOSS at col 184 ($0B80, $0160, 6 HP + Phase-2 Enrage)! ---
+    # --- Spawn MASSIVE 32x32 CYBER-BUSTER v4 MEGA-BOSS dropping from the sky (Y=$00 -> $60, 6 HP)! ---
     a.imm8(0xA9, 0x01); a.abs16(0x8D, CB_STATE)
     a.imm8(0xA9, 0x06); a.abs16(0x8D, CB_HP)
     a.imm8(0xA9, 0x80); a.abs16(0x8D, CB_X_LO)
     a.imm8(0xA9, 0x0B); a.abs16(0x8D, CB_X_HI)
-    a.imm8(0xA9, 0x60); a.abs16(0x8D, CB_Y_LO)
+    a.imm8(0xA9, 0x00); a.abs16(0x8D, CB_Y_LO)
     a.imm8(0xA9, 0x01); a.abs16(0x8D, CB_Y_HI)
     a.imm8(0xA2, 17)
     a.label("cb_clr_lp"); a.abs16(0x9E, CB_VY); a.op(0xCA); a.rel8(0x10, "cb_clr_lp")
@@ -407,20 +399,20 @@ def emit_streaming_65816(a) -> None:
     a.abs16(0xAD, ST_COL_BASE_LO); a.op(0x38); a.imm16(0xE9, 1920); a.abs16(0x8D, ST_COL_BASE_LO)
     a.imm8(0xE2, 0x30)                             # SEP #$30
 
-    # Shift Mario X_hi ($95), L1 Cam X_hi ($1B, $1463) by -12, and L2 Cam X_hi ($1F, $1467) by -6!
-    for addr in (0x7E0095, 0x7E001B, 0x7E1463):
-        a.long24(0xAF, addr); a.op(0x38); a.imm8(0xE9, 12); a.long24(0x8F, addr)
-    for addr in (0x7E001F, 0x7E1467):
-        a.long24(0xAF, addr); a.op(0x38); a.imm8(0xE9, 6); a.long24(0x8F, addr)
-
-    # Shift active SMW Sprites ($14E0,X -= 12, despawn if < 12)
+    # Shift Mario X_hi ($95), L1 Cam ($1B, $1463) by -12, L2 Cam ($1F, $1467) by -6 & Sprites ($14E0,X) with DBR=$7E (saves 24 B!)
+    a.op(0x8B); a.imm8(0xA9, 0x7E); a.op(0x48); a.op(0xAB)
+    for addr in (0x0095, 0x001B, 0x1463):
+        a.abs16(0xAD, addr); a.op(0x38); a.imm8(0xE9, 12); a.abs16(0x8D, addr)
+    for addr in (0x001F, 0x1467):
+        a.abs16(0xAD, addr); a.op(0x38); a.imm8(0xE9, 6); a.abs16(0x8D, addr)
     a.imm8(0xA2, 11)
     a.label("wr_spr_lp")
-    a.long24(0xBF, 0x7E14C8); a.rel8(0xF0, "wr_spr_nx")
-    a.long24(0xBF, 0x7E14E0); a.op(0x38); a.imm8(0xE9, 12); a.rel8(0xB0, "wr_spr_ok")
-    a.imm8(0xA9, 0x00); a.long24(0x9F, 0x7E14C8); a.rel8(0x80, "wr_spr_nx")
-    a.label("wr_spr_ok"); a.long24(0x9F, 0x7E14E0)
+    a.abs16(0xBD, 0x14C8); a.rel8(0xF0, "wr_spr_nx")
+    a.abs16(0xBD, 0x14E0); a.op(0x38); a.imm8(0xE9, 12); a.rel8(0xB0, "wr_spr_ok")
+    a.abs16(0x9E, 0x14C8); a.rel8(0x80, "wr_spr_nx")
+    a.label("wr_spr_ok"); a.abs16(0x9D, 0x14E0)
     a.label("wr_spr_nx"); a.op(0xCA); a.rel8(0x10, "wr_spr_lp")
+    a.op(0xAB)                                     # Restore DBR=$7F
 
     # Shift Cyber-Buster Boss (despawn if off-screen < 12)
     a.abs16(0xAD, CB_STATE); a.rel8(0xF0, "wr_cur")

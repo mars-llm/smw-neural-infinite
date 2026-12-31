@@ -1263,27 +1263,21 @@ emu.addEventCallback(function()
             if math.abs(sx - mx) < 64 then shot_near = true end
           end
         end
-        if duel_dt < 45 then
-          -- Showcase standoff: Mario faces Cyber-Buster v2 inside the arena & jumps cleanly over fast 3px/f Plasma shots!
+        if duel_dt < 30 then
+          -- Brief arena standoff: Mario faces Sky-Dropping Cyber-Buster v4 & jumps over opening Plasma volley!
           local stand_x = math.max(2808, cbx - 76)
           if mx < stand_x - 6 then inp.right = true elseif mx > stand_x + 6 then inp.left = true end
-          if (on_g and shot_near) or (not on_g and vy < 0) then inp.b = true end
+          if (on_g and (not prev_j) and (shot_near or math.abs(cbx - mx) < 88)) or (not on_g and vy < 0) then inp.b = true end
         elseif cb_inv > 0 then
-          -- After a stomp, retreat safely left inside arena while Cyber-Buster flashes!
-          if mx > math.max(2808, cbx - 64) then inp.left = true end
-          if (on_g and shot_near) or (not on_g and vy < 0) then inp.b = true end
+          -- After a stomp, bounce safely away from Cyber-Buster's Dash-Slide while he flashes!
+          if mx < cbx and mx > 2808 then inp.left = true elseif mx < 2940 then inp.right = true end
+          if (on_g and (not prev_j)) or (not on_g and vy < 0) then inp.b = true end
         else
-          -- Real stomp attack against moving Cyber-Buster v2 (5 HP + Phase-2 Enrage)!
+          -- Agile real-controller aerial duel against dashing/jumping Cyber-Buster v4 (6 HP + Phase-2 Enrage)!
           local dx = cbx - mx
           if on_g then
-            if shot_near or math.abs(dx) < 84 then
-              inp.b = true
-              if dx > 4 then inp.right = true elseif dx < -4 then inp.left = true end
-            elseif dx > 52 then
-              inp.right = true
-            elseif dx < -52 then
-              inp.left = true
-            end
+            if (not prev_j) and (shot_near or math.abs(dx) < 120) then inp.b = true end
+            if dx > 12 then inp.right = true elseif dx < -12 then inp.left = true end
           else
             if vy < 0 then inp.b = true end
             if dx > 2 then inp.right = true elseif dx < -2 then inp.left = true end
@@ -1454,8 +1448,8 @@ emu.addEventCallback(function()
     print(string.format("BOT_DEATH cnt=%d f=%d mx=%d my=%d col=%d t24=$%04X t23=$%04X gen=%d", cnt, f, mx_cur, emu.read(0x0096,W)+emu.read(0x0097,W)*256, math.floor((mx_cur + 8) / 16), read_tile(47,24), read_tile(47,23), gen_col))
   end
 
-  -- After ~24s (1440 SNES frames) of seamless Lap 2 running in Azure Sky, demonstrate REAL GAME OVER at 0 lives!
-  if wrap_seen_f > 0 and (f - wrap_seen_f) >= 1440 and not gameover_trig then
+  -- After ~31s (1860 SNES frames) of seamless Lap 2 running in Azure Sky (~90s total video!), demonstrate REAL GAME OVER at 0 lives!
+  if wrap_seen_f > 0 and (f - wrap_seen_f) >= 1860 and not gameover_trig then
     gameover_trig = true
     emu.write(0x0DBE, 0x00, W); emu.write(0x0019, 0x00, W)
     emu.write(0x1497, 0x00, W); emu.write(0x0071, 0x09, W); emu.write(0x1496, 0x30, W)
