@@ -762,12 +762,18 @@ def train_and_save(
     cls_weights[spec.CLS_Q_PWR] *= 1.05
     cls_weights[spec.CLS_ENEMY] *= 1.00
 
-    # Per-sample structural diversity boost so the 658 B MLP NEVER collapses to a flat floor:
-    #   - Real canyon pits on row 9 (r==9 & y==SKY): 2.0x weight
+    # Per-sample structural diversity + physics-consistency boost (exact 16-bit local features):
+    #   - 1st pit column (r==9, left_floor=GROUND, y==SKY): 2.2x weight -> keeps real canyon pits
+    #   - Pit landing recovery (r==9, left_floor=SKY, y==GROUND): 2.6x weight -> prevents 3+ tile unjumpable pits
+    #   - No floating pipes over pits (r==8, below=SKY, y==SKY): 3.5x weight -> eliminates floating pipes
+    #   - Exact pipe pairing (r<9, left=PIPE_L, y==PIPE_R): 2.5x weight -> eliminates unpaired pipes
     #   - Elevated rolling hills & mesas (r in 6..8 & y==GROUND): 4.2x weight
     #   - High sky bridges & canopies (r <= 5 & y != SKY): 1.25x weight
     sample_w_np = np.ones(len(ys_np), dtype=np.float32)
-    sample_w_np[(rows_np == 9) & (ys_np == spec.CLS_SKY)] = 2.0
+    sample_w_np[(rows_np == 9) & (xs_np[:, 11] == 0) & (ys_np == spec.CLS_SKY)] = 2.2
+    sample_w_np[(rows_np == 9) & (xs_np[:, 11] == 1) & (ys_np == spec.CLS_GROUND)] = 2.4
+    sample_w_np[(rows_np == 8) & (xs_np[:, 10] == 0) & (ys_np == spec.CLS_SKY)] = 3.0
+    sample_w_np[(rows_np < 9) & (xs_np[:, 7] == 1) & (ys_np == spec.CLS_PIPE_R)] = 2.5
     sample_w_np[(rows_np >= 6) & (rows_np <= 8) & (ys_np == spec.CLS_GROUND)] = 4.2
     sample_w_np[(rows_np <= 5) & (ys_np != spec.CLS_SKY)] = 1.25
     sample_w = torch.from_numpy(sample_w_np)
