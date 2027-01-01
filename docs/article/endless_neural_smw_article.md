@@ -94,7 +94,7 @@ Across four independent post-ACE Mesen 2 runs differing only by natural human `S
 
 ### Explicit Boundaries
 - **Physical SNES-001 console testing is pending:** All live captures and cycle counts come from cycle-accurate Mesen 2 SNES.
-- **Target ROM region:** Mode 1 and Mode 2 runtime execution target **Super Mario World (USA Rev 0)** (`.sfc` `524,288 B` or `.smc` `524,800 B`, SHA-1 `6b47bb75d16514b6a476aa0c73a683a2a4c18765`). Mode 2 cave relocation also self-tests synthetic JP/PAL layouts, while runtime `JSL $00F606`/`$07F7D2` calls target USA Rev 0.
+- **Target ROM regions:** Mode 1 (`--ace`) requires **Super Mario World (USA Rev 0)** (`.sfc` `524,288 B` or `.smc` `524,800 B`, SHA-1 `6b47bb75d16514b6a476aa0c73a683a2a4c18765`, live-verified in Mesen 2). Mode 2 dynamically scans `GM $0B/$12/$14`, free `$FF` caves, and stock `KillMario` (Bank `$00`) / `InitSpriteTables` (Bank `$07`) across **USA, Japan (NTSC-J), and Europe (PAL Rev 0/1)** `.sfc`/`.smc` ROMs (`0`-diff Python↔JS verified on shifted-signature fixtures; real JP/PAL Mesen 2 testing is still pending).
 - **Browser emulator license:** The repository's original code is MIT-licensed (`roms_tracked = 0`). Clicking *Play in Browser* in the web UI opts into loading SHA-384 SRI-pinned `nostalgist@0.17.1` (Snes9x core, non-commercial license — attributed in [`THIRD_PARTY_NOTICES.md`](https://github.com/mars-llm/smw-neural-infinite/blob/main/THIRD_PARTY_NOTICES.md)).
 
 ---

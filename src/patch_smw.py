@@ -62,6 +62,8 @@ class SMWRomLayout:
     data_bank: int
     data_addr16: int
     data_file_off: int
+    kill_mario_24: int = 0x00F606
+    init_spr_24: int = 0x07F7D2
 
     @property
     def code_addr24(self) -> int:
@@ -196,6 +198,19 @@ def discover_smw_layout(rom: bytes, code_len: int, data_len: int) -> SMWRomLayou
     if data_bank < 0:
         raise ValueError(f"No >= {data_len:,} B unused $FF cave found for data in Banks $0F..$06")
 
+    # Dynamically discover stock KillMario in Bank $00 (LDA #$90; STA $7D; LDA #$09; STA $1DFB)
+    km_sig = b"\xA9\x90\x85\x7D\xA9\x09\x8D\xFB\x1D"
+    km_off = bank0.find(km_sig)
+    kill_mario_24 = (0x008000 + km_off) if km_off != -1 else 0x00F606
+
+    # Dynamically discover stock InitSpriteTables in Bank $07 (JSL $07:xxxx; JSL $07:yyyy; RTL)
+    bank7 = rom[0x38000:0x40000]
+    init_spr_24 = 0x07F7D2
+    for i in range(len(bank7) - 9):
+        if bank7[i] == 0x22 and bank7[i + 3] == 0x07 and bank7[i + 4] == 0x22 and bank7[i + 7] == 0x07 and bank7[i + 8] == 0x6B:
+            init_spr_24 = 0x078000 + i
+            break
+
     return SMWRomLayout(
         region_code=region_code,
         region_name=region_name,
@@ -214,6 +229,8 @@ def discover_smw_layout(rom: bytes, code_len: int, data_len: int) -> SMWRomLayou
         data_bank=data_bank,
         data_addr16=0x8000 + (data_file_off - data_bank * 0x8000),
         data_file_off=data_file_off,
+        kill_mario_24=kill_mario_24,
+        init_spr_24=init_spr_24,
     )
 
 
@@ -277,6 +294,19 @@ def patch_smw_rom(base_rom_raw: bytes, weights_path: Path | None = None) -> byte
         base_payload.relocs_16,
         base_payload.relocs_24,
     )
+    # Dynamically retarget stock ROM JSL calls (KillMario & InitSpriteTables) for USA/JP/PAL parity
+    reloc_code_ba = bytearray(reloc_code)
+    for src_jsl, dst_24 in (
+        (b"\x22\x06\xF6\x00", layout.kill_mario_24),
+        (b"\x22\xD2\xF7\x07", layout.init_spr_24),
+    ):
+        if dst_24 != (src_jsl[1] | (src_jsl[2] << 8) | (src_jsl[3] << 16)):
+            dst_jsl = bytes([0x22, dst_24 & 0xFF, (dst_24 >> 8) & 0xFF, (dst_24 >> 16) & 0xFF])
+            idx = reloc_code_ba.find(src_jsl)
+            while idx != -1:
+                reloc_code_ba[idx : idx + 4] = dst_jsl
+                idx = reloc_code_ba.find(src_jsl, idx + 4)
+    reloc_code = bytes(reloc_code_ba)
     gm0b_rel_off = base_payload.labels["endless_gm0b_hook"] - (BASE_BUNDLE_ORIGIN_24 & 0xFFFF)
     gm14_rel_off = base_payload.labels["gm14_stream_hook"] - (BASE_BUNDLE_ORIGIN_24 & 0xFFFF)
     gm0b_hook_24 = (layout.code_bank << 16) | ((layout.code_addr16 + gm0b_rel_off) & 0xFFFF)

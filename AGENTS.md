@@ -26,8 +26,8 @@ Users **must supply their own legally dumped ROM locally** inside the gitignored
 | ROM Variant | Format & Size | Mode 1 (`--ace`) | Mode 2 (Patcher & Web UI) | Verification Status |
 | --- | --- | --- | --- | --- |
 | **Super Mario World (USA / NTSC-U Rev 0)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`, auto-stripped) | Supported (exact SHA-1 `6b47bb75d16514b6a476aa0c73a683a2a4c18765`) | Supported | **Live-verified in Mesen 2** (Mode 1 3-seed boot+stream & Mode 2 streaming + Battle Mech + `MVN` wrap + real Game Over) |
-| **Super Mario World (Japan / NTSC-J Rev 0)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`) | Not supported (USA ACE timing) | Cave relocation self-tested only (runtime `JSL $00F606`/`$07F7D2` target USA Rev 0) | Synthetic Bank-`$0E`/`$07` fixture (`--self-test-regions`); real JP dump pending |
-| **Super Mario World (Europe / PAL Rev 0/1)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`) | Not supported (USA ACE timing) | Cave relocation self-tested only (runtime `JSL $00F606`/`$07F7D2` target USA Rev 0) | Synthetic headered PAL-`.smc` fixture (`--self-test-regions`); real PAL dump pending |
+| **Super Mario World (Japan / NTSC-J Rev 0)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`) | Not supported (USA ACE timing) | Dynamic GM + 2-cave + `KillMario`/`InitSpriteTables` relocation | Verified on shifted-signature JP fixture (`0`-diff Python↔JS); real JP dump pending |
+| **Super Mario World (Europe / PAL Rev 0/1)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`) | Not supported (USA ACE timing) | Dynamic GM + 2-cave + `KillMario`/`InitSpriteTables` relocation | Verified on shifted-signature PAL `.smc` fixture (`0`-diff Python↔JS); real PAL dump pending |
 
 Physical SNES-001 console verification has not yet been performed; all live captures and cycle measurements are from cycle-accurate Mesen 2 SNES.
 

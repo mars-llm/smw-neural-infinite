@@ -53,7 +53,7 @@ SPDX-License-Identifier: MIT
 
 > Everything is 100% clean-room MIT-licensed with **zero** copyrighted ROMs, sprites, audio, or footage in Git (`roms_tracked = 0`).
 >
-> Supported ROM: legally dumped *Super Mario World* (USA Rev 0 — `.sfc` `524,288 B` or `.smc` `524,800 B`, SHA-1 & setup guide):
+> Supported ROMs (`.sfc` `524,288 B` / `.smc` `524,800 B`): USA Rev 0 live-verified for Mode 1 ACE + Mode 2; Mode 2 patcher dynamically relocates USA, JP & PAL (full ROM table & SHA-1):
 > https://github.com/mars-llm/smw-neural-infinite#bringing-your-own-rom
 >
 > Play via 0-Byte Unmodified-ROM ACE (`./scripts/play.sh --ace`) or Standalone Patched ROM (zero Lua / browser WASM).

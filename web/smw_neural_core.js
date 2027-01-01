@@ -273,12 +273,29 @@
     if (dataBank < 0) throw new Error(`No >= ${dataLen} B unused $FF cave found for data in Banks $0F..$06.`);
     const codeAddr16 = 0x8000 + (codeFileOff - codeBank * 0x8000);
     const dataAddr16 = 0x8000 + (dataFileOff - dataBank * 0x8000);
+    // Dynamically discover stock KillMario in Bank $00 (LDA #$90; STA $7D; LDA #$09; STA $1DFB)
+    let killMario24 = 0x00f606;
+    const kmSig = [0xa9, 0x90, 0x85, 0x7d, 0xa9, 0x09, 0x8d, 0xfb, 0x1d];
+    for (let i = 0; i + kmSig.length <= 0x8000; i++) {
+      let ok = true;
+      for (let k = 0; k < kmSig.length; k++) if (raw[i + k] !== kmSig[k]) { ok = false; break; }
+      if (ok) { killMario24 = 0x008000 + i; break; }
+    }
+    // Dynamically discover stock InitSpriteTables in Bank $07 (JSL $07:xxxx; JSL $07:yyyy; RTL)
+    let initSpr24 = 0x07f7d2;
+    for (let i = 0x38000; i + 9 <= 0x40000; i++) {
+      if (raw[i] === 0x22 && raw[i + 3] === 0x07 && raw[i + 4] === 0x22 && raw[i + 7] === 0x07 && raw[i + 8] === 0x6b) {
+        initSpr24 = 0x078000 + (i - 0x38000);
+        break;
+      }
+    }
     return {
       regionName, revision, gm0bPtrOff, gm0bOrig, gm12PtrOff, gm12Orig, gm14PtrOff, gm14Orig,
       trampOff, trampAddr: 0x8000 + trampOff, codeBank, codeAddr16, codeFileOff,
       codeAddr24: (codeBank << 16) | codeAddr16,
       dataBank, dataAddr16, dataFileOff,
       dataAddr24: (dataBank << 16) | dataAddr16,
+      killMario24, initSpr24,
     };
   }
 
@@ -324,6 +341,22 @@
     const dataLen = bundle.code.length - bundle.dataSplitOff;
     const layout = discoverSmwLayout(raw, codeLen, dataLen);
     const { relocCode, relocData } = relocateCodeSplit(bundle, layout.codeAddr24, layout.dataAddr24);
+    // Dynamically retarget stock ROM JSL calls (KillMario & InitSpriteTables) for USA/JP/PAL parity
+    for (const [src, dst] of [
+      [[0x22, 0x06, 0xf6, 0x00], layout.killMario24],
+      [[0x22, 0xd2, 0xf7, 0x07], layout.initSpr24],
+    ]) {
+      const src24 = src[1] | (src[2] << 8) | (src[3] << 16);
+      if (dst !== src24) {
+        for (let i = 0; i + 4 <= relocCode.length; i++) {
+          if (relocCode[i] === src[0] && relocCode[i + 1] === src[1] && relocCode[i + 2] === src[2] && relocCode[i + 3] === src[3]) {
+            relocCode[i + 1] = dst & 0xff;
+            relocCode[i + 2] = (dst >> 8) & 0xff;
+            relocCode[i + 3] = (dst >> 16) & 0xff;
+          }
+        }
+      }
+    }
     const gm0bHook24 = (layout.codeBank << 16) | ((layout.codeAddr16 + bundle.gm0bRelOff) & 0xffff);
     const gm14Hook24 = (layout.codeBank << 16) | ((layout.codeAddr16 + bundle.gm14RelOff) & 0xffff);
     const tramp = new Uint8Array([
