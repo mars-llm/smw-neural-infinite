@@ -9,7 +9,7 @@ SPDX-License-Identifier: MIT
 
 ---
 
-In 1990, *Super Mario World* (© Nintendo) shipped on a `512 KiB` Super Nintendo cartridge with fixed levels, a Goal Tape at the end of every stage, and a 16-bit **[WDC 65C816](https://en.wikipedia.org/wiki/WDC_65C816)** CPU clocked at `3.58 MHz` (`128 KiB` of Work RAM, `64 KiB` of Video RAM).
+If you ever gripped a Super Nintendo controller in the early 1990s, you still remember the first seconds of *Super Mario World* (© Nintendo): the bright blue sky over Yoshi's Island, the bounce of a green dinosaur under Mario's boots, spinning yellow turn blocks, and a full sprint toward a rising Goal Tape. Selling over 20 million copies, it defined 16-bit platforming — all inside a `512 KiB` cartridge driven by a `3.58 MHz` 16-bit **[WDC 65C816](https://en.wikipedia.org/wiki/WDC_65C816)** CPU (`128 KiB` of Work RAM, `64 KiB` of Video RAM). Yet even a masterpiece has a final screen.
 
 After fitting a live neural level generator inside a 1985 `40 KiB` NES cartridge in [Super Giovanni](https://mars-llm.github.io/super-giovanni-llm/), I wanted to push a harder engineering question on 1990 hardware. Could I leave the **original 1990 *Super Mario World* ROM untouched** (`0 / 524,288 bytes` patched), trigger a real 1990 controller-input **[Arbitrary Code Execution (ACE)](https://en.wikipedia.org/wiki/Arbitrary_code_execution)** glitch inside Yoshi's Island 2, and inject a **658-byte neural network** directly into SNES Work RAM that streams an endless, never-resetting stage at **60 FPS** while keeping real SMW physics, enemies, lives, and Game Over intact? *(Note: despite `llm` in the GitHub organization name, this project uses a compact 2-layer integer MLP — not a Large Language Model.)*
 
