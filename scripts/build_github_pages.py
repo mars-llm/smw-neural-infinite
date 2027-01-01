@@ -206,7 +206,7 @@ def build_site(out_dir: Path) -> None:
   <div>
     <div class="video-cta-kicker">LIVE MESEN 2 CAPTURE (CYCLE-ACCURATE SNES) · ZERO NINTENDO ASSETS HOSTED HERE</div>
     <div class="video-cta-title">Watch the 80s Live Mesen 2 Run on X</div>
-    <div class="video-cta-sub">Unmodified USA ROM → Yoshi's Island 2 ACE Glitch (<code>$00:4A15</code>) → 60-FPS Streaming → 32×32 Armored Battle Mech → 1-Frame <code>MVN</code> Wrap.</div>
+    <div class="video-cta-sub">Unmodified USA ROM → Yoshi's Island 2 ACE Glitch (<code>$00:4A15</code>) → Live Streaming → 32×32 Armored Battle Mech → <code>MVN</code> Wrap.</div>
   </div>
   <a class="video-cta-btn" href="https://x.com/Marsmensch/status/2138826169449697674" target="_blank" rel="noopener">Watch on X ↗</a>
 </div>
@@ -637,6 +637,10 @@ def build_site(out_dir: Path) -> None:
       border-bottom: 1px solid #e6eff8;
       vertical-align: top;
       overflow-wrap: break-word;
+    }}
+    tbody td code {{
+      white-space: nowrap;
+      font-size: 12px;
     }}
     tbody td code {{
       overflow-wrap: anywhere;

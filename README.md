@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT
 
 This project runs a **658-byte neural network** live at **60 FPS** on the 1990 Super Nintendo (SNES) 65C816 CPU to stream an **endless, never-resetting *Super Mario World* level** with zero Goal Tape, zero black loading screens between laps, a **1-frame `MVN` 12-screen ring-buffer wrap**, a **random Boss every 12 screens** (including a 100% original clean-room **`32×32` Armored Battle Mech** Boss rendered live in SNES OAM), and **real lives / real SMW Game Over** when your last life is lost.
 
-It ships with two usable ways to play using your own legally dumped ROM: a **0-byte unmodified-ROM emulator bridge** (Mode 1, triggered via a real Yoshi's Island 2 controller glitch in Mesen 2) and a **standalone 512 KiB 2-cave ROM patcher** (Mode 2, running natively with zero Lua in Mesen 2, Snes9x, or a browser).
+It ships with two usable ways to play using your own legally dumped ROM: a **0-byte unmodified-ROM emulator bridge** (Mode 1, triggered via a real Yoshi's Island 2 controller glitch in Mesen 2) and a **standalone multi-region ROM patcher** (Mode 2: `512 KiB` for USA/JP and auto-expanded `1 MiB` for Europe PAL Rev 0/1, running natively with zero Lua in Mesen 2, Snes9x, or a browser).
 
 > **Live 80s Demo Video on X:** [Watch the full Mesen 2 run (glitch, endless levels, 32×32 Battle Mech, MVN wrap)](https://x.com/Marsmensch/status/2138826169449697674) · **Full Write-Up & Browser Patcher:** [mars-llm.github.io/smw-neural-infinite](https://mars-llm.github.io/smw-neural-infinite/)
 >
@@ -56,11 +56,11 @@ See [docs/VERIFICATION.md](docs/VERIFICATION.md) for full reproduction commands,
 | Guardrail edit rate | `4.48%` of `1,920` neural cells (`2.57%` on gameplay cols `2..173` + fixed 18-col Boss Arena; `+384` auto-dirt/sky = `2,304` Map16) | 32-seed exact 192-col streaming rollout (`raw != rep` cell count) |
 | Screen novelty & terrain richness | `352/352 (100.0%)` unique gameplay screens (`353/384` incl. shared Boss Arena), `0/384` exact aligned or stride-1 overlap, `24.1/160` mean stride-1 NN Hamming distance, `7.8` pit gaps/stage | 384 generated screens (32 seeds × 12 screens) vs. full 140-stage training corpus; `12.2` spawned enemies/stage (`268` elevated) |
 
-### 2. Mesen 2 SNES Emulator Verification (USA Rev 0 — `verify_from_scratch.sh --strict`: 6/6 Passed, 0 Skipped)
+### 2. Mesen 2 SNES Emulator Verification (All 4 Official ROMs · `verify_from_scratch.sh --strict`: 6/6 Passed, 0 Skipped)
 
 | Metric | Verified Result | Stage |
 | --- | --- | --- |
-| Fast 3-screen boot (`48` cols) | `3.45–3.62 s` (`74.2M–77.6M` master clocks @ 21.48 MHz), `0` stray tiles in rows `0..14`, crisp `1×1` mosaic (`$0DB0=$00`, `$0DAE=$0F`) | Stage 4 (Mode 1, 3 unique seeds) & Stage 5 (Mode 2) |
+| Fast 3-screen boot (`48` cols) | `3.48–4.21 s` (`74.6M–90.4M` master clocks @ 21.48 MHz), `0` stray tiles in rows `0..14`, crisp `1×1` mosaic (`$0DB0=$00`, `$0DAE=$0F`) | Stage 4 (Mode 1, 3 unique seeds) & Stage 5 (Mode 2, all 4 ROMs) |
 | Live background streaming | `ST_GEN_COL` streams `48 -> 239` ahead of Mario (`1` tile/frame ≈ `43.5%` of a 60-Hz frame: `6/454` = `1.3%` lag = `98.7%` 60 FPS steady-state on USA; `669/1,338` = `50.0%` lag during 2-tile/frame catch-up bursts, `D=$0000` NMI-safe) with `0` black frames | Stage 4 & Stage 5 |
 | `32×32` Armored Battle Mech Boss | 18 clean-room 3bpp→4bpp OBJ tiles uploaded (`cb_chr=1`, dedicated Gunmetal/Crimson/Amber OBJ Pal 6, V-IRQ `$A1` preserved), live 4×`16×16` OAM body (`$E0`) + Rail-Cannon shot (`$FE`) + persistent 6-segment Armor Bar (`$FF`), `6` HP stomps → 40-frame dual-ring 16-orb Reactor Meltdown (`$FF`) | Stage 5 (`MODE2_CB_SPAWN`, `MODE2_CB_LIVE`, `MODE2_CB_EXPLODE`) |
 | Seamless 1-frame `MVN` 12-screen wrap | `wrap_cnt: 0 -> 1`, `mx` wraps `$95: 12 -> 0`, `gen_col: 231 -> 39`, `boss_sp` resets to `0`, `0` uninitialized RAM reads | Stage 5 (`MODE2_MVN_WRAP`) |
@@ -108,13 +108,14 @@ mkdir -p roms
 ### Run & Verify
 
 ```bash
-# Option A: Mode 1 ACE + Mesen 2 WRAM bridge on unmodified USA ROM (0 B ROM patched)
-./scripts/play.sh --ace "roms/Super Mario World (USA).sfc" --mesen "${MESEN_BIN:-/Applications/Mesen.app/Contents/MacOS/Mesen}"
+# Option A: Mode 1 ACE + Mesen 2 WRAM bridge on unmodified USA ROM (0 B patched)
+./scripts/play.sh --ace "roms/Super Mario World (USA).sfc" \
+  --mesen "${MESEN_BIN:-/Applications/Mesen.app/Contents/MacOS/Mesen}"
 
-# Option B: Local interactive Web UI (serves http://127.0.0.1:4176/ without overwriting tracked web/ files)
+# Option B: Local Web UI (http://127.0.0.1:4176/, read-only on tracked web/)
 ./scripts/play.sh --web
 
-# Option C: Build standalone patched ROM (writes roms/smw_neural_infinite.sfc) and launch Mesen 2 if found
+# Option C: Build standalone patched ROM (roms/smw_neural_infinite.sfc)
 ./scripts/play.sh "roms/Super Mario World (USA).sfc"
 
 # Verification: runs all 6 stages (add --strict to fail on any skip)
