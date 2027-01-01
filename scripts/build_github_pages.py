@@ -168,13 +168,30 @@ def markdown_to_article_html(md_text: str) -> tuple[str, str, str]:
     return title, subtitle, "\n".join(out)
 
 
-def build_site(out_dir: Path) -> None:
+def build_site(out_dir: Path, force: bool = False) -> None:
     article_md = REPO_ROOT / "docs" / "article" / "endless_neural_smw_article.md"
     web_dir = REPO_ROOT / "web"
     if not article_md.is_file():
         raise FileNotFoundError(f"Missing article markdown: {article_md}")
 
+    resolved_out = out_dir.resolve()
+    resolved_repo = REPO_ROOT.resolve()
+    resolved_home = Path.home().resolve()
+    if (
+        resolved_out == resolved_out.parent
+        or resolved_out == resolved_home
+        or resolved_out == resolved_repo
+        or resolved_out in resolved_repo.parents
+    ):
+        raise ValueError(f"Refusing unsafe --out directory: {resolved_out}")
     if out_dir.exists():
+        entries = list(out_dir.iterdir())
+        looks_like_site = (out_dir / "index.html").is_file() or (out_dir / ".nojekyll").is_file()
+        if entries and not looks_like_site and not force:
+            raise ValueError(
+                f"Refusing to delete non-empty directory {resolved_out} that does not look like a built site "
+                "(pass --force to override)."
+            )
         shutil.rmtree(out_dir)
     app_out = out_dir / "app"
     app_out.mkdir(parents=True, exist_ok=True)
@@ -216,7 +233,7 @@ def build_site(out_dir: Path) -> None:
     <iframe
       id="smw-exhibit-frame"
       src="./app/index.html?v={v_embed}"
-      title="SMW Neural Infinite — Live 658-Byte Neural Stage Inspector &amp; Client-Side Patcher"
+      title="SMW Neural Infinite: Live 658-Byte Neural Stage Inspector &amp; Client-Side Patcher"
       loading="eager"
       scrolling="no"
     ></iframe>
@@ -226,7 +243,7 @@ def build_site(out_dir: Path) -> None:
     <a class="exhibit-open" href="./app/index.html" target="_blank" rel="noopener">Open Full-Screen App ↗</a>
   </div>
   <figcaption>
-    <strong>Fig. 01 — Interactive 12-Screen Neural Inspector &amp; Client-Side ROM Patcher.</strong>
+    <strong>Fig. 01: Interactive 12-Screen Neural Inspector &amp; Client-Side ROM Patcher.</strong>
     Scrub all 12 screens across 4 SMW biomes using the exact shipped 658-byte INT8 weights, or drop your own legally dumped <code>.sfc</code>/<code>.smc</code> ROM (all 4 official releases live-verified: USA Rev 0, Japan Rev 0, Europe PAL Rev 0 &amp; Rev 1) to patch locally or play in-browser.
   </figcaption>
 </figure>
@@ -279,7 +296,7 @@ def build_site(out_dir: Path) -> None:
     <text x="703" y="150" text-anchor="middle" font-size="10.5" fill="#3b5169">solid hills</text>
     <text x="703" y="178" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" fill="#0f1c2e">→ Map16 RAM</text>
   </svg>
-  <figcaption><strong>Fig. 02 — Causal 658-Byte Integer MLP.</strong> Every tile is predicted from its local causal neighborhood and 4-bit LFSR latents, keeping Direct Page at <code>D = $0000</code> so SMW's NMI and IRQ handlers run untouched.</figcaption>
+  <figcaption><strong>Fig. 02: Causal 658-Byte Integer MLP.</strong> Every tile is predicted from its local causal neighborhood and 4-bit LFSR latents, keeping Direct Page at <code>D = $0000</code> so SMW's NMI and IRQ handlers run untouched.</figcaption>
 </figure>
 """.strip()
 
@@ -290,7 +307,7 @@ def build_site(out_dir: Path) -> None:
     <text x="20" y="28" font-family="ui-monospace,Menlo,monospace" font-size="12" font-weight="700" fill="#15803d">FIG. 03 · 60-FPS STREAMING &amp; 1-FRAME MVN RING-BUFFER WRAP (3,072 PX = 6 × 512 PX BG1)</text>
     <!-- 16-screen bar -->
     <rect x="24" y="56" width="460" height="58" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
-    <text x="254" y="80" text-anchor="middle" font-size="13" font-weight="700" fill="#14532d">Screens 0..10 — Live Neural Gameplay (176 cols)</text>
+    <text x="254" y="80" text-anchor="middle" font-size="13" font-weight="700" fill="#14532d">Screens 0..10: Live Neural Gameplay (176 cols)</text>
     <text x="254" y="100" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#166534">1 tile/frame (~43.5% frame, 98.7% full 60 FPS) forged 44 cols ahead</text>
     <rect x="488" y="56" width="96" height="58" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
     <text x="536" y="80" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">Screen 11</text>
@@ -311,7 +328,7 @@ def build_site(out_dir: Path) -> None:
     <rect x="524" y="182" width="232" height="30" rx="6" fill="#ffffff" stroke="#cfe0f2"/>
     <text x="640" y="201" text-anchor="middle" font-size="11.5" fill="#0f1c2e"><tspan font-weight="700">Timer → 400</tspan> · HUD Lap +1</text>
   </svg>
-  <figcaption><strong>Fig. 03 — Zero-Pause 12-Screen Ring Buffer.</strong> Because 12 screens (<code>3,072 px</code>) is an exact multiple of the SNES <code>512 px</code> BG1 tilemap width, a single <code>MVN</code> shift loops Lap <code>N → N+1</code> without resetting music or scrolling.</figcaption>
+  <figcaption><strong>Fig. 03: Pixel-Aligned 12-Screen Ring Buffer.</strong> Because 12 screens (<code>3,072 px</code>) is an exact multiple of the SNES <code>512 px</code> BG1 tilemap width, an <code>MVN</code> block shift loops Lap <code>N → N+1</code> with zero black frames and unbroken audio.</figcaption>
 </figure>
 """.strip()
 
@@ -342,7 +359,7 @@ def build_site(out_dir: Path) -> None:
     <text x="36" y="168" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#e2e8f0">1. Wait VBlank (D=$0000)  →  2. PHP; SEI; STZ $4200  →  3. PHD; PEA $2100; PLD (Forced Blank)</text>
     <text x="36" y="185" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#86efac">4. 18× 3bpp→4bpp VRAM ($E0..$FF) + OBJ Pal 6 ($E0)  →  5. Restore INIDISP; PLD; LDA $4210; $A1→$4200; PLP</text>
   </svg>
-  <figcaption><strong>Fig. 04 — Untouched WRAM Footprint &amp; Verified Forced-Blank Upload.</strong> Stage 3 statically asserts on raw assembled bytes that Direct Page <code>D = $2100</code> executes strictly inside masked NMI/IRQ forced blank.</figcaption>
+  <figcaption><strong>Fig. 04: Untouched WRAM Footprint &amp; Byte-Checked Forced-Blank Upload.</strong> Stage 3 checks on raw assembled bytes that Direct Page <code>D = $2100</code> executes strictly inside masked NMI/IRQ forced blank.</figcaption>
 </figure>
 """.strip()
 
@@ -357,7 +374,7 @@ def build_site(out_dir: Path) -> None:
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';" />
-  <title>{html.escape(re.sub(r"\*+", "", title))} — SMW Neural Infinite</title>
+  <title>{html.escape(re.sub(r"\*+", "", title))} · SMW Neural Infinite</title>
   <meta name="description" content="{html.escape(subtitle)}" />
   <style>
     :root {{
@@ -628,8 +645,9 @@ def build_site(out_dir: Path) -> None:
       background: #e6f2ff;
       color: var(--ink);
       font-weight: 700;
+      font-size: 12.5px;
       text-align: left;
-      padding: 10px 12px;
+      padding: 8px 10px;
       border-bottom: 2px solid var(--border);
     }}
     tbody td {{
@@ -710,8 +728,9 @@ def build_site(out_dir: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build unified SMW-themed GitHub Pages site.")
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "site")
+    parser.add_argument("--force", action="store_true", help="Allow deleting an existing non-site output directory.")
     args = parser.parse_args()
-    build_site(args.out)
+    build_site(args.out, force=args.force)
 
 
 if __name__ == "__main__":

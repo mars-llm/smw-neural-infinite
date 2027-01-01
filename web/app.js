@@ -357,7 +357,7 @@
       const expNote = layout.expanded1mb ? " | auto-expanded to 1 MiB LoROM" : " | 512 KiB LoROM";
       const sbNote = " | 60-FPS Streaming + 1-Frame MVN Wrap + 32x32 Armored Battle Mech + Real Game Over";
       setStatus(
-        `SUCCESS in ${dt} ms — Detected ${layout.regionName} Rev ${layout.revision}${hdr}${expNote}!\n` +
+        `SUCCESS in ${dt} ms: Detected ${layout.regionName} Rev ${layout.revision}${hdr}${expNote}!\n` +
         `Relocated ${relocLen.toLocaleString()} B Streaming Engine: code @ $${layout.codeAddr24.toString(16).toUpperCase().padStart(6, "0")}, data @ $${layout.dataAddr24.toString(16).toUpperCase().padStart(6, "0")} | Tramp @ $${layout.trampAddr.toString(16).toUpperCase()}${sbNote}\n` +
         `Output: ${out.length.toLocaleString()} B | SNES LoROM Checksum: 0x${sum.toString(16).toUpperCase().padStart(4, "0")} / 0x${comp.toString(16).toUpperCase().padStart(4, "0")}`,
         "ok"

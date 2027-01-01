@@ -24,6 +24,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Run clean-room, JS syntax, and build determinism checks
+        run: |
+          python3 scripts/check_clean_room.py
+          node --check web/smw_neural_core.js
+          node --check web/app.js
       - name: Build unified SMW-themed GitHub Pages site
         run: python3 scripts/build_github_pages.py --out site
       - name: Upload Pages artifact
