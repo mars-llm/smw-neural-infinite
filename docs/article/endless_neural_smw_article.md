@@ -113,5 +113,7 @@ PYTHONOPTIMIZE=1 bash scripts/verify_from_scratch.sh --strict
 ### Play, Inspect & Audit
 
 - **Open-Source Repository (MIT, 0 ROMs):** [github.com/mars-llm/smw-neural-infinite](https://github.com/mars-llm/smw-neural-infinite)
+- **Supported ROMs & SHA-1 Setup Table:** [`README.md#bringing-your-own-rom`](https://github.com/mars-llm/smw-neural-infinite#bringing-your-own-rom) (*Super Mario World* USA Rev 0 `.sfc` `524,288 B` / `.smc` `524,800 B`)
 - **Full Verification & Benchmark Dossier:** [`docs/VERIFICATION.md`](https://github.com/mars-llm/smw-neural-infinite/blob/main/docs/VERIFICATION.md)
 - **Agent & Architecture Invariants:** [`AGENTS.md`](https://github.com/mars-llm/smw-neural-infinite/blob/main/AGENTS.md)
+- **Companion 1985 NES Project — Super Giovanni (`40 KiB` NROM-256):** [Live NES Demo & Article](https://mars-llm.github.io/super-giovanni-llm/) · [GitHub Repo](https://github.com/mars-llm/super-giovanni-llm)

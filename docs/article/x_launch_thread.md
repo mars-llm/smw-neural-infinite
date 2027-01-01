@@ -23,7 +23,7 @@ SPDX-License-Identifier: MIT
 > Glitch (`$00:4A15`) → Live SNES Splash → Endless 60-FPS levels → `32×32` Armored Battle Mech Boss → 1-frame `MVN` wrap into Lap 2.
 >
 > Full write-up + interactive browser patcher (bring your own ROM):
-> `https://mars-llm.github.io/smw-neural-infinite/` *(enable GitHub Pages before posting)*
+> https://mars-llm.github.io/smw-neural-infinite/
 
 ---
 
@@ -53,9 +53,10 @@ SPDX-License-Identifier: MIT
 
 > Everything is 100% clean-room MIT-licensed with **zero** copyrighted ROMs, sprites, audio, or footage in Git (`roms_tracked = 0`).
 >
-> Bring your own legally dumped *Super Mario World* (USA Rev 0) ROM to play either:
-> 1. **0-Byte Unmodified-ROM ACE** (`./scripts/play.sh --ace` in Mesen 2), or
-> 2. **Standalone 512 KiB Patched ROM** (zero Lua — Mesen 2, Snes9x, or client-side in your browser).
+> Supported ROM: legally dumped *Super Mario World* (USA Rev 0 — `.sfc` `524,288 B` or `.smc` `524,800 B`, SHA-1 & setup guide):
+> https://github.com/mars-llm/smw-neural-infinite#bringing-your-own-rom
 >
-> Full code, 6-stage `verify_from_scratch.sh --strict` suite & `docs/VERIFICATION.md`:
-> https://github.com/mars-llm/smw-neural-infinite
+> Play via 0-Byte Unmodified-ROM ACE (`./scripts/play.sh --ace`) or Standalone Patched ROM (zero Lua / browser WASM).
+>
+> Companion 1985 `40 KiB` NES neural cartridge — Super Giovanni:
+> https://mars-llm.github.io/super-giovanni-llm/
