@@ -9,9 +9,11 @@ This project runs a **658-byte neural network** live at **60 FPS** on the 1990 S
 
 It ships with two usable ways to play using your own legally dumped ROM: a **0-byte unmodified-ROM emulator bridge** (Mode 1, triggered via a real Yoshi's Island 2 controller glitch in Mesen 2) and a **standalone 512 KiB 2-cave ROM patcher** (Mode 2, running natively with zero Lua in Mesen 2, Snes9x, or a browser).
 
-> **Companion Project (1985 NES):** This project is the 1990 SNES follow-up to **[Super Giovanni](https://mars-llm.github.io/super-giovanni-llm/)** ([GitHub](https://github.com/mars-llm/super-giovanni-llm)) — a live neural level generator running inside an unmodified 1985 `40 KiB` NES `NROM-256` cartridge with zero multiplications.
+> **Live 80s Demo Video on X:** [Watch the full Mesen 2 run (glitch, endless levels, 32×32 Battle Mech, MVN wrap)](https://x.com/Marsmensch/status/2138826169449697674) · **Full Write-Up & Browser Patcher:** [mars-llm.github.io/smw-neural-infinite](https://mars-llm.github.io/smw-neural-infinite/)
 >
-> **Clean-Room Policy:** This repository hosts **zero copyrighted ROMs, sprites, audio, or gameplay footage**. To reproduce the full live Mesen 2 experience locally, supply your own legally dumped USA Rev 0 ROM and follow [Bringing Your Own ROM](#bringing-your-own-rom).
+> **Companion Project (1985 NES):** This project is the 1990 SNES follow-up to **[Super Giovanni](https://mars-llm.github.io/super-giovanni-llm/)** ([GitHub](https://github.com/mars-llm/super-giovanni-llm)): a live neural level generator running inside an unmodified 1985 `40 KiB` NES `NROM-256` cartridge with zero multiplications.
+>
+> **Clean-Room Policy:** This repository hosts **zero copyrighted ROMs, sprites, audio, or gameplay footage**. To reproduce the full live Mesen 2 experience locally, supply your own legally dumped SMW ROM (USA Rev 0, Japan Rev 0, Europe PAL Rev 0 or Rev 1) and follow [Bringing Your Own ROM](#bringing-your-own-rom).
 
 ---
 

@@ -208,7 +208,7 @@ def build_site(out_dir: Path) -> None:
     <div class="video-cta-title">Watch the 80s Live Mesen 2 Run on X</div>
     <div class="video-cta-sub">Unmodified USA ROM → Yoshi's Island 2 ACE Glitch (<code>$00:4A15</code>) → 60-FPS Streaming → 32×32 Armored Battle Mech → 1-Frame <code>MVN</code> Wrap.</div>
   </div>
-  <a class="video-cta-btn" href="https://x.com/Marsmensch" target="_blank" rel="noopener">Watch on X ↗</a>
+  <a class="video-cta-btn" href="https://x.com/Marsmensch/status/2138826169449697674" target="_blank" rel="noopener">Watch on X ↗</a>
 </div>
 
 <figure class="exhibit" id="interactive-exhibit">
