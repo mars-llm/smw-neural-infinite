@@ -222,14 +222,29 @@ def build_site(out_dir: Path, force: bool = False) -> None:
 <div class="video-cta">
   <div class="video-cta-head">
     <div>
-      <div class="video-cta-kicker">LIVE MESEN 2 CAPTURE (EMBEDDED FROM X · ZERO NINTENDO ASSETS HOSTED IN GIT)</div>
-      <div class="video-cta-title">80s Live Mesen 2 Gameplay Run: Glitch, Endless Levels, 32×32 Battle Mech &amp; MVN Wrap</div>
+      <div class="video-cta-kicker">LIVE MESEN 2 HIGHLIGHT (EMBEDDED FROM X · ZERO NINTENDO ASSETS HOSTED IN GIT)</div>
+      <div class="video-cta-title">28s Gameplay Highlight: Random Neural Level, 32×32 Battle Mech Boss &amp; Lap 2 Wrap</div>
     </div>
-    <a class="video-cta-btn" href="https://x.com/Marsmensch/status/2138826169449697674" target="_blank" rel="noopener">Open on X ↗</a>
+    <a class="video-cta-btn" href="https://x.com/Marsmensch/status/2138984525086789923" target="_blank" rel="noopener">Open Highlight on X ↗</a>
   </div>
   <div class="x-embed-wrap">
     <blockquote class="twitter-tweet" data-theme="dark" data-dnt="true" data-align="center">
-      <p lang="en" dir="ltr">I tricked an unmodified 1990 Super Mario World ROM with a Yoshi's Island 2 glitch and snuck a 658 byte neural network into SNES RAM.<br><br>Now Mario can never finish the level. Endless stages, a Battle Mech boss every 12 screens, real Game Over.</p>&mdash; Marsmensch (@Marsmensch) <a href="https://twitter.com/Marsmensch/status/2138826169449697674">Watch the 80s live Mesen 2 video on X</a>
+      <p lang="en" dir="ltr">Skip straight to the good part: Mario sprinting through a live generated level, running straight into our injected 32×32 Battle Mech boss (crammed into 448 bytes of SNES sprite RAM), and looping right into Lap 2 with a brand new sky.</p>
+      <a href="https://twitter.com/Marsmensch/status/2138984525086789923">Watch the 28s Battle Mech highlight on X</a>
+    </blockquote>
+  </div>
+  <div class="video-cta-divider"></div>
+  <div class="video-cta-head" style="margin-top:14px;">
+    <div>
+      <div class="video-cta-kicker">FULL 80s END-TO-END FLOW (0-BYTE UNMODIFIED ROM → ACE GLITCH → SPLASH → ENDLESS)</div>
+      <div class="video-cta-title">Complete 80s Mesen 2 Run: From Yoshi's Island 2 Glitch ($00:4A15) to Lap 2</div>
+    </div>
+    <a class="video-cta-btn" href="https://x.com/Marsmensch/status/2138826169449697674" target="_blank" rel="noopener">Open Full Run on X ↗</a>
+  </div>
+  <div class="x-embed-wrap">
+    <blockquote class="twitter-tweet" data-theme="dark" data-dnt="true" data-align="center">
+      <p lang="en" dir="ltr">I tricked an unmodified 1990 Super Mario World ROM with a Yoshi's Island 2 glitch and snuck a 658 byte neural network into SNES RAM.<br><br>Now Mario can never finish the level. Endless stages, a Battle Mech boss every 12 screens, real Game Over.</p>
+      <a href="https://twitter.com/Marsmensch/status/2138826169449697674">Watch the full 80s Mesen 2 run on X</a>
     </blockquote>
   </div>
 </div>
@@ -581,6 +596,11 @@ def build_site(out_dir: Path, force: bool = False) -> None:
       gap: 14px;
       flex-wrap: wrap;
       margin-bottom: 14px;
+    }}
+    .video-cta-divider {{
+      height: 1px;
+      background: rgba(250, 204, 21, 0.35);
+      margin: 18px 0 4px;
     }}
     .x-embed-wrap {{
       display: flex;
