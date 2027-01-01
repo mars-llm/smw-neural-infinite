@@ -114,23 +114,44 @@ fi
 if [[ -f "$ROM_PATH" ]]; then
   "$PYTHON" src/patch_smw.py --base-rom "$ROM_PATH" --self-test-regions
   "$PYTHON" src/patch_smw.py --base-rom "$ROM_PATH" --out "$WORK/smw_patched.sfc"
+  "$PYTHON" - "$ROM_PATH" "$WORK/pal1m_in.smc" "$WORK/pal1m_py.sfc" <<'PY'
+import sys
+from pathlib import Path
+from src.patch_smw import patch_smw_rom, update_snes_lorom_checksum
+
+raw = bytearray(Path(sys.argv[1]).read_bytes())
+if len(raw) == 524800:
+    raw = raw[512:]
+raw[0x7FD9] = 0x02  # PAL
+raw[0x7FDB] = 0x01  # Rev 1
+for b in range(0x06, 0x10):
+    raw[b * 0x8000 : (b + 1) * 0x8000] = b"\xAA" * 0x8000
+raw[0x7800:0x7FB0] = b"\x00" * (0x7FB0 - 0x7800)
+raw[0x7A0A : 0x7A0A + 22] = b"\xFF" * 22
+update_snes_lorom_checksum(raw)
+smc_in = (b"\x00" * 512) + bytes(raw)
+Path(sys.argv[2]).write_bytes(smc_in)
+Path(sys.argv[3]).write_bytes(patch_smw_rom(smc_in))
+PY
   if command -v node >/dev/null 2>&1; then
-    node - "$ROM_PATH" "$WORK/smw_patched.sfc" "web/smw_patch_payload.bin" <<'JS'
+    node - "$ROM_PATH" "$WORK/smw_patched.sfc" "$WORK/pal1m_in.smc" "$WORK/pal1m_py.sfc" "web/smw_patch_payload.bin" <<'JS'
 const fs = require("fs");
 const path = require("path");
 const { parseBundle, patchSmwBytes } = require(path.resolve("web/smw_neural_core.js"));
-const [romPath, pyOutPath, bundlePath] = process.argv.slice(2);
+const [romPath, pyOutPath, palInPath, palPyPath, bundlePath] = process.argv.slice(2);
 const b = fs.readFileSync(bundlePath);
 const bundle = parseBundle(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
-const raw = new Uint8Array(fs.readFileSync(romPath));
-const patched = patchSmwBytes(bundle, raw).out;
-let doubleRejected = false;
-try { patchSmwBytes(bundle, patched); } catch (e) { doubleRejected = true; }
-const pyOut = new Uint8Array(fs.readFileSync(pyOutPath));
-if (!doubleRejected) throw new Error("JS double-patch guard failed!");
-if (patched.length !== pyOut.length) throw new Error("Length mismatch");
-for (let i = 0; i < pyOut.length; i++) if (patched[i] !== pyOut[i]) throw new Error("Byte diff at " + i);
-console.log("PASS: Browser JS patchSmwBytes + double-patch guard <-> Python 0-diff parity!");
+for (const [label, inP, pyP] of [["512 KiB USA", romPath, pyOutPath], ["1 MiB PAL SMC", palInPath, palPyPath]]) {
+  const raw = new Uint8Array(fs.readFileSync(inP));
+  const patched = patchSmwBytes(bundle, raw).out;
+  let doubleRejected = false;
+  try { patchSmwBytes(bundle, patched); } catch (e) { doubleRejected = true; }
+  const pyOut = new Uint8Array(fs.readFileSync(pyP));
+  if (!doubleRejected) throw new Error(`JS double-patch guard failed for ${label}!`);
+  if (patched.length !== pyOut.length) throw new Error(`Length mismatch for ${label}: ${patched.length} vs ${pyOut.length}`);
+  for (let i = 0; i < pyOut.length; i++) if (patched[i] !== pyOut[i]) throw new Error(`Byte diff for ${label} at ${i}`);
+}
+console.log("PASS: Browser JS patchSmwBytes + double-patch guard <-> Python 0-diff parity (512 KiB USA & 1 MiB PAL SMC)!");
 JS
   fi
   if [[ -x "$MESEN_BIN" ]]; then

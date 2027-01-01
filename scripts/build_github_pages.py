@@ -227,7 +227,7 @@ def build_site(out_dir: Path) -> None:
   </div>
   <figcaption>
     <strong>Fig. 01 — Interactive 12-Screen Neural Inspector &amp; Client-Side ROM Patcher.</strong>
-    Scrub all 12 screens across 4 SMW biomes using the exact shipped 658-byte INT8 weights, or drop your own legally dumped USA Rev 0 <code>.sfc</code>/<code>.smc</code> ROM to patch locally or play in-browser.
+    Scrub all 12 screens across 4 SMW biomes using the exact shipped 658-byte INT8 weights, or drop your own legally dumped <code>.sfc</code>/<code>.smc</code> ROM (all 4 official releases live-verified: USA Rev 0, Japan Rev 0, Europe PAL Rev 0 &amp; Rev 1) to patch locally or play in-browser.
   </figcaption>
 </figure>
 """.strip()

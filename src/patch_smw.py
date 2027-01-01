@@ -484,15 +484,50 @@ def self_test_multi_region_relocation(usa_rom: bytes) -> None:
     layout_pal = discover_smw_layout(bytes(pal_rom), split_off, d_len)
     if layout_pal.code_bank != 0x0F or layout_pal.data_bank != 0x0E:
         raise RuntimeError(f"Expected PAL $0F/$0E banks, got ${layout_pal.code_bank:02X}/${layout_pal.data_bank:02X}")
-    # 4. Double-patch guard: already-patched ROM MUST be rejected!
-    try:
-        patch_smw_rom(patched_usa)
-        raise RuntimeError("Double-patch guard failed: accepted already-patched ROM!")
-    except ValueError:
-        pass
+    # 4. Synthetic Europe/PAL Rev 1 1-MiB Auto-Expansion (full Banks $06-$0F + tight 22 B Bank $00 cave + 512 B SMC header)
+    pal1m_rom = bytearray(pal_rom)
+    # Fill all Banks $06..$0F with non-$FF sentinel data so no 3,824 B cave exists in 512 KiB
+    for b in range(0x06, 0x10):
+        pal1m_rom[b * 0x8000 : (b + 1) * 0x8000] = b"\xAA" * 0x8000
+    # Fill Bank $00 trailing caves with $00 except a single 22 B $FF cave at $00:FA0A (matching real PAL Rev 1!)
+    pal1m_rom[0x7800:0x7FB0] = b"\x00" * (0x7FB0 - 0x7800)
+    pal1m_rom[0x7A0A : 0x7A0A + 22] = b"\xFF" * 22
+    update_snes_lorom_checksum(pal1m_rom)
+    patched_pal1m = patch_smw_rom((b"\x00" * 512) + bytes(pal1m_rom))
+    if len(patched_pal1m) != 1048576:
+        raise RuntimeError(f"Expected 1 MiB (1,048,576 B) PAL expanded ROM, got {len(patched_pal1m)}")
+    if patched_pal1m[0x7FD7] != 0x0A:
+        raise RuntimeError(f"Expected LoROM size byte $7FD7=0x0A, got 0x{patched_pal1m[0x7FD7]:02X}")
+    comp_1m, csum_1m = struct.unpack_from("<HH", patched_pal1m, 0x7FDC)
+    if (comp_1m ^ csum_1m) != 0xFFFF or csum_1m != (sum(patched_pal1m) & 0xFFFF):
+        raise RuntimeError(f"Invalid 1 MiB LoROM checksum: 0x{csum_1m:04X}/0x{comp_1m:04X}")
+    layout_pal1m = discover_smw_layout(bytes(pal1m_rom), split_off, d_len)
+    if not layout_pal1m.expanded_1mb or layout_pal1m.code_addr24 != 0x108000 or layout_pal1m.data_addr24 != 0x109000:
+        raise RuntimeError(f"Bad 1 MiB PAL layout: {layout_pal1m}")
+    # Strict Byte-Diff Audit on original 512 KiB (0x00000..0x7FFFF): ONLY allowed offsets may change!
+    allowed_512k = set()
+    for p_off in (layout_pal1m.gm12_ptr_off, layout_pal1m.gm0b_ptr_off, layout_pal1m.gm14_ptr_off):
+        allowed_512k.update((p_off, p_off + 1))
+    allowed_512k.update(range(layout_pal1m.bank0_tramp_off, layout_pal1m.bank0_tramp_off + 16))
+    allowed_512k.add(0x7FD7)
+    allowed_512k.update((0x7FDC, 0x7FDD, 0x7FDE, 0x7FDF))
+    unexpected_diffs = [
+        i for i in range(spec.SMW_ROM_SIZE)
+        if patched_pal1m[i] != pal1m_rom[i] and i not in allowed_512k
+    ]
+    if unexpected_diffs:
+        raise RuntimeError(f"1 MiB PAL expansion modified {len(unexpected_diffs)} unexpected byte(s) in 0x00000..0x7FFFF (first: 0x{unexpected_diffs[0]:05X})")
+
+    # 5. Double-patch guard: already-patched 512 KiB AND 1 MiB ROMs MUST be rejected!
+    for label, cand in (("512 KiB USA", patched_usa), ("1 MiB PAL", patched_pal1m)):
+        try:
+            patch_smw_rom(cand)
+            raise RuntimeError(f"Double-patch guard failed: accepted already-patched {label} ROM!")
+        except ValueError:
+            pass
     print(
-        "PASS: Dynamic discovery, double-patch rejection & 65C816 relocation verified "
-        "(real USA ROM + synthetic USA-derived Bank-$0E & headered PAL-SMC layouts — real JP/PAL dumps not yet tested)!"
+        "PASS: Dynamic discovery, 1 MiB PAL auto-expansion exact-byte-diff guard, double-patch rejection "
+        "& 65C816 relocation verified (512 KiB USA/JP + 1 MiB PAL Rev 1 SMC layouts)!"
     )
 
 

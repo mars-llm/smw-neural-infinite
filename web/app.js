@@ -348,6 +348,7 @@
       lastBlobUrl = URL.createObjectURL(new Blob([out], { type: "application/octet-stream" }));
       patchedRomBytes = out;
       downloadRomBtn.href = lastBlobUrl;
+      downloadRomBtn.textContent = `Download smw_neural_infinite.sfc (${out.length.toLocaleString()} B)`;
       downloadRomBtn.hidden = false;
       playBrowserBtn.hidden = false;
 
