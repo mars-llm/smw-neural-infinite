@@ -20,7 +20,7 @@ SPDX-License-Identifier: MIT
 > I hijacked an **unmodified 1990 Super Mario World ROM** (`0 / 524,288 bytes` patched) using a real Yoshi's Island 2 controller glitch — and injected a **658-byte neural network** into SNES RAM that streams endless levels at **60 FPS**.
 >
 > Watch the full live Mesen 2 run:
-> Glitch (`$00:4A15`) → Live SNES Splash → Endless 60-FPS levels → `32×32` Armored Battle Mech Boss → 1-frame `MVN` wrap into Lap 2.
+> Glitch (`$00:4A15`) → Live SNES Splash → Endless streaming levels → `32×32` Armored Battle Mech Boss → `MVN` ring-buffer wrap into Lap 2.
 >
 > Full write-up + interactive browser patcher (bring your own ROM):
 > https://mars-llm.github.io/smw-neural-infinite/
