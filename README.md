@@ -96,11 +96,12 @@ mkdir -p roms
 
 ### Bringing Your Own ROM
 
-| ROM Variant | Format | Mode 1 (`--ace`) | Mode 2 (Patcher & Browser UI) |
+| ROM Variant | Format & SHA-1 (`.sfc` `524,288 B` / `.smc` `524,800 B` auto-stripped) | Mode 1 (`--ace`) | Mode 2 (Patcher & Browser UI) |
 | --- | --- | --- | --- |
-| **Super Mario World (USA / NTSC-U Rev 0)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`, auto-stripped; SHA-1 `6b47bb75d16514b6a476aa0c73a683a2a4c18765`) | **Live-verified in Mesen 2** | **Live-verified in Mesen 2 & Snes9x WASM** |
-| **Super Mario World (Japan / NTSC-J Rev 0)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`) | Not supported (USA ACE timing) | Dynamic GM + cave + `KillMario`/`InitSpriteTables` relocation (shifted-signature tested; real JP dump pending) |
-| **Super Mario World (Europe / PAL Rev 0/1)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`) | Not supported (USA ACE timing) | Dynamic GM + cave + `KillMario`/`InitSpriteTables` relocation (shifted-signature tested; real PAL dump pending) |
+| **Super Mario World (USA / NTSC-U Rev 0)** | `6b47bb75d16514b6a476aa0c73a683a2a4c18765` | **Live-verified in Mesen 2** | **Live-verified in Mesen 2 & Snes9x WASM** (`512 KiB` LoROM, `0`-diff Python↔JS) |
+| **Super Mario World (Japan / NTSC-J Rev 0)** | `f977afabf24ed269d86366209a460450bbc37e76` | Not supported (USA ACE timing) | **Live-verified in Mesen 2** (`512 KiB` LoROM, `KillMario` → `$00:F5A6`, `0`-diff Python↔JS) |
+| **Super Mario World (Europe / PAL Rev 0)** | `56265120a74b55260ff7cacc00da1f21cbcb64f4` | Not supported (USA ACE timing) | **Live-verified in Mesen 2** (`1 MiB` auto-expanded Bank `$10`, 16-B Bank `$00` tramp, `KillMario` → `$00:F5F6`, `0`-diff Python↔JS) |
+| **Super Mario World (Europe / PAL Rev 1)** | `46bf36be1c3a2ce9de7581323370bd2d891ad5a1` | Not supported (USA ACE timing) | **Live-verified in Mesen 2** (`1 MiB` auto-expanded Bank `$10`, 16-B Bank `$00` tramp, `KillMario` → `$00:F5F6`, `0`-diff Python↔JS) |
 
 ### Run & Verify
 

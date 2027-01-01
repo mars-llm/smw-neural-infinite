@@ -23,11 +23,12 @@ This document describes the architecture, methodology, supported ROMs, invariant
 
 Users **must supply their own legally dumped ROM locally** inside the gitignored `roms/` directory:
 
-| ROM Variant | Format & Size | Mode 1 (`--ace`) | Mode 2 (Patcher & Web UI) | Verification Status |
+| ROM Variant | Format & SHA-1 (`.sfc` `524,288 B` / `.smc` `524,800 B`) | Mode 1 (`--ace`) | Mode 2 (Patcher & Web UI) | Verification Status |
 | --- | --- | --- | --- | --- |
-| **Super Mario World (USA / NTSC-U Rev 0)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`, auto-stripped) | Supported (exact SHA-1 `6b47bb75d16514b6a476aa0c73a683a2a4c18765`) | Supported | **Live-verified in Mesen 2** (Mode 1 3-seed boot+stream & Mode 2 streaming + Battle Mech + `MVN` wrap + real Game Over) |
-| **Super Mario World (Japan / NTSC-J Rev 0)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`) | Not supported (USA ACE timing) | Dynamic GM + 2-cave + `KillMario`/`InitSpriteTables` relocation | Verified on shifted-signature JP fixture (`0`-diff Python↔JS); real JP dump pending |
-| **Super Mario World (Europe / PAL Rev 0/1)** | `.sfc` (`524,288 B`) or `.smc` (`524,800 B`) | Not supported (USA ACE timing) | Dynamic GM + 2-cave + `KillMario`/`InitSpriteTables` relocation | Verified on shifted-signature PAL `.smc` fixture (`0`-diff Python↔JS); real PAL dump pending |
+| **Super Mario World (USA / NTSC-U Rev 0)** | `6b47bb75d16514b6a476aa0c73a683a2a4c18765` | Supported | Supported (`512 KiB` LoROM) | **Live-verified in Mesen 2** (Mode 1 3-seed + Mode 2 7/7 checks, `0`-diff Python↔JS) |
+| **Super Mario World (Japan / NTSC-J Rev 0)** | `f977afabf24ed269d86366209a460450bbc37e76` | Not supported (USA ACE timing) | Supported (`512 KiB` LoROM, `KillMario` → `$00:F5A6`) | **Live-verified in Mesen 2** (Mode 2 7/7 checks, `0`-diff Python↔JS) |
+| **Super Mario World (Europe / PAL Rev 0)** | `56265120a74b55260ff7cacc00da1f21cbcb64f4` | Not supported (USA ACE timing) | Supported (`1 MiB` Bank `$10` auto-expansion + 16-B Bank `$00` tramp, `KillMario` → `$00:F5F6`) | **Live-verified in Mesen 2** (Mode 2 7/7 checks, `0`-diff Python↔JS) |
+| **Super Mario World (Europe / PAL Rev 1)** | `46bf36be1c3a2ce9de7581323370bd2d891ad5a1` | Not supported (USA ACE timing) | Supported (`1 MiB` Bank `$10` auto-expansion + 16-B Bank `$00` tramp, `KillMario` → `$00:F5F6`) | **Live-verified in Mesen 2** (Mode 2 7/7 checks, `0`-diff Python↔JS) |
 
 Physical SNES-001 console verification has not yet been performed; all live captures and cycle measurements are from cycle-accurate Mesen 2 SNES.
 

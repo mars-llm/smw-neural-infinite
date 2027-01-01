@@ -64,6 +64,7 @@ class SMWRomLayout:
     data_file_off: int
     kill_mario_24: int = 0x00F606
     init_spr_24: int = 0x07F7D2
+    expanded_1mb: bool = False
 
     @property
     def code_addr24(self) -> int:
@@ -148,25 +149,15 @@ def discover_smw_layout(rom: bytes, code_len: int, data_len: int) -> SMWRomLayou
         raise ValueError(
             f"Invalid GameMode pointers: GM$0B=${gm0b_orig:04X}, GM$12=${gm12_orig:04X}, GM$14=${gm14_orig:04X}"
         )
-    # Reject already-patched ROMs (GM$12 or GM$14 pointing to Bank $06-$0F trampoline)
+    # Reject already-patched ROMs (GM$12 or GM$14 pointing to a Bank $06-$1F trampoline)
     gm12_target_off = gm12_orig - 0x8000
-    if gm12_target_off + 7 <= 0x8000 and bank0[gm12_target_off] == 0x22 and bank0[gm12_target_off + 4] == 0x4C:
-        if 0x06 <= (bank0[gm12_target_off + 3] & 0x7F) <= 0x0F:
-            raise ValueError("Input ROM is already patched (GM$12 points to a Bank $06-$0F trampoline). Supply an unmodified stock ROM.")
+    if gm12_target_off + 4 <= 0x8000 and bank0[gm12_target_off] in (0x22, 0x5C):
+        if 0x06 <= (bank0[gm12_target_off + 3] & 0x7F) <= 0x1F:
+            raise ValueError("Input ROM is already patched (GM$12 points to a Bank $06-$1F trampoline). Supply an unmodified stock ROM.")
     gm14_target_off = gm14_orig - 0x8000
     if gm14_target_off + 8 <= 0x8000 and bank0[gm14_target_off] == 0x20 and bank0[gm14_target_off + 3] == 0x22:
-        if 0x06 <= (bank0[gm14_target_off + 6] & 0x7F) <= 0x0F:
-            raise ValueError("Input ROM is already patched (GM$14 points to a Bank $06-$0F trampoline). Supply an unmodified stock ROM.")
-
-    # Find >= 24 B $FF cave in Bank $00 for triple GM$12/GM$0B/GM$14 trampoline (prefer $00:F9F5 with 4-B sentinel guard)
-    pref_off = PREFERRED_BANK0_TRAMP_ADDR - 0x8000
-    if pref_off >= 4 and bank0[pref_off - 4 : pref_off + 24] == b"\xFF" * 28:
-        tramp_off = pref_off
-    else:
-        found = find_ff_cave(bank0, 0x0000, 0x7FB0, 24, guard=4)
-        if found is None:
-            raise ValueError("No >= 24 B unused $FF cave found in Bank $00")
-        tramp_off = found
+        if 0x06 <= (bank0[gm14_target_off + 6] & 0x7F) <= 0x1F:
+            raise ValueError("Input ROM is already patched (GM$14 points to a Bank $06-$1F trampoline). Supply an unmodified stock ROM.")
 
     # Scan from the tail of each bank (or first contiguous $FF cave) in Banks $0F..$06
     if ((BASE_BUNDLE_ORIGIN_24 & 0xFFFF) + code_len) > 0x10000:
@@ -180,23 +171,38 @@ def discover_smw_layout(rom: bytes, code_len: int, data_len: int) -> SMWRomLayou
             code_bank = bank
             code_file_off = found
             break
-    if code_bank < 0:
-        raise ValueError(f"No >= {code_len:,} B unused $FF cave found for code in Banks $0F..$06")
-
-    # Find >= data_len $FF cave in another bank ($0F..$06) for read-only weights & tables
     data_bank = -1
     data_file_off = -1
-    for bank in range(0x0F, 0x05, -1):
-        if bank == code_bank:
-            continue
-        b_start = bank * 0x8000
-        found = find_ff_cave(rom, b_start, b_start + 0x8000, data_len)
-        if found is not None:
-            data_bank = bank
-            data_file_off = found
-            break
-    if data_bank < 0:
-        raise ValueError(f"No >= {data_len:,} B unused $FF cave found for data in Banks $0F..$06")
+    if code_bank >= 0:
+        for bank in range(0x0F, 0x05, -1):
+            if bank == code_bank:
+                continue
+            b_start = bank * 0x8000
+            found = find_ff_cave(rom, b_start, b_start + 0x8000, data_len)
+            if found is not None:
+                data_bank = bank
+                data_file_off = found
+                break
+
+    # If no contiguous $FF caves exist in 512 KiB (e.g., Europe PAL Rev 0/1), expand cleanly to 1 MiB LoROM (Bank $10)
+    expanded_1mb = False
+    if code_bank < 0 or data_bank < 0:
+        expanded_1mb = True
+        code_bank = 0x10
+        code_file_off = 0x10 * 0x8000          # $10:8000
+        data_bank = 0x10
+        data_file_off = 0x10 * 0x8000 + 0x1000 # $10:9000
+
+    # Find Bank $00 trampoline cave: 24 B for 512 KiB USA/JP, or compact 16 B for 1 MiB expanded PAL (fits PAL Rev 1's 22 B cave!)
+    tramp_need = 16 if expanded_1mb else 24
+    pref_off = PREFERRED_BANK0_TRAMP_ADDR - 0x8000
+    if not expanded_1mb and pref_off >= 4 and bank0[pref_off - 4 : pref_off + 24] == b"\xFF" * 28:
+        tramp_off = pref_off
+    else:
+        found = find_ff_cave(bank0, 0x0000, 0x7FB0, tramp_need, guard=4)
+        if found is None:
+            raise ValueError(f"No >= {tramp_need} B unused $FF cave found in Bank $00")
+        tramp_off = found
 
     # Dynamically discover stock KillMario in Bank $00 (LDA #$90; STA $7D; LDA #$09; STA $1DFB)
     km_sig = b"\xA9\x90\x85\x7D\xA9\x09\x8D\xFB\x1D"
@@ -231,6 +237,7 @@ def discover_smw_layout(rom: bytes, code_len: int, data_len: int) -> SMWRomLayou
         data_file_off=data_file_off,
         kill_mario_24=kill_mario_24,
         init_spr_24=init_spr_24,
+        expanded_1mb=expanded_1mb,
     )
 
 
@@ -312,47 +319,79 @@ def patch_smw_rom(base_rom_raw: bytes, weights_path: Path | None = None) -> byte
     gm0b_hook_24 = (layout.code_bank << 16) | ((layout.code_addr16 + gm0b_rel_off) & 0xFFFF)
     gm14_hook_24 = (layout.code_bank << 16) | ((layout.code_addr16 + gm14_rel_off) & 0xFFFF)
 
-    tramp = bytes([
-        # +0: GM $12 trampoline (7 B): JSL smw_neural_forge; JMP gm12_orig_handler
-        0x22,
-        layout.code_addr24 & 0xFF,
-        (layout.code_addr24 >> 8) & 0xFF,
-        (layout.code_addr24 >> 16) & 0xFF,
-        0x4C,
-        layout.gm12_orig_handler & 0xFF,
-        (layout.gm12_orig_handler >> 8) & 0xFF,
-        # +7: GM $0B (Death -> Respawn or Real Game Over) trampoline (9 B): JSL hook; BNE +10 (to +23 RTS); JMP gm0b_orig
-        0x22,
-        gm0b_hook_24 & 0xFF,
-        (gm0b_hook_24 >> 8) & 0xFF,
-        (gm0b_hook_24 >> 16) & 0xFF,
-        0xD0, 0x0A,
-        0x4C,
-        layout.gm0b_orig_handler & 0xFF,
-        (layout.gm0b_orig_handler >> 8) & 0xFF,
-        # +16: GM $14 (60-FPS Streaming + Boss + Cyber-Buster OAM) trampoline (8 B): JSR gm14_orig; JSL gm14_hook; RTS
-        0x20,
-        layout.gm14_orig_handler & 0xFF,
-        (layout.gm14_orig_handler >> 8) & 0xFF,
-        0x22,
-        gm14_hook_24 & 0xFF,
-        (gm14_hook_24 >> 8) & 0xFF,
-        (gm14_hook_24 >> 16) & 0xFF,
-        0x60,
-    ])
-
-    out = bytearray(base_rom)
-    out[layout.code_file_off : layout.code_file_off + len(reloc_code)] = reloc_code
-    out[layout.data_file_off : layout.data_file_off + len(reloc_data)] = reloc_data
-    out[layout.bank0_tramp_off : layout.bank0_tramp_off + len(tramp)] = tramp
-    # Point GM $12, GM $0B, and GM $14 to Bank $00 triple trampoline (24 B)
-    struct.pack_into("<H", out, layout.gm12_ptr_off, layout.bank0_tramp_addr)
-    struct.pack_into("<H", out, layout.gm0b_ptr_off, layout.bank0_tramp_addr + 7)
-    struct.pack_into("<H", out, layout.gm14_ptr_off, layout.bank0_tramp_addr + 16)
+    if layout.expanded_1mb:
+        # Compact 16-B Bank $00 trampoline (fits PAL Rev 1's 22-B $FF cave!) + 22-B helper in Bank $10:9F00
+        rts_addr16 = layout.bank0_tramp_addr + 15
+        tramp = bytes([
+            # +0: GM $12 (4 B): JML $10:9F00
+            0x5C, 0x00, 0x9F, 0x10,
+            # +4: GM $0B (4 B): JML $10:9F08
+            0x5C, 0x08, 0x9F, 0x10,
+            # +8: GM $14 (8 B): JSR gm14_orig; JSL gm14_hook; RTS (+15 is shared RTS!)
+            0x20, layout.gm14_orig_handler & 0xFF, (layout.gm14_orig_handler >> 8) & 0xFF,
+            0x22, gm14_hook_24 & 0xFF, (gm14_hook_24 >> 8) & 0xFF, (gm14_hook_24 >> 16) & 0xFF,
+            0x60,
+        ])
+        b10_helper = bytes([
+            # $10:9F00 (8 B): JSL smw_neural_forge; JML $00:gm12_orig
+            0x22, layout.code_addr24 & 0xFF, (layout.code_addr24 >> 8) & 0xFF, (layout.code_addr24 >> 16) & 0xFF,
+            0x5C, layout.gm12_orig_handler & 0xFF, (layout.gm12_orig_handler >> 8) & 0xFF, 0x00,
+            # $10:9F08 (14 B): JSL gm0b_hook; BNE +4; JML $00:gm0b_orig; JML $00:rts_addr16
+            0x22, gm0b_hook_24 & 0xFF, (gm0b_hook_24 >> 8) & 0xFF, (gm0b_hook_24 >> 16) & 0xFF,
+            0xD0, 0x04,
+            0x5C, layout.gm0b_orig_handler & 0xFF, (layout.gm0b_orig_handler >> 8) & 0xFF, 0x00,
+            0x5C, rts_addr16 & 0xFF, (rts_addr16 >> 8) & 0xFF, 0x00,
+        ])
+        out = bytearray(base_rom) + bytearray(b"\xFF" * 524288)
+        out[0x7FD7] = 0x0A  # SNES LoROM header: 1 MiB (1024 KiB)
+        out[layout.code_file_off : layout.code_file_off + len(reloc_code)] = reloc_code
+        out[layout.data_file_off : layout.data_file_off + len(reloc_data)] = reloc_data
+        out[0x10 * 0x8000 + 0x1F00 : 0x10 * 0x8000 + 0x1F00 + len(b10_helper)] = b10_helper
+        out[layout.bank0_tramp_off : layout.bank0_tramp_off + len(tramp)] = tramp
+        struct.pack_into("<H", out, layout.gm12_ptr_off, layout.bank0_tramp_addr)
+        struct.pack_into("<H", out, layout.gm0b_ptr_off, layout.bank0_tramp_addr + 4)
+        struct.pack_into("<H", out, layout.gm14_ptr_off, layout.bank0_tramp_addr + 8)
+    else:
+        tramp = bytes([
+            # +0: GM $12 trampoline (7 B): JSL smw_neural_forge; JMP gm12_orig_handler
+            0x22,
+            layout.code_addr24 & 0xFF,
+            (layout.code_addr24 >> 8) & 0xFF,
+            (layout.code_addr24 >> 16) & 0xFF,
+            0x4C,
+            layout.gm12_orig_handler & 0xFF,
+            (layout.gm12_orig_handler >> 8) & 0xFF,
+            # +7: GM $0B (Death -> Respawn or Real Game Over) trampoline (9 B): JSL hook; BNE +10 (to +23 RTS); JMP gm0b_orig
+            0x22,
+            gm0b_hook_24 & 0xFF,
+            (gm0b_hook_24 >> 8) & 0xFF,
+            (gm0b_hook_24 >> 16) & 0xFF,
+            0xD0, 0x0A,
+            0x4C,
+            layout.gm0b_orig_handler & 0xFF,
+            (layout.gm0b_orig_handler >> 8) & 0xFF,
+            # +16: GM $14 (60-FPS Streaming + Boss + Battle Mech OAM) trampoline (8 B): JSR gm14_orig; JSL gm14_hook; RTS
+            0x20,
+            layout.gm14_orig_handler & 0xFF,
+            (layout.gm14_orig_handler >> 8) & 0xFF,
+            0x22,
+            gm14_hook_24 & 0xFF,
+            (gm14_hook_24 >> 8) & 0xFF,
+            (gm14_hook_24 >> 16) & 0xFF,
+            0x60,
+        ])
+        out = bytearray(base_rom)
+        out[layout.code_file_off : layout.code_file_off + len(reloc_code)] = reloc_code
+        out[layout.data_file_off : layout.data_file_off + len(reloc_data)] = reloc_data
+        out[layout.bank0_tramp_off : layout.bank0_tramp_off + len(tramp)] = tramp
+        # Point GM $12, GM $0B, and GM $14 to Bank $00 triple trampoline (24 B)
+        struct.pack_into("<H", out, layout.gm12_ptr_off, layout.bank0_tramp_addr)
+        struct.pack_into("<H", out, layout.gm0b_ptr_off, layout.bank0_tramp_addr + 7)
+        struct.pack_into("<H", out, layout.gm14_ptr_off, layout.bank0_tramp_addr + 16)
     comp, csum = update_snes_lorom_checksum(out)
     hdr_note = " (stripped 512 B SMC header)" if stripped else ""
     print(
-        f"[OK] Patched SMW {layout.region_name} Rev {layout.revision}{hdr_note} -> 524,288 B LoROM "
+        f"[OK] Patched SMW {layout.region_name} Rev {layout.revision}{hdr_note} -> {len(out):,} B LoROM "
         f"(GM$12@${layout.gm12_ptr_off+0x8000:04X}, GM$0B@${layout.gm0b_ptr_off+0x8000:04X}, "
         f"GM$14@${layout.gm14_ptr_off+0x8000:04X}, "
         f"tramp@${layout.bank0_tramp_addr:04X} [{len(tramp)} B], "

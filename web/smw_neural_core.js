@@ -232,28 +232,18 @@
       throw new Error(`Invalid GameMode pointers: GM$0B=$${gm0bOrig.toString(16)}, GM$12=$${gm12Orig.toString(16)}, GM$14=$${gm14Orig.toString(16)}.`);
     }
     const gm12TargetOff = gm12Orig - 0x8000;
-    if (gm12TargetOff + 7 <= 0x8000 && raw[gm12TargetOff] === 0x22 && raw[gm12TargetOff + 4] === 0x4c) {
+    if (gm12TargetOff + 4 <= 0x8000 && (raw[gm12TargetOff] === 0x22 || raw[gm12TargetOff] === 0x5c)) {
       const b12 = raw[gm12TargetOff + 3] & 0x7f;
-      if (b12 >= 0x06 && b12 <= 0x0f) {
-        throw new Error("Input ROM is already patched (GM$12 points to a Bank $06-$0F trampoline). Supply an unmodified stock ROM.");
+      if (b12 >= 0x06 && b12 <= 0x1f) {
+        throw new Error("Input ROM is already patched (GM$12 points to a Bank $06-$1F trampoline). Supply an unmodified stock ROM.");
       }
     }
     const gm14TargetOff = gm14Orig - 0x8000;
     if (gm14TargetOff + 8 <= 0x8000 && raw[gm14TargetOff] === 0x20 && raw[gm14TargetOff + 3] === 0x22) {
       const b14 = raw[gm14TargetOff + 6] & 0x7f;
-      if (b14 >= 0x06 && b14 <= 0x0f) {
-        throw new Error("Input ROM is already patched (GM$14 points to a Bank $06-$0F trampoline). Supply an unmodified stock ROM.");
+      if (b14 >= 0x06 && b14 <= 0x1f) {
+        throw new Error("Input ROM is already patched (GM$14 points to a Bank $06-$1F trampoline). Supply an unmodified stock ROM.");
       }
-    }
-
-    let trampOff = 0xf9f5 - 0x8000;
-    let prefOk = trampOff >= 4;
-    if (prefOk) {
-      for (let k = -4; k < 24; k++) if (raw[trampOff + k] !== 0xff) { prefOk = false; break; }
-    }
-    if (!prefOk) {
-      trampOff = findFfCave(raw, 0x0000, 0x7fb0, 24, 4);
-      if (trampOff < 0) throw new Error("No >= 24 B unused $FF cave found in Bank $00.");
     }
 
     let codeBank = -1, codeFileOff = -1;
@@ -262,15 +252,32 @@
       const found = findFfCave(raw, bStart, bStart + 0x8000, codeLen);
       if (found >= 0) { codeBank = bank; codeFileOff = found; break; }
     }
-    if (codeBank < 0) throw new Error(`No >= ${codeLen} B unused $FF cave found for code in Banks $0F..$06.`);
     let dataBank = -1, dataFileOff = -1;
-    for (let bank = 0x0f; bank >= 0x06; bank--) {
-      if (bank === codeBank) continue;
-      const bStart = bank * 0x8000;
-      const found = findFfCave(raw, bStart, bStart + 0x8000, dataLen);
-      if (found >= 0) { dataBank = bank; dataFileOff = found; break; }
+    if (codeBank >= 0) {
+      for (let bank = 0x0f; bank >= 0x06; bank--) {
+        if (bank === codeBank) continue;
+        const bStart = bank * 0x8000;
+        const found = findFfCave(raw, bStart, bStart + 0x8000, dataLen);
+        if (found >= 0) { dataBank = bank; dataFileOff = found; break; }
+      }
     }
-    if (dataBank < 0) throw new Error(`No >= ${dataLen} B unused $FF cave found for data in Banks $0F..$06.`);
+    let expanded1mb = false;
+    if (codeBank < 0 || dataBank < 0) {
+      expanded1mb = true;
+      codeBank = 0x10; codeFileOff = 0x10 * 0x8000;
+      dataBank = 0x10; dataFileOff = 0x10 * 0x8000 + 0x1000;
+    }
+
+    const trampNeed = expanded1mb ? 16 : 24;
+    let trampOff = 0xf9f5 - 0x8000;
+    let prefOk = !expanded1mb && trampOff >= 4;
+    if (prefOk) {
+      for (let k = -4; k < 24; k++) if (raw[trampOff + k] !== 0xff) { prefOk = false; break; }
+    }
+    if (!prefOk) {
+      trampOff = findFfCave(raw, 0x0000, 0x7fb0, trampNeed, 4);
+      if (trampOff < 0) throw new Error(`No >= ${trampNeed} B unused $FF cave found in Bank $00.`);
+    }
     const codeAddr16 = 0x8000 + (codeFileOff - codeBank * 0x8000);
     const dataAddr16 = 0x8000 + (dataFileOff - dataBank * 0x8000);
     // Dynamically discover stock KillMario in Bank $00 (LDA #$90; STA $7D; LDA #$09; STA $1DFB)
@@ -295,7 +302,7 @@
       codeAddr24: (codeBank << 16) | codeAddr16,
       dataBank, dataAddr16, dataFileOff,
       dataAddr24: (dataBank << 16) | dataAddr16,
-      killMario24, initSpr24,
+      killMario24, initSpr24, expanded1mb,
     };
   }
 
@@ -359,25 +366,57 @@
     }
     const gm0bHook24 = (layout.codeBank << 16) | ((layout.codeAddr16 + bundle.gm0bRelOff) & 0xffff);
     const gm14Hook24 = (layout.codeBank << 16) | ((layout.codeAddr16 + bundle.gm14RelOff) & 0xffff);
-    const tramp = new Uint8Array([
-      0x22, layout.codeAddr24 & 0xff, (layout.codeAddr24 >> 8) & 0xff, (layout.codeAddr24 >> 16) & 0xff,
-      0x4c, layout.gm12Orig & 0xff, (layout.gm12Orig >> 8) & 0xff,
-      0x22, gm0bHook24 & 0xff, (gm0bHook24 >> 8) & 0xff, (gm0bHook24 >> 16) & 0xff,
-      0xd0, 0x0a,
-      0x4c, layout.gm0bOrig & 0xff, (layout.gm0bOrig >> 8) & 0xff,
-      0x20, layout.gm14Orig & 0xff, (layout.gm14Orig >> 8) & 0xff,
-      0x22, gm14Hook24 & 0xff, (gm14Hook24 >> 8) & 0xff, (gm14Hook24 >> 16) & 0xff,
-      0x60,
-    ]);
-
-    const out = new Uint8Array(raw);
-    const view = new DataView(out.buffer);
-    out.set(relocCode, layout.codeFileOff);
-    out.set(relocData, layout.dataFileOff);
-    out.set(tramp, layout.trampOff);
-    view.setUint16(layout.gm12PtrOff, layout.trampAddr, true);
-    view.setUint16(layout.gm0bPtrOff, layout.trampAddr + 7, true);
-    view.setUint16(layout.gm14PtrOff, layout.trampAddr + 16, true);
+    let out;
+    let view;
+    if (layout.expanded1mb) {
+      const rtsAddr16 = layout.trampAddr + 15;
+      const tramp = new Uint8Array([
+        0x5c, 0x00, 0x9f, 0x10,
+        0x5c, 0x08, 0x9f, 0x10,
+        0x20, layout.gm14Orig & 0xff, (layout.gm14Orig >> 8) & 0xff,
+        0x22, gm14Hook24 & 0xff, (gm14Hook24 >> 8) & 0xff, (gm14Hook24 >> 16) & 0xff,
+        0x60,
+      ]);
+      const b10Helper = new Uint8Array([
+        0x22, layout.codeAddr24 & 0xff, (layout.codeAddr24 >> 8) & 0xff, (layout.codeAddr24 >> 16) & 0xff,
+        0x5c, layout.gm12Orig & 0xff, (layout.gm12Orig >> 8) & 0xff, 0x00,
+        0x22, gm0bHook24 & 0xff, (gm0bHook24 >> 8) & 0xff, (gm0bHook24 >> 16) & 0xff,
+        0xd0, 0x04,
+        0x5c, layout.gm0bOrig & 0xff, (layout.gm0bOrig >> 8) & 0xff, 0x00,
+        0x5c, rtsAddr16 & 0xff, (rtsAddr16 >> 8) & 0xff, 0x00,
+      ]);
+      out = new Uint8Array(1048576);
+      out.fill(0xff);
+      out.set(raw, 0);
+      out[0x7fd7] = 0x0a;
+      view = new DataView(out.buffer);
+      out.set(relocCode, layout.codeFileOff);
+      out.set(relocData, layout.dataFileOff);
+      out.set(b10Helper, 0x10 * 0x8000 + 0x1f00);
+      out.set(tramp, layout.trampOff);
+      view.setUint16(layout.gm12PtrOff, layout.trampAddr, true);
+      view.setUint16(layout.gm0bPtrOff, layout.trampAddr + 4, true);
+      view.setUint16(layout.gm14PtrOff, layout.trampAddr + 8, true);
+    } else {
+      const tramp = new Uint8Array([
+        0x22, layout.codeAddr24 & 0xff, (layout.codeAddr24 >> 8) & 0xff, (layout.codeAddr24 >> 16) & 0xff,
+        0x4c, layout.gm12Orig & 0xff, (layout.gm12Orig >> 8) & 0xff,
+        0x22, gm0bHook24 & 0xff, (gm0bHook24 >> 8) & 0xff, (gm0bHook24 >> 16) & 0xff,
+        0xd0, 0x0a,
+        0x4c, layout.gm0bOrig & 0xff, (layout.gm0bOrig >> 8) & 0xff,
+        0x20, layout.gm14Orig & 0xff, (layout.gm14Orig >> 8) & 0xff,
+        0x22, gm14Hook24 & 0xff, (gm14Hook24 >> 8) & 0xff, (gm14Hook24 >> 16) & 0xff,
+        0x60,
+      ]);
+      out = new Uint8Array(raw);
+      view = new DataView(out.buffer);
+      out.set(relocCode, layout.codeFileOff);
+      out.set(relocData, layout.dataFileOff);
+      out.set(tramp, layout.trampOff);
+      view.setUint16(layout.gm12PtrOff, layout.trampAddr, true);
+      view.setUint16(layout.gm0bPtrOff, layout.trampAddr + 7, true);
+      view.setUint16(layout.gm14PtrOff, layout.trampAddr + 16, true);
+    }
     out[0x7fdc] = 0xff; out[0x7fdd] = 0xff; out[0x7fde] = 0x00; out[0x7fdf] = 0x00;
     let sum = 0;
     for (let i = 0; i < out.length; i++) sum = (sum + out[i]) & 0xffff;

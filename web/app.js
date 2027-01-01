@@ -315,7 +315,7 @@
       bundle = parseBundle(await res.arrayBuffer());
       drawBiomePreview();
       setStatus(
-        `Ready. Loaded SMW3 2-cave relocatable clean-room bundle (${bundle.code.length.toLocaleString()} B 60-FPS Streaming 65C816 Neural Engine + 32x32 Armored Battle Mech Boss).\nDrop your Super Mario World (USA Rev 0 verified) .sfc or .smc ROM above.`
+        `Ready. Loaded SMW3 2-cave relocatable clean-room bundle (${bundle.code.length.toLocaleString()} B 60-FPS Streaming 65C816 Neural Engine + 32x32 Armored Battle Mech Boss).\nDrop your Super Mario World (USA Rev 0, Japan Rev 0, Europe PAL Rev 0/Rev 1) .sfc or .smc ROM above.`
       );
     } catch (err) {
       setStatus(`Could not load smw_patch_payload.bin (${err.message}). Serve via ./scripts/play.sh --web`, "err");
@@ -353,11 +353,12 @@
 
       const dt = (performance.now() - t0).toFixed(1);
       const hdr = strippedHeader ? " (auto-stripped 512 B SMC copier header)" : "";
+      const expNote = layout.expanded1mb ? " | auto-expanded to 1 MiB LoROM" : " | 512 KiB LoROM";
       const sbNote = " | 60-FPS Streaming + 1-Frame MVN Wrap + 32x32 Armored Battle Mech + Real Game Over";
       setStatus(
-        `SUCCESS in ${dt} ms — Detected ${layout.regionName} Rev ${layout.revision}${hdr}!\n` +
+        `SUCCESS in ${dt} ms — Detected ${layout.regionName} Rev ${layout.revision}${hdr}${expNote}!\n` +
         `Relocated ${relocLen.toLocaleString()} B Streaming Engine: code @ $${layout.codeAddr24.toString(16).toUpperCase().padStart(6, "0")}, data @ $${layout.dataAddr24.toString(16).toUpperCase().padStart(6, "0")} | Tramp @ $${layout.trampAddr.toString(16).toUpperCase()}${sbNote}\n` +
-        `SNES LoROM Checksum: 0x${sum.toString(16).toUpperCase().padStart(4, "0")} / 0x${comp.toString(16).toUpperCase().padStart(4, "0")}`,
+        `Output: ${out.length.toLocaleString()} B | SNES LoROM Checksum: 0x${sum.toString(16).toUpperCase().padStart(4, "0")} / 0x${comp.toString(16).toUpperCase().padStart(4, "0")}`,
         "ok"
       );
     } catch (err) {
