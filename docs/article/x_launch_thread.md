@@ -29,11 +29,11 @@ SPDX-License-Identifier: MIT
 
 ## Post 2 (How 658 Bytes Run at 60 FPS on 1990 Silicon)
 
-> How does a `3.58 MHz` 1990 65C816 CPU generate endless Mario levels without black loading screens?
+> How does a 1990 65C816 CPU (`~2.68 MHz` SlowROM effective) generate endless Mario levels without black loading screens?
 >
 > • **658-byte causal MLP** (`16 → 24 ReLU → 10`, zero column templates) predicts each Map16 tile live
-> • **1 tile forged per frame** (`~43.5%` of a 60-Hz frame, `99.8%` full-speed frames measured in Mesen 2) 44 columns ahead of Mario inside `GM $14`
-> • **1-frame `MVN` ring-buffer wrap** (`3,072 px = 6 × 512 px` BG1 tilemap) resets Lap 1 → Lap 2 with zero pause + live NMI CGRAM biome shifts
+> • **1 tile forged per frame** (`~43.5%` of a 60-Hz frame, `98.7%` full 60 FPS steady-state in Mesen 2; 2-tile/frame catch-up bursts during full sprints) 44 columns ahead of Mario inside `GM $14`
+> • **Pixel-aligned `MVN` ring-buffer wrap** (`3,072 px = 6 × 512 px` BG1 tilemap) resets Lap 1 → Lap 2 with zero black frames + live NMI CGRAM biome shifts
 > • **5 real lives → real 1990 SMW Game Over** when you lose your last life
 
 ---

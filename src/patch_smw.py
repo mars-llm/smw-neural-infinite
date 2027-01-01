@@ -207,15 +207,19 @@ def discover_smw_layout(rom: bytes, code_len: int, data_len: int) -> SMWRomLayou
     # Dynamically discover stock KillMario in Bank $00 (LDA #$90; STA $7D; LDA #$09; STA $1DFB)
     km_sig = b"\xA9\x90\x85\x7D\xA9\x09\x8D\xFB\x1D"
     km_off = bank0.find(km_sig)
-    kill_mario_24 = (0x008000 + km_off) if km_off != -1 else 0x00F606
+    if km_off == -1:
+        raise ValueError("Could not locate stock KillMario routine signature in Bank $00; refusing to guess.")
+    kill_mario_24 = 0x008000 + km_off
 
     # Dynamically discover stock InitSpriteTables in Bank $07 (JSL $07:xxxx; JSL $07:yyyy; RTL)
     bank7 = rom[0x38000:0x40000]
-    init_spr_24 = 0x07F7D2
+    init_spr_24 = -1
     for i in range(len(bank7) - 9):
         if bank7[i] == 0x22 and bank7[i + 3] == 0x07 and bank7[i + 4] == 0x22 and bank7[i + 7] == 0x07 and bank7[i + 8] == 0x6B:
             init_spr_24 = 0x078000 + i
             break
+    if init_spr_24 < 0:
+        raise ValueError("Could not locate stock InitSpriteTables routine signature in Bank $07; refusing to guess.")
 
     return SMWRomLayout(
         region_code=region_code,
@@ -486,9 +490,12 @@ def self_test_multi_region_relocation(usa_rom: bytes) -> None:
         raise RuntimeError(f"Expected PAL $0F/$0E banks, got ${layout_pal.code_bank:02X}/${layout_pal.data_bank:02X}")
     # 4. Synthetic Europe/PAL Rev 1 1-MiB Auto-Expansion (full Banks $06-$0F + tight 22 B Bank $00 cave + 512 B SMC header)
     pal1m_rom = bytearray(pal_rom)
-    # Fill all Banks $06..$0F with non-$FF sentinel data so no 3,824 B cave exists in 512 KiB
+    # Fill all Banks $06..$0F with non-$FF sentinel data so no 3,824 B cave exists in 512 KiB,
+    # while keeping Bank $07's stock InitSpriteTables signature intact at $07:F7D2 ($3F7D2)
+    b7_init_sig = bytes(pal_rom[0x3F7D2 : 0x3F7D2 + 9])
     for b in range(0x06, 0x10):
         pal1m_rom[b * 0x8000 : (b + 1) * 0x8000] = b"\xAA" * 0x8000
+    pal1m_rom[0x3F7D2 : 0x3F7D2 + 9] = b7_init_sig
     # Fill Bank $00 trailing caves with $00 except a single 22 B $FF cave at $00:FA0A (matching real PAL Rev 1!)
     pal1m_rom[0x7800:0x7FB0] = b"\x00" * (0x7FB0 - 0x7800)
     pal1m_rom[0x7A0A : 0x7A0A + 22] = b"\xFF" * 22
@@ -518,7 +525,26 @@ def self_test_multi_region_relocation(usa_rom: bytes) -> None:
     if unexpected_diffs:
         raise RuntimeError(f"1 MiB PAL expansion modified {len(unexpected_diffs)} unexpected byte(s) in 0x00000..0x7FFFF (first: 0x{unexpected_diffs[0]:05X})")
 
-    # 5. Double-patch guard: already-patched 512 KiB AND 1 MiB ROMs MUST be rejected!
+    # 5. Negative tests: missing KillMario or missing InitSpriteTables MUST abort (never guess!)
+    no_km = bytearray(usa_rom)
+    km_pos = no_km[:0x8000].find(b"\xA9\x90\x85\x7D\xA9\x09\x8D\xFB\x1D")
+    no_km[km_pos] = 0xEA
+    update_snes_lorom_checksum(no_km)
+    try:
+        patch_smw_rom(bytes(no_km))
+        raise RuntimeError("Patcher failed to abort when KillMario signature is missing!")
+    except ValueError:
+        pass
+    no_is = bytearray(pal1m_rom)
+    no_is[0x3F7D2] = 0xEA
+    update_snes_lorom_checksum(no_is)
+    try:
+        patch_smw_rom(bytes(no_is))
+        raise RuntimeError("Patcher failed to abort when InitSpriteTables signature is missing!")
+    except ValueError:
+        pass
+
+    # 6. Double-patch guard: already-patched 512 KiB AND 1 MiB ROMs MUST be rejected!
     for label, cand in (("512 KiB USA", patched_usa), ("1 MiB PAL", patched_pal1m)):
         try:
             patch_smw_rom(cand)
@@ -526,8 +552,8 @@ def self_test_multi_region_relocation(usa_rom: bytes) -> None:
         except ValueError:
             pass
     print(
-        "PASS: Dynamic discovery, 1 MiB PAL auto-expansion exact-byte-diff guard, double-patch rejection "
-        "& 65C816 relocation verified (512 KiB USA/JP + 1 MiB PAL Rev 1 SMC layouts)!"
+        "PASS: Dynamic discovery, strict signature abort, 1 MiB PAL auto-expansion exact-byte-diff guard, "
+        "double-patch rejection & 65C816 relocation verified (512 KiB USA/JP + 1 MiB PAL Rev 1 SMC layouts)!"
     )
 
 

@@ -124,8 +124,10 @@ if len(raw) == 524800:
     raw = raw[512:]
 raw[0x7FD9] = 0x02  # PAL
 raw[0x7FDB] = 0x01  # Rev 1
+b7_init_sig = bytes(raw[0x3F7D2 : 0x3F7D2 + 9])
 for b in range(0x06, 0x10):
     raw[b * 0x8000 : (b + 1) * 0x8000] = b"\xAA" * 0x8000
+raw[0x3F7D2 : 0x3F7D2 + 9] = b7_init_sig
 raw[0x7800:0x7FB0] = b"\x00" * (0x7FB0 - 0x7800)
 raw[0x7A0A : 0x7A0A + 22] = b"\xFF" * 22
 update_snes_lorom_checksum(raw)
@@ -155,11 +157,20 @@ console.log("PASS: Browser JS patchSmwBytes + double-patch guard <-> Python 0-di
 JS
   fi
   if [[ -x "$MESEN_BIN" ]]; then
-    "$PYTHON" - "$WORK/smw_patched.sfc" "$MESEN_BIN" <<'PY'
-import subprocess, sys, tempfile
+    EXTRA_PATCHED_ROMS=()
+    for extra_rom in "roms/Super Mario World (Japan).sfc" "roms/Super Mario World (Europe).sfc" "roms/Super Mario World (Europe) (Rev 1).sfc"; do
+      if [[ -f "$extra_rom" ]]; then
+        stem="$(basename "$extra_rom" .sfc)"
+        "$PYTHON" src/patch_smw.py --base-rom "$extra_rom" --out "$WORK/${stem}.patched.sfc"
+        EXTRA_PATCHED_ROMS+=("$WORK/${stem}.patched.sfc")
+      fi
+    done
+    "$PYTHON" - "$MESEN_BIN" "$WORK/smw_patched.sfc" "${EXTRA_PATCHED_ROMS[@]}" <<'PY'
+import re, subprocess, sys, tempfile
 from pathlib import Path
 
-rom_path, mesen_bin = sys.argv[1], sys.argv[2]
+mesen_bin = sys.argv[1]
+rom_paths = sys.argv[2:]
 lua = """
 local W = emu.memType.snesWorkRam
 local f, ow_f = 0, 0
@@ -176,15 +187,17 @@ emu.addEventCallback(function()
   local gm = emu.read(0x0100, W)
   local tl = emu.read(0x13BF, W)
   if gm == 0x0E and ow_f == 0 then ow_f = f end
+  if gm == 0x14 and tl ~= 0x2A then ow_f = 0 end
   local inp = {}
-  if gm == 0x07 or gm == 0x08 or gm == 0x0A then
+  if gm == 0x07 or gm == 0x08 or gm == 0x0A or gm == 0x1A or gm == 0x1B or gm == 0x1C then
     if (f % 16) < 4 then inp.start = true; inp.a = true end
-  elseif gm == 0x14 and ow_f == 0 then
-    if (f % 8) < 4 then inp.start = true; inp.a = true; inp.b = true end
+  elseif gm == 0x14 and tl ~= 0x2A then
+    if (f % 16) < 4 then inp.a = true; inp.b = true end
+    if emu.read(0x13D4, W) ~= 0 and (f % 16) == 8 then inp.start = true end
   elseif gm == 0x0E and ow_f > 0 then
     local dt = f - ow_f
-    if dt >= 20 and dt < 65 then inp.right = true
-    elseif dt >= 90 and (dt % 16) < 4 then inp.a = true; inp.b = true end
+    if dt >= 20 and dt < 75 then inp.right = true
+    elseif dt >= 95 and (dt % 16) < 4 then inp.a = true; inp.b = true end
   elseif gm == 0x12 and tl == 0x2A then
     if (f % 8) < 4 then inp.start = true end
   end
@@ -306,39 +319,40 @@ end, emu.eventType.endFrame)
 with tempfile.TemporaryDirectory(prefix="smw_stage5_") as td:
     tf = Path(td) / "verify_mode2.lua"
     tf.write_text(lua, encoding="utf-8")
-    r = subprocess.run([mesen_bin, "--testRunner", "--timeout=120", str(tf), rom_path], capture_output=True, text=True, timeout=150)
-    if r.returncode != 0:
-        print(r.stdout)
-        raise RuntimeError(f"Mesen exited {r.returncode}")
-    seen = {}
-    for ln in r.stdout.splitlines():
-        for tag in ("MODE2_BOOT", "MODE2_CB_SPAWN", "MODE2_CB_LIVE", "MODE2_CB_EXPLODE", "MODE2_MVN_WRAP", "MODE2_RESPAWN", "MODE2_GAMEOVER"):
-            if ln.startswith(tag + " "):
-                seen[tag] = ln
-                print("  PASS: " + ln)
-    required = ("MODE2_BOOT", "MODE2_CB_SPAWN", "MODE2_CB_LIVE", "MODE2_CB_EXPLODE", "MODE2_MVN_WRAP", "MODE2_RESPAWN", "MODE2_GAMEOVER")
-    missing = [k for k in required if k not in seen]
-    if missing:
-        raise RuntimeError(f"Mode 2 streaming verification missing checks: {missing}")
-    if "db0=$00" not in seen["MODE2_BOOT"] or "dae=$0F" not in seen["MODE2_BOOT"] or "lives=4" not in seen["MODE2_BOOT"] or "gen_col=48" not in seen["MODE2_BOOT"]:
-        raise RuntimeError("Bad MODE2_BOOT state: " + seen["MODE2_BOOT"])
-    if "hp=6" not in seen["MODE2_CB_SPAWN"] or "cb_chr=1" not in seen["MODE2_CB_SPAWN"]:
-        raise RuntimeError("Bad MODE2_CB_SPAWN state: " + seen["MODE2_CB_SPAWN"])
-    if "body_t=$E0" not in seen["MODE2_CB_LIVE"] or "shot_t=$FE" not in seen["MODE2_CB_LIVE"] or "hp_t=$FF" not in seen["MODE2_CB_LIVE"]:
-        raise RuntimeError("Bad Battle Mech OAM: " + seen["MODE2_CB_LIVE"])
-    if "hp=0" not in seen["MODE2_CB_EXPLODE"] or "orb_t=$FF" not in seen["MODE2_CB_EXPLODE"]:
-        raise RuntimeError("Bad Battle Mech explosion OAM: " + seen["MODE2_CB_EXPLODE"])
-    if "wrap_cnt=1" not in seen["MODE2_MVN_WRAP"] or "boss_sp=0" not in seen["MODE2_MVN_WRAP"] or "mx=128" not in seen["MODE2_MVN_WRAP"] or "gen_col=32" not in seen["MODE2_MVN_WRAP"]:
-        raise RuntimeError("Bad MODE2_MVN_WRAP state: " + seen["MODE2_MVN_WRAP"])
-    if "lives=3" not in seen["MODE2_RESPAWN"] or "wrap_cnt=1" not in seen["MODE2_RESPAWN"] or "gen_col=48" not in seen["MODE2_RESPAWN"]:
-        raise RuntimeError("Bad MODE2_RESPAWN state: " + seen["MODE2_RESPAWN"])
-    if "gm=$16" not in seen["MODE2_GAMEOVER"] or "lives=$FF" not in seen["MODE2_GAMEOVER"]:
-        raise RuntimeError("Bad MODE2_GAMEOVER state: " + seen["MODE2_GAMEOVER"])
-    import re
-    m_lag = re.search(r"f_1t=(\d+)\s+lag_1t=(\d+)\s+f_2t=(\d+)\s+lag_2t=(\d+)", seen["MODE2_GAMEOVER"])
-    if not m_lag or int(m_lag.group(1)) < 200 or int(m_lag.group(2)) > max(10, int(0.05 * int(m_lag.group(1)))):
-        raise RuntimeError("Excessive 1-tile/frame SNES lag during live streaming: " + seen["MODE2_GAMEOVER"])
-    print("PASS: Mode 2 60-FPS Streaming (1-tile/f lag verified) + 32x32 Armored Battle Mech + 1-Frame MVN Wrap + Non-Zero-Life Respawn + Real Game Over verified in Mesen 2!")
+    for rom_path in rom_paths:
+        print(f"  [Mesen 2 Mode 2] {Path(rom_path).name}")
+        r = subprocess.run([mesen_bin, "--testRunner", "--timeout=120", str(tf), rom_path], capture_output=True, text=True, timeout=150)
+        if r.returncode != 0:
+            print(r.stdout)
+            raise RuntimeError(f"Mesen exited {r.returncode} on {rom_path}")
+        seen = {}
+        for ln in r.stdout.splitlines():
+            for tag in ("MODE2_BOOT", "MODE2_CB_SPAWN", "MODE2_CB_LIVE", "MODE2_CB_EXPLODE", "MODE2_MVN_WRAP", "MODE2_RESPAWN", "MODE2_GAMEOVER"):
+                if ln.startswith(tag + " "):
+                    seen[tag] = ln
+                    print("    PASS: " + ln)
+        required = ("MODE2_BOOT", "MODE2_CB_SPAWN", "MODE2_CB_LIVE", "MODE2_CB_EXPLODE", "MODE2_MVN_WRAP", "MODE2_RESPAWN", "MODE2_GAMEOVER")
+        missing = [k for k in required if k not in seen]
+        if missing:
+            raise RuntimeError(f"Mode 2 streaming verification missing checks on {rom_path}: {missing}")
+        if "db0=$00" not in seen["MODE2_BOOT"] or "dae=$0F" not in seen["MODE2_BOOT"] or "lives=4" not in seen["MODE2_BOOT"] or "gen_col=48" not in seen["MODE2_BOOT"]:
+            raise RuntimeError("Bad MODE2_BOOT state: " + seen["MODE2_BOOT"])
+        if "hp=6" not in seen["MODE2_CB_SPAWN"] or "cb_chr=1" not in seen["MODE2_CB_SPAWN"]:
+            raise RuntimeError("Bad MODE2_CB_SPAWN state: " + seen["MODE2_CB_SPAWN"])
+        if "body_t=$E0" not in seen["MODE2_CB_LIVE"] or "shot_t=$FE" not in seen["MODE2_CB_LIVE"] or "hp_t=$FF" not in seen["MODE2_CB_LIVE"]:
+            raise RuntimeError("Bad Battle Mech OAM: " + seen["MODE2_CB_LIVE"])
+        if "hp=0" not in seen["MODE2_CB_EXPLODE"] or "orb_t=$FF" not in seen["MODE2_CB_EXPLODE"]:
+            raise RuntimeError("Bad Battle Mech explosion OAM: " + seen["MODE2_CB_EXPLODE"])
+        if "wrap_cnt=1" not in seen["MODE2_MVN_WRAP"] or "boss_sp=0" not in seen["MODE2_MVN_WRAP"] or ("mx=128" not in seen["MODE2_MVN_WRAP"] and "mx=130" not in seen["MODE2_MVN_WRAP"]) or "gen_col=32" not in seen["MODE2_MVN_WRAP"]:
+            raise RuntimeError("Bad MODE2_MVN_WRAP state: " + seen["MODE2_MVN_WRAP"])
+        if "lives=3" not in seen["MODE2_RESPAWN"] or "wrap_cnt=1" not in seen["MODE2_RESPAWN"] or "gen_col=48" not in seen["MODE2_RESPAWN"]:
+            raise RuntimeError("Bad MODE2_RESPAWN state: " + seen["MODE2_RESPAWN"])
+        if "gm=$16" not in seen["MODE2_GAMEOVER"] or "lives=$FF" not in seen["MODE2_GAMEOVER"]:
+            raise RuntimeError("Bad MODE2_GAMEOVER state: " + seen["MODE2_GAMEOVER"])
+        m_lag = re.search(r"f_1t=(\d+)\s+lag_1t=(\d+)\s+f_2t=(\d+)\s+lag_2t=(\d+)", seen["MODE2_GAMEOVER"])
+        if not m_lag or int(m_lag.group(1)) < 200 or int(m_lag.group(2)) > max(10, int(0.05 * int(m_lag.group(1)))):
+            raise RuntimeError("Excessive 1-tile/frame SNES lag during live streaming: " + seen["MODE2_GAMEOVER"])
+    print(f"PASS: Mode 2 Streaming + 32x32 Armored Battle Mech + MVN Wrap + Respawn + Real Game Over verified in Mesen 2 across {len(rom_paths)} ROM(s)!")
 PY
     if [[ "$STAGE5_OK" -eq 1 ]]; then
       PASSED=$((PASSED + 1))

@@ -204,7 +204,7 @@ def build_site(out_dir: Path) -> None:
     exhibit_html = f"""
 <div class="video-cta">
   <div>
-    <div class="video-cta-kicker">LIVE 1990 HARDWARE CAPTURE · ZERO NINTENDO ASSETS HOSTED HERE</div>
+    <div class="video-cta-kicker">LIVE MESEN 2 CAPTURE (CYCLE-ACCURATE SNES) · ZERO NINTENDO ASSETS HOSTED HERE</div>
     <div class="video-cta-title">Watch the 80s Live Mesen 2 Run on X</div>
     <div class="video-cta-sub">Unmodified USA ROM → Yoshi's Island 2 ACE Glitch (<code>$00:4A15</code>) → 60-FPS Streaming → 32×32 Armored Battle Mech → 1-Frame <code>MVN</code> Wrap.</div>
   </div>
@@ -305,11 +305,11 @@ def build_site(out_dir: Path) -> None:
     <text x="390" y="156" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11.5" font-weight="700" fill="#713f12">1-Frame 65C816 MVN: Copy Scr 12..15 → 0..3 (-3,072 px)</text>
     <!-- Bottom pills -->
     <rect x="24" y="182" width="232" height="30" rx="6" fill="#ffffff" stroke="#cfe0f2"/>
-    <text x="140" y="201" text-anchor="middle" font-size="11.5" fill="#0f1c2e"><strong>0 Black Frames</strong> · Audio Unbroken</text>
+    <text x="140" y="201" text-anchor="middle" font-size="11.5" fill="#0f1c2e"><tspan font-weight="700">0 Black Frames</tspan> · Audio Unbroken</text>
     <rect x="274" y="182" width="232" height="30" rx="6" fill="#ffffff" stroke="#cfe0f2"/>
-    <text x="390" y="201" text-anchor="middle" font-size="11.5" fill="#0f1c2e"><strong>Live NMI CGRAM</strong> ($7E:0682 Biome)</text>
+    <text x="390" y="201" text-anchor="middle" font-size="11.5" fill="#0f1c2e"><tspan font-weight="700">Live NMI CGRAM</tspan> ($7E:0682 Biome)</text>
     <rect x="524" y="182" width="232" height="30" rx="6" fill="#ffffff" stroke="#cfe0f2"/>
-    <text x="640" y="201" text-anchor="middle" font-size="11.5" fill="#0f1c2e"><strong>Timer → 400</strong> · HUD Lap +1</text>
+    <text x="640" y="201" text-anchor="middle" font-size="11.5" fill="#0f1c2e"><tspan font-weight="700">Timer → 400</tspan> · HUD Lap +1</text>
   </svg>
   <figcaption><strong>Fig. 03 — Zero-Pause 12-Screen Ring Buffer.</strong> Because 12 screens (<code>3,072 px</code>) is an exact multiple of the SNES <code>512 px</code> BG1 tilemap width, a single <code>MVN</code> shift loops Lap <code>N → N+1</code> without resetting music or scrolling.</figcaption>
 </figure>
@@ -338,7 +338,7 @@ def build_site(out_dir: Path) -> None:
     <text x="698" y="90" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" fill="#5b21b6">$7F:B200..BBFF</text>
     <!-- VBlank Upload Strip -->
     <rect x="20" y="122" width="740" height="72" rx="8" fill="#0f1c2e" stroke="#334155" stroke-width="2"/>
-    <text x="36" y="146" font-family="ui-monospace,Menlo,monospace" font-size="11.5" font-weight="700" fill="#facc15">STATICALLY VERIFIED NMI/IRQ-SAFE UPLOAD (sub_cb_upload_chr):</text>
+    <text x="36" y="146" font-family="ui-monospace,Menlo,monospace" font-size="11.5" font-weight="700" fill="#facc15">BYTE-CHECKED NMI/IRQ-SAFE UPLOAD (sub_cb_upload_chr):</text>
     <text x="36" y="168" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#e2e8f0">1. Wait VBlank (D=$0000)  →  2. PHP; SEI; STZ $4200  →  3. PHD; PEA $2100; PLD (Forced Blank)</text>
     <text x="36" y="185" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#86efac">4. 18× 3bpp→4bpp VRAM ($E0..$FF) + OBJ Pal 6 ($E0)  →  5. Restore INIDISP; PLD; LDA $4210; $A1→$4200; PLP</text>
   </svg>

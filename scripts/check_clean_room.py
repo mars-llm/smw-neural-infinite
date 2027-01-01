@@ -22,9 +22,12 @@ from pathlib import Path
 
 FORBIDDEN_SHA1 = {
     "6b47bb75d16514b6a476aa0c73a683a2a4c18765": "Super Mario World (USA) Rev 0 SNES ROM",
-    "c05817c5b7df2fbfe631563e0b37237156a8f6b6": "Super Mario World (Japan) Rev 0 SNES ROM",
-    "34452b738282064d68582623b9d7267f1519363d": "Super Mario World (Europe) Rev 0 SNES ROM",
-    "b1d6574c078772e96f9d29c82665868621c37218": "Super Mario World (Europe) Rev 1 SNES ROM",
+    "f977afabf24ed269d86366209a460450bbc37e76": "Super Mario World (Japan) Rev 0 SNES ROM",
+    "56265120a74b55260ff7cacc00da1f21cbcb64f4": "Super Mario World (Europe) PAL Rev 0 SNES ROM",
+    "46bf36be1c3a2ce9de7581323370bd2d891ad5a1": "Super Mario World (Europe) PAL Rev 1 SNES ROM",
+    "c05817c5b7df2fbfe631563e0b37237156a8f6b6": "Super Mario World (Japan) alt dump",
+    "34452b738282064d68582623b9d7267f1519363d": "Super Mario World (Europe) alt dump",
+    "b1d6574c078772e96f9d29c82665868621c37218": "Super Mario World (Europe) Rev 1 alt dump",
 }
 FORBIDDEN_CRC32_EXACT_SIZE = {
     (524288, 0xB19ED489): "Super Mario World (USA) 512 KiB LoROM",

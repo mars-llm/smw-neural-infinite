@@ -59,7 +59,7 @@ All four generators produce 32 full 12-screen stages (`384` screens = `61,440` t
 
 - **Exact 16-col screen overlap vs. all 140 training stages:** **`0/384`** aligned (`0.0%`), **`0/384`** stride-1 sliding window (`0.0%`).
 - **Nearest-neighbor Hamming distance vs. training corpus:** **`15.07%`** mean (`24.1/160` tiles; min `6.25%`).
-- **65C816 real-time streaming cost:** `~155k` master clocks/tile (`~43.5%` of a `357,368`-mclk 60-Hz NTSC frame at `1` tile/frame, derived from `74.6M` mclk / `480`-tile boot; `1/400` = `0.2%` lagged frames measured live in Mesen 2 during 1-tile/frame streaming), `5,500 B` total WRAM footprint (`$7F:9A7C..$7F:AFF7`, `8 B` spare before `$7F:B000`).
+- **65C816 real-time streaming cost:** `~155k` master clocks/tile (`~43.5%` of a `357,368`-mclk 60-Hz NTSC frame at `1` tile/frame, derived from `74.6M` mclk / `480`-tile boot; live Mesen 2 Stage-5 steady-state `1`-tile/frame lag: **`6/454` (`1.3%`) = `98.7%` 60 FPS** on USA, **`10/445` (`2.2%`)** on JP, **`5/564` (`0.9%`)** on PAL Rev 0, **`4/468` (`0.9%`)** on PAL Rev 1; during `2`-tile/frame catch-up bursts when Mario sprints within 24 cols of `ST_GEN_COL`, `2 × 43.5%` + SMW logic causes `37.8%–50.0%` lag frames — see full unedited `MODE2_GAMEOVER` lines below), `5,500 B` total WRAM footprint (`$7F:9A7C..$7F:AFF7`, `8 B` spare before `$7F:B000`). The `MVN` ring-buffer wrap frame itself takes ~`1.5–1.6` frames of CPU time (one single-frame slowdown with `0` black frames and unbroken audio).
 
 ## 3. Four Independent Post-ACE Glitch Runs (All 4 Biomes, Unmodified 1990 USA ROM)
 
@@ -96,11 +96,15 @@ Every single pair differs by **`30.3%–34.4%`** in neural tile topology and **`
 
 1. **Physical SNES-001 Hardware:** All live execution, PPU captures, and cycle counts were measured in cycle-accurate **Mesen 2 SNES**. Testing on a physical 1990 SNES-001 console has not yet been performed.
 2. **Mesen 2 Lua Bridge at `PC = $00:4A15` (Mode 1 & Showcase):** Pure controller inputs (`data/smw_ace_prefix.r16m`) trigger the real Yoshi's Island 2 sprite glitch (`PC = $00:4A15`) on an unmodified USA Rev 0 ROM; Mesen Lua bridges the `5,500 B` streaming engine into WRAM (`$7F:9A7C`) and hooks `GM $12`/`GM $0B`/`$00:8075`. Mode 2 (`smw_neural_infinite.sfc`) runs natively with zero Lua.
-3. **Target Regions & Multi-Region Live Verification (All 4 Official ROMs):** Mode 1 (`--ace`) targets **SMW USA Rev 0** (`6b47bb75d16514b6a476aa0c73a683a2a4c18765`, USA ACE timing). Mode 2 (`src/patch_smw.py` & `web/smw_neural_core.js`, `0`-diff bit-exact parity) is **live-verified in Mesen 2 (`7/7` checks passing: `BOOT`, `CB_SPAWN`, `CB_LIVE`, `CB_EXPLODE`, `MVN_WRAP`, `RESPAWN`, `GAMEOVER`) across all 4 official SMW releases**:
-   - **USA (NTSC-U) Rev 0** (`6b47bb75d16514b6a476aa0c73a683a2a4c18765`): `512 KiB` LoROM (`$0F:F110` / `$0E:F974`, `tramp@$FF98`, `f_1t=454, lag_1t=6` = `98.7%` 60 FPS)
-   - **Japan (NTSC-J) Rev 0** (`f977afabf24ed269d86366209a460450bbc37e76`): `512 KiB` LoROM (`KillMario` dynamically retargeted to `$00:F5A6`, `f_1t=445, lag_1t=10` = `97.8%` 60 FPS)
-   - **Europe (PAL) Rev 0** (`56265120a74b55260ff7cacc00da1f21cbcb64f4`): auto-expanded `1 MiB` LoROM (`$10:8000` / `$10:9000`, 16-B Bank `$00` tramp `@$FA10`, `KillMario` → `$00:F5F6`, `f_1t=564, lag_1t=5` = `99.1%` 50 FPS)
-   - **Europe (PAL) Rev 1** (`46bf36be1c3a2ce9de7581323370bd2d891ad5a1`): auto-expanded `1 MiB` LoROM (`$10:8000` / `$10:9000`, 16-B Bank `$00` tramp `@$FA10`, `KillMario` → `$00:F5F6`, `f_1t=468, lag_1t=4` = `99.1%` 50 FPS)
+3. **Target Regions & Multi-Region Live Verification (All 4 Official ROMs — Full Unedited `MODE2_GAMEOVER` Output):** Mode 1 (`--ace`) targets **SMW USA Rev 0** (`6b47bb75d16514b6a476aa0c73a683a2a4c18765`, USA ACE timing). Mode 2 (`src/patch_smw.py` & `web/smw_neural_core.js`, `0`-diff bit-exact parity) is **live-verified in Mesen 2 (`7/7` checks passing: `BOOT`, `CB_SPAWN`, `CB_LIVE`, `CB_EXPLODE`, `MVN_WRAP`, `RESPAWN`, `GAMEOVER`) across all 4 official SMW releases**, reporting both steady-state 1-tile/frame (`f_1t`/`lag_1t`) AND 2-tile/frame catch-up (`f_2t`/`lag_2t`) counters verbatim:
+   - **USA (NTSC-U) Rev 0** (`6b47bb75d16514b6a476aa0c73a683a2a4c18765`, `512 KiB`, `$0F:F110`/`$0E:F974`, `tramp@$FF98`):
+     `MODE2_GAMEOVER gm=$16 lives=$FF max_gen_col=239 f_1t=454 lag_1t=6 f_2t=1338 lag_2t=669` (`1.3%` 1-tile lag / `50.0%` 2-tile catch-up lag)
+   - **Japan (NTSC-J) Rev 0** (`f977afabf24ed269d86366209a460450bbc37e76`, `512 KiB`, `KillMario` → `$00:F5A6`):
+     `MODE2_GAMEOVER gm=$16 lives=$FF max_gen_col=223 f_1t=445 lag_1t=10 f_2t=1348 lag_2t=672` (`2.2%` 1-tile lag / `49.9%` 2-tile catch-up lag)
+   - **Europe (PAL) Rev 0** (`56265120a74b55260ff7cacc00da1f21cbcb64f4`, auto-expanded `1 MiB` Bank `$10`, 16-B tramp `@$FA10`, `KillMario` → `$00:F5F6`):
+     `MODE2_GAMEOVER gm=$16 lives=$FF max_gen_col=224 f_1t=564 lag_1t=5 f_2t=984 lag_2t=372` (`0.9%` 1-tile lag / `37.8%` 2-tile catch-up lag)
+   - **Europe (PAL) Rev 1** (`46bf36be1c3a2ce9de7581323370bd2d891ad5a1`, auto-expanded `1 MiB` Bank `$10`, 16-B tramp `@$FA10`, `KillMario` → `$00:F5F6`):
+     `MODE2_GAMEOVER gm=$16 lives=$FF max_gen_col=237 f_1t=468 lag_1t=4 f_2t=1213 lag_2t=553` (`0.9%` 1-tile lag / `45.6%` 2-tile catch-up lag)
 4. **Browser Patcher vs. Opt-In CDN Snes9x WASM:** On page load, `web/index.html` enforces a strict CSP and makes zero third-party requests. Clicking *Play in Browser* opts into loading SHA-384 SRI-pinned `nostalgist@0.17.1` from `cdn.jsdelivr.net` (which fetches Snes9x WASM).
 
 ## 6. One-Command Reproduction
