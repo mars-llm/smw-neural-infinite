@@ -79,6 +79,7 @@ def markdown_to_article_html(md_text: str) -> tuple[str, str, str]:
     i = start_idx
     n = len(lines)
     inserted_exhibit = False
+    sec_count = 0
 
     while i < n:
         ln = lines[i]
@@ -109,7 +110,15 @@ def markdown_to_article_html(md_text: str) -> tuple[str, str, str]:
             if not inserted_exhibit:
                 out.append("<!--EXHIBIT_SLOT-->")
                 inserted_exhibit = True
-            out.append(f"<h2>{render_inline(stripped[3:].strip())}</h2>")
+            sec_count += 1
+            h2_txt = stripped[3:].strip()
+            out.append(f"<h2>{render_inline(h2_txt)}</h2>")
+            if h2_txt.startswith("2. "):
+                out.append("<!--FIG02_SLOT-->")
+            elif h2_txt.startswith("3. "):
+                out.append("<!--FIG03_SLOT-->")
+            elif h2_txt.startswith("4. "):
+                out.append("<!--FIG04_SLOT-->")
             i += 1
             continue
         if stripped.startswith("### "):
@@ -193,6 +202,15 @@ def build_site(out_dir: Path) -> None:
     v_embed = sha256_short(app_out / "index.html")
 
     exhibit_html = f"""
+<div class="video-cta">
+  <div>
+    <div class="video-cta-kicker">LIVE 1990 HARDWARE CAPTURE · ZERO NINTENDO ASSETS HOSTED HERE</div>
+    <div class="video-cta-title">Watch the 80s Live Mesen 2 Run on X</div>
+    <div class="video-cta-sub">Unmodified USA ROM → Yoshi's Island 2 ACE Glitch (<code>$00:4A15</code>) → 60-FPS Streaming → 32×32 Armored Battle Mech → 1-Frame <code>MVN</code> Wrap.</div>
+  </div>
+  <a class="video-cta-btn" href="https://x.com/Marsmensch" target="_blank" rel="noopener">Watch on X ↗</a>
+</div>
+
 <figure class="exhibit" id="interactive-exhibit">
   <div class="exhibit-frame">
     <iframe
@@ -214,7 +232,124 @@ def build_site(out_dir: Path) -> None:
 </figure>
 """.strip()
 
+    fig02_html = """
+<figure class="diagram-fig">
+  <svg viewBox="0 0 780 235" role="img" aria-label="658-Byte Causal Per-Tile MLP Architecture on 65C816">
+    <rect x="0" y="0" width="780" height="235" rx="12" fill="#f8fbff" stroke="#cfe0f2" stroke-width="2"/>
+    <text x="20" y="28" font-family="ui-monospace,Menlo,monospace" font-size="12" font-weight="700" fill="#1d4ed8">FIG. 02 · 658-BYTE CAUSAL PER-TILE MLP (16 → 24 RELU → 10, 624 MACS/TILE)</text>
+    <!-- Input box -->
+    <rect x="20" y="48" width="165" height="156" rx="10" fill="#e0f2fe" stroke="#1d4ed8" stroke-width="2"/>
+    <text x="102" y="72" text-anchor="middle" font-size="13" font-weight="700" fill="#0f1c2e">16 Binary Features</text>
+    <text x="32" y="96" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#1e3a5f">• below / left / diag</text>
+    <text x="32" y="116" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#1e3a5f">• left_floor support</text>
+    <text x="32" y="136" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#1e3a5f">• row height (0..9)</text>
+    <text x="32" y="156" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#1e3a5f">• 4-bit LFSR ($B400)</text>
+    <text x="32" y="176" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#15803d" font-weight="700">0 column templates</text>
+    <!-- Arrow 1 -->
+    <line x1="185" y1="126" x2="218" y2="126" stroke="#1d4ed8" stroke-width="2.5"/>
+    <polygon points="218,120 228,126 218,132" fill="#1d4ed8"/>
+    <!-- Layer 1 -->
+    <rect x="230" y="48" width="165" height="156" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+    <text x="312" y="72" text-anchor="middle" font-size="13" font-weight="700" fill="#0f1c2e">Layer 1 (408 B)</text>
+    <text x="312" y="92" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#14532d">16 × 24 INT7 + bias</text>
+    <rect x="246" y="106" width="133" height="44" rx="6" fill="#ffffff" stroke="#86efac"/>
+    <text x="312" y="124" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="700" fill="#15803d">0 Multiplies</text>
+    <text x="312" y="140" text-anchor="middle" font-size="10.5" fill="#3b5169">i-outer zero-skip ADC</text>
+    <text x="312" y="176" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="700" fill="#0f1c2e">→ 24 ReLU [0..15]</text>
+    <!-- Arrow 2 -->
+    <line x1="395" y1="126" x2="428" y2="126" stroke="#15803d" stroke-width="2.5"/>
+    <polygon points="428,120 438,126 428,132" fill="#15803d"/>
+    <!-- Layer 2 -->
+    <rect x="440" y="48" width="165" height="156" rx="10" fill="#fef9c3" stroke="#ca8a04" stroke-width="2"/>
+    <text x="522" y="72" text-anchor="middle" font-size="13" font-weight="700" fill="#0f1c2e">Layer 2 (250 B)</text>
+    <text x="522" y="92" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#713f12">24 × 10 INT5 + bias</text>
+    <rect x="456" y="106" width="133" height="44" rx="6" fill="#ffffff" stroke="#fde047"/>
+    <text x="522" y="124" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="700" fill="#a16207">Ricoh 5A22 8×8 HW</text>
+    <text x="522" y="140" text-anchor="middle" font-size="10.5" fill="#3b5169">$4202/$4203 (D=$0000)</text>
+    <text x="522" y="176" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" font-weight="700" fill="#0f1c2e">→ Argmax 10 Classes</text>
+    <!-- Arrow 3 -->
+    <line x1="605" y1="126" x2="634" y2="126" stroke="#ca8a04" stroke-width="2.5"/>
+    <polygon points="634,120 644,126 634,132" fill="#ca8a04"/>
+    <!-- Guardrail + Map16 -->
+    <rect x="646" y="48" width="114" height="156" rx="10" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+    <text x="703" y="72" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f1c2e">Guardrail</text>
+    <text x="703" y="94" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" fill="#991b1b">4.48% edits</text>
+    <text x="703" y="114" text-anchor="middle" font-size="10.5" fill="#3b5169">2-col max pit</text>
+    <text x="703" y="132" text-anchor="middle" font-size="10.5" fill="#3b5169">pipe pairing</text>
+    <text x="703" y="150" text-anchor="middle" font-size="10.5" fill="#3b5169">solid hills</text>
+    <text x="703" y="178" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" font-weight="700" fill="#0f1c2e">→ Map16 RAM</text>
+  </svg>
+  <figcaption><strong>Fig. 02 — Causal 658-Byte Integer MLP.</strong> Every tile is predicted from its local causal neighborhood and 4-bit LFSR latents, keeping Direct Page at <code>D = $0000</code> so SMW's NMI and IRQ handlers run untouched.</figcaption>
+</figure>
+""".strip()
+
+    fig03_html = """
+<figure class="diagram-fig">
+  <svg viewBox="0 0 780 230" role="img" aria-label="60-FPS Streaming and 1-Frame MVN Ring-Buffer Wrap">
+    <rect x="0" y="0" width="780" height="230" rx="12" fill="#f8fbff" stroke="#cfe0f2" stroke-width="2"/>
+    <text x="20" y="28" font-family="ui-monospace,Menlo,monospace" font-size="12" font-weight="700" fill="#15803d">FIG. 03 · 60-FPS STREAMING &amp; 1-FRAME MVN RING-BUFFER WRAP (3,072 PX = 6 × 512 PX BG1)</text>
+    <!-- 16-screen bar -->
+    <rect x="24" y="56" width="460" height="58" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+    <text x="254" y="80" text-anchor="middle" font-size="13" font-weight="700" fill="#14532d">Screens 0..10 — Live Neural Gameplay (176 cols)</text>
+    <text x="254" y="100" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#166534">1 tile/frame (~43.5% frame, 98.7% full 60 FPS) forged 44 cols ahead</text>
+    <rect x="488" y="56" width="96" height="58" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+    <text x="536" y="80" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">Screen 11</text>
+    <text x="536" y="100" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" fill="#991b1b">Boss Arena</text>
+    <rect x="588" y="56" width="168" height="58" rx="8" fill="#e0f2fe" stroke="#1d4ed8" stroke-width="2"/>
+    <text x="672" y="80" text-anchor="middle" font-size="12" font-weight="700" fill="#1e3a8a">Screens 12..15</text>
+    <text x="672" y="100" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" fill="#1d4ed8">Lap N+1 Buffer (64 cols)</text>
+    <!-- Wrap arrow underneath -->
+    <path d="M 672 118 L 672 152 L 106 152 L 106 122" fill="none" stroke="#ca8a04" stroke-width="3"/>
+    <polygon points="100,126 106,115 112,126" fill="#ca8a04"/>
+    <rect x="206" y="136" width="368" height="32" rx="7" fill="#fef9c3" stroke="#ca8a04" stroke-width="2"/>
+    <text x="390" y="156" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="11.5" font-weight="700" fill="#713f12">1-Frame 65C816 MVN: Copy Scr 12..15 → 0..3 (-3,072 px)</text>
+    <!-- Bottom pills -->
+    <rect x="24" y="182" width="232" height="30" rx="6" fill="#ffffff" stroke="#cfe0f2"/>
+    <text x="140" y="201" text-anchor="middle" font-size="11.5" fill="#0f1c2e"><strong>0 Black Frames</strong> · Audio Unbroken</text>
+    <rect x="274" y="182" width="232" height="30" rx="6" fill="#ffffff" stroke="#cfe0f2"/>
+    <text x="390" y="201" text-anchor="middle" font-size="11.5" fill="#0f1c2e"><strong>Live NMI CGRAM</strong> ($7E:0682 Biome)</text>
+    <rect x="524" y="182" width="232" height="30" rx="6" fill="#ffffff" stroke="#cfe0f2"/>
+    <text x="640" y="201" text-anchor="middle" font-size="11.5" fill="#0f1c2e"><strong>Timer → 400</strong> · HUD Lap +1</text>
+  </svg>
+  <figcaption><strong>Fig. 03 — Zero-Pause 12-Screen Ring Buffer.</strong> Because 12 screens (<code>3,072 px</code>) is an exact multiple of the SNES <code>512 px</code> BG1 tilemap width, a single <code>MVN</code> shift loops Lap <code>N → N+1</code> without resetting music or scrolling.</figcaption>
+</figure>
+""".strip()
+
+    fig04_html = """
+<figure class="diagram-fig">
+  <svg viewBox="0 0 780 215" role="img" aria-label="SNES WRAM Memory Map and 448-Byte Battle Mech Upload">
+    <rect x="0" y="0" width="780" height="215" rx="12" fill="#f8fbff" stroke="#cfe0f2" stroke-width="2"/>
+    <text x="20" y="28" font-family="ui-monospace,Menlo,monospace" font-size="12" font-weight="700" fill="#dc2626">FIG. 04 · 5,500-BYTE WRAM LAYOUT ($7F:9A7C) &amp; NMI-SAFE 448 B BATTLE MECH UPLOAD</text>
+    <!-- WRAM bar -->
+    <rect x="20" y="48" width="250" height="54" rx="6" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+    <text x="145" y="71" text-anchor="middle" font-size="12" font-weight="700" fill="#14532d">65C816 Code (3,824 B)</text>
+    <text x="145" y="90" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" fill="#166534">$7F:9A7C · 16 B Bank-$0E spare</text>
+    <rect x="276" y="48" width="120" height="54" rx="6" fill="#fef9c3" stroke="#ca8a04" stroke-width="2"/>
+    <text x="336" y="71" text-anchor="middle" font-size="12" font-weight="700" fill="#713f12">658 B MLP</text>
+    <text x="336" y="90" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" fill="#854d0e">+ LUTs (1,228 B)</text>
+    <rect x="402" y="48" width="118" height="54" rx="6" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+    <text x="461" y="71" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">Battle Mech</text>
+    <text x="461" y="90" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" fill="#991b1b">448 B (3bpp+Pal)</text>
+    <rect x="526" y="48" width="104" height="54" rx="6" fill="#e0f2fe" stroke="#1d4ed8" stroke-width="2"/>
+    <text x="578" y="71" text-anchor="middle" font-size="12" font-weight="700" fill="#1e3a8a">State (8 B gap)</text>
+    <text x="578" y="90" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" fill="#1d4ed8">$7F:B000..B0CF</text>
+    <rect x="636" y="48" width="124" height="54" rx="6" fill="#ede9fe" stroke="#6d28d9" stroke-width="2"/>
+    <text x="698" y="71" text-anchor="middle" font-size="12" font-weight="700" fill="#4c1d95">ST_GRID (2.5 KiB)</text>
+    <text x="698" y="90" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10.5" fill="#5b21b6">$7F:B200..BBFF</text>
+    <!-- VBlank Upload Strip -->
+    <rect x="20" y="122" width="740" height="72" rx="8" fill="#0f1c2e" stroke="#334155" stroke-width="2"/>
+    <text x="36" y="146" font-family="ui-monospace,Menlo,monospace" font-size="11.5" font-weight="700" fill="#facc15">STATICALLY VERIFIED NMI/IRQ-SAFE UPLOAD (sub_cb_upload_chr):</text>
+    <text x="36" y="168" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#e2e8f0">1. Wait VBlank (D=$0000)  →  2. PHP; SEI; STZ $4200  →  3. PHD; PEA $2100; PLD (Forced Blank)</text>
+    <text x="36" y="185" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#86efac">4. 18× 3bpp→4bpp VRAM ($E0..$FF) + OBJ Pal 6 ($E0)  →  5. Restore INIDISP; PLD; LDA $4210; $A1→$4200; PLP</text>
+  </svg>
+  <figcaption><strong>Fig. 04 — Untouched WRAM Footprint &amp; Verified Forced-Blank Upload.</strong> Stage 3 statically asserts on raw assembled bytes that Direct Page <code>D = $2100</code> executes strictly inside masked NMI/IRQ forced blank.</figcaption>
+</figure>
+""".strip()
+
     body_html = body_html.replace("<!--EXHIBIT_SLOT-->", exhibit_html, 1)
+    body_html = body_html.replace("<!--FIG02_SLOT-->", fig02_html, 1)
+    body_html = body_html.replace("<!--FIG03_SLOT-->", fig03_html, 1)
+    body_html = body_html.replace("<!--FIG04_SLOT-->", fig04_html, 1)
 
     page_html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -405,6 +540,75 @@ def build_site(out_dir: Path) -> None:
       line-height: 1.5;
       color: var(--muted);
       background: var(--surface);
+    }}
+    .video-cta {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin: 24px 0 22px;
+      padding: 16px 20px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #0f1c2e 0%, #1b365d 100%);
+      border: 2px solid var(--gold);
+      color: #f8fbff;
+      box-shadow: 0 8px 22px rgba(15, 28, 46, 0.14);
+    }}
+    .video-cta-kicker {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #fde047;
+      margin-bottom: 4px;
+    }}
+    .video-cta-title {{
+      font-size: 1.08rem;
+      font-weight: 800;
+      margin-bottom: 3px;
+    }}
+    .video-cta-sub {{
+      font-size: 13.5px;
+      color: #cfe4ff;
+      line-height: 1.45;
+    }}
+    .video-cta-sub code {{
+      background: rgba(255, 255, 255, 0.12);
+      color: #fef08a;
+      border-color: rgba(255, 255, 255, 0.22);
+    }}
+    .video-cta-btn {{
+      display: inline-block;
+      padding: 10px 18px;
+      border-radius: 9px;
+      background: #facc15;
+      color: #0f1c2e;
+      font-weight: 800;
+      font-size: 14px;
+      text-decoration: none;
+      white-space: nowrap;
+      border: 2px solid #0f1c2e;
+    }}
+    .video-cta-btn:hover {{ background: #fde047; }}
+    .diagram-fig {{
+      margin: 22px 0 26px;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px 10px;
+      box-shadow: 0 4px 14px rgba(15, 28, 46, 0.05);
+    }}
+    .diagram-fig svg {{
+      width: 100%;
+      height: auto;
+      display: block;
+    }}
+    .diagram-fig figcaption {{
+      margin-top: 10px;
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: var(--muted);
     }}
     .table-wrap {{
       width: 100%;
