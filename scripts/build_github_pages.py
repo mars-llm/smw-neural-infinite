@@ -220,13 +220,20 @@ def build_site(out_dir: Path, force: bool = False) -> None:
 
     exhibit_html = f"""
 <div class="video-cta">
-  <div>
-    <div class="video-cta-kicker">LIVE MESEN 2 CAPTURE (CYCLE-ACCURATE SNES) · ZERO NINTENDO ASSETS HOSTED HERE</div>
-    <div class="video-cta-title">Watch the 80s Live Mesen 2 Run on X</div>
-    <div class="video-cta-sub">Unmodified USA ROM → Yoshi's Island 2 ACE Glitch (<code>$00:4A15</code>) → Live Streaming → 32×32 Armored Battle Mech → <code>MVN</code> Wrap.</div>
+  <div class="video-cta-head">
+    <div>
+      <div class="video-cta-kicker">LIVE MESEN 2 CAPTURE (EMBEDDED FROM X · ZERO NINTENDO ASSETS HOSTED IN GIT)</div>
+      <div class="video-cta-title">80s Live Mesen 2 Gameplay Run: Glitch, Endless Levels, 32×32 Battle Mech &amp; MVN Wrap</div>
+    </div>
+    <a class="video-cta-btn" href="https://x.com/Marsmensch/status/2138826169449697674" target="_blank" rel="noopener">Open on X ↗</a>
   </div>
-  <a class="video-cta-btn" href="https://x.com/Marsmensch/status/2138826169449697674" target="_blank" rel="noopener">Watch on X ↗</a>
+  <div class="x-embed-wrap">
+    <blockquote class="twitter-tweet" data-theme="dark" data-dnt="true" data-align="center">
+      <p lang="en" dir="ltr">I tricked an unmodified 1990 Super Mario World ROM with a Yoshi's Island 2 glitch and snuck a 658 byte neural network into SNES RAM.<br><br>Now Mario can never finish the level. Endless stages, a Battle Mech boss every 12 screens, real Game Over.</p>&mdash; Marsmensch (@Marsmensch) <a href="https://twitter.com/Marsmensch/status/2138826169449697674">Watch the 80s live Mesen 2 video on X</a>
+    </blockquote>
+  </div>
 </div>
+<script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>
 
 <figure class="exhibit" id="interactive-exhibit">
   <div class="exhibit-frame">
@@ -373,7 +380,7 @@ def build_site(out_dir: Path, force: bool = False) -> None:
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://platform.twitter.com; style-src 'self' 'unsafe-inline' https://platform.twitter.com; img-src 'self' data: https://pbs.twimg.com https://abs.twimg.com https://syndication.twitter.com; frame-src 'self' https://platform.twitter.com https://syndication.twitter.com https://x.com https://twitter.com; object-src 'none'; base-uri 'self'; form-action 'none';" />
   <title>{html.escape(re.sub(r"\*+", "", title))} · SMW Neural Infinite</title>
   <meta name="description" content="{html.escape(subtitle)}" />
   <style>
@@ -559,18 +566,41 @@ def build_site(out_dir: Path, force: bool = False) -> None:
       background: var(--surface);
     }}
     .video-cta {{
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 16px;
-      flex-wrap: wrap;
-      margin: 24px 0 22px;
-      padding: 16px 20px;
-      border-radius: 12px;
+      margin: 24px 0 26px;
+      padding: 18px 20px;
+      border-radius: 14px;
       background: linear-gradient(135deg, #0f1c2e 0%, #1b365d 100%);
       border: 2px solid var(--gold);
       color: #f8fbff;
-      box-shadow: 0 8px 22px rgba(15, 28, 46, 0.14);
+      box-shadow: 0 10px 26px rgba(15, 28, 46, 0.16);
+    }}
+    .video-cta-head {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }}
+    .x-embed-wrap {{
+      display: flex;
+      justify-content: center;
+      min-height: 180px;
+    }}
+    .x-embed-wrap blockquote.twitter-tweet {{
+      margin: 0 auto;
+      padding: 14px 16px;
+      max-width: 550px;
+      border-radius: 10px;
+      background: rgba(15, 28, 46, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #e2e8f0;
+      font-size: 14px;
+      line-height: 1.5;
+    }}
+    .x-embed-wrap blockquote.twitter-tweet a {{
+      color: #fde047;
+      font-weight: 700;
     }}
     .video-cta-kicker {{
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
