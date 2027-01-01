@@ -6,7 +6,7 @@
   const { runExactPerTileNeuralStage, parseBundle, patchSmwBytes } = window.SMWNeuralCore;
   const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // --- 1. Render our 100% original SMW-Style 65C816 Splash + Pixel-Bot Giovanni preview ---
+  // --- 1. Crisp pixel-art showcase of our 100% original clean-room 65C816 sprites (0 antialiased fillText!) ---
   const spCanvas = document.getElementById("splash-canvas");
   const sctx = spCanvas.getContext("2d");
   let pulseTick = 0;
@@ -17,56 +17,146 @@
     "...1333223331...", "...1311111131...", "..112213312211..", ".12222132122221.",
     ".13122133122131.", "..112221122211..", "...1111..1111...", "..12221..12221..",
   ];
-  const STAR_ART = [
-    "...11...", "..1331..", "11333311", "13322331",
-    ".133331.", ".131131.", "131..131", "11....11",
+  const MECH_ART = [
+    "......................1111111...", ".........11111111111.12444321...",
+    "........124444443321112565321...", ".......1243333333221122565321...",
+    "......12332222222221122222221...", ".....123211111111122112344321...",
+    ".....1231555775551221123332211..", ".....1231577777551221122222341..",
+    ".....1232111111111222111122331..", "....11222234444332222222122321..",
+    "...124443222222222234443222221..", "..1243332112344321123333222221..",
+    ".11232222123166132122222223421..", "176111111123677632122266223321..",
+    "165524443223677632122266222221..", "176523332223166132122222222221..",
+    "16552222222233332212234432221...", "1761111111222222221223332221....",
+    ".11222222112222221122222221.....", "....111111.123321..1111111......",
+    ".........1122662211.............", "........124432234421............",
+    ".......12433211233421...........", ".......123221..122321...........",
+    "......123261....162321..........", "......123261....162321..........",
+    ".....1243221....1223421.........", ".....1233221....1223321.........",
+    "....12432221....12223421........", "...123322221....122223321.......",
+    "..1222222221....1222222221......", "..1111111111....1111111111......",
   ];
+  const ORB_ART = [
+    "..1111..", ".156651.", "15677651", "16777761",
+    "16777761", "15677651", ".156651.", "..1111..",
+  ];
+  const PX_FONT = {
+    A:["01110","10001","11111","10001","10001"], B:["11110","10001","11110","10001","11110"],
+    C:["01111","10000","10000","10000","01111"], D:["11110","10001","10001","10001","11110"],
+    E:["11111","10000","11110","10000","11111"], F:["11111","10000","11110","10000","10000"],
+    G:["01111","10000","10111","10001","01110"], H:["10001","10001","11111","10001","10001"],
+    I:["111","010","010","010","111"],           L:["10000","10000","10000","10000","11111"],
+    M:["10001","11011","10101","10001","10001"], N:["10001","11001","10101","10011","10001"],
+    O:["01110","10001","10001","10001","01110"], P:["11110","10001","11110","10000","10000"],
+    R:["11110","10001","11110","10010","10001"], S:["01111","10000","01110","00001","11110"],
+    T:["11111","00100","00100","00100","00100"], U:["10001","10001","10001","10001","01110"],
+    V:["10001","10001","10001","01010","00100"], W:["10001","10001","10101","11011","10001"],
+    X:["10001","01010","00100","01010","10001"], "0":["01110","10011","10101","11001","01110"],
+    "1":["010","110","010","010","111"],         "2":["01110","10001","00110","01000","11111"],
+    "3":["11110","00001","01110","00001","11110"], "4":["10010","10010","11111","00010","00010"],
+    "5":["11111","10000","11110","00001","11110"], "6":["01110","10000","11110","10001","01110"],
+    "8":["01110","10001","01110","10001","01110"], "!":["1","1","1","0","1"],
+    "-":["000","000","111","000","000"],         ".":["0","0","0","0","1"],
+    " ":["000","000","000","000","000"],
+  };
 
-  function drawSprite(ctx, x0, y0, art, pal) {
+  function drawSprite(ctx, x0, y0, art, pal, scale = 1) {
     for (let r = 0; r < art.length; r++) {
       for (let c = 0; c < art[r].length; c++) {
         const col = pal[art[r][c]];
-        if (col) { ctx.fillStyle = col; ctx.fillRect(x0 + c, y0 + r, 1, 1); }
+        if (col) { ctx.fillStyle = col; ctx.fillRect(x0 + c * scale, y0 + r * scale, scale, scale); }
       }
     }
   }
 
-  function drawOutlined(ctx, text, x, y, fill, outline = "#182040") {
-    ctx.fillStyle = outline;
-    ctx.fillText(text, x + 1, y + 1);
-    ctx.fillText(text, x + 1, y);
-    ctx.fillStyle = fill;
-    ctx.fillText(text, x, y);
+  function drawPxText(ctx, text, cx, y, scale, fill, shadow = "#0f172a") {
+    const up = text.toUpperCase();
+    let totalW = 0;
+    for (const ch of up) totalW += ((PX_FONT[ch] || PX_FONT[" "])[0].length + 1) * scale;
+    let x = Math.round(cx - (totalW - scale) / 2);
+    for (const ch of up) {
+      const g = PX_FONT[ch] || PX_FONT[" "];
+      for (let r = 0; r < g.length; r++) {
+        for (let c = 0; c < g[r].length; c++) {
+          if (g[r][c] === "1") {
+            ctx.fillStyle = shadow;
+            ctx.fillRect(x + c * scale + scale, y + r * scale + scale, scale, scale);
+            ctx.fillStyle = fill;
+            ctx.fillRect(x + c * scale, y + r * scale, scale, scale);
+          }
+        }
+      }
+      x += (g[0].length + 1) * scale;
+    }
   }
 
   function drawSplashPreview() {
-    sctx.fillStyle = "#58a8f8";
+    // 1. Crisp 16-bit Dinosaur Land Sky + layered clouds + rolling hills
+    sctx.fillStyle = "#52a8f8";
     sctx.fillRect(0, 0, 256, 224);
-
-    for (const [ry, hi, mid, dark] of [[16, "#e0ffb0", "#28b038", "#104018"], [88, "#fffcf0", "#f8d020", "#182040"], [152, "#e0ffb0", "#28b038", "#104018"]]) {
-      sctx.fillStyle = dark; sctx.fillRect(16, ry, 224, 6);
-      sctx.fillStyle = hi;   sctx.fillRect(16, ry + 1, 224, 1);
-      sctx.fillStyle = mid;  sctx.fillRect(16, ry + 2, 224, 3);
+    sctx.fillStyle = "#7cc0fc";
+    sctx.fillRect(0, 118, 256, 62);
+    // Soft pixel clouds
+    for (const [cx, cy, cw] of [[28, 56, 36], [116, 48, 44], [204, 62, 34]]) {
+      sctx.fillStyle = "#e8f6ff";
+      sctx.fillRect(cx, cy, cw, 10);
+      sctx.fillRect(cx + 6, cy - 4, cw - 12, 6);
+      sctx.fillStyle = "#b8e0ff";
+      sctx.fillRect(cx + 2, cy + 8, cw - 4, 2);
+    }
+    // Rounded 16-bit SMW hills
+    for (const [hx, hw, hh, fill, hi] of [
+      [-10, 96, 56, "#1f8a4c", "#34b868"],
+      [82, 110, 70, "#176e3c", "#269e58"],
+      [184, 96, 52, "#1f8a4c", "#34b868"],
+    ]) {
+      sctx.fillStyle = fill;
+      sctx.fillRect(hx, 180 - hh, hw, hh);
+      sctx.fillRect(hx + 8, 180 - hh - 6, hw - 16, 6);
+      sctx.fillStyle = hi;
+      sctx.fillRect(hx + 10, 180 - hh - 4, hw - 20, 4);
+    }
+    // Crisp SMW grass & checkered dirt floor (y=180..224)
+    sctx.fillStyle = "#0e3b1e"; sctx.fillRect(0, 179, 256, 2);
+    sctx.fillStyle = "#4ade80"; sctx.fillRect(0, 181, 256, 4);
+    sctx.fillStyle = "#16a34a"; sctx.fillRect(0, 185, 256, 5);
+    sctx.fillStyle = "#0e3b1e"; sctx.fillRect(0, 190, 256, 2);
+    sctx.fillStyle = "#c28e50"; sctx.fillRect(0, 192, 256, 32);
+    sctx.fillStyle = "#9c6c38";
+    for (let gx = 0; gx < 256; gx += 16) {
+      sctx.fillRect(gx + 2, 196, 10, 8);
+      sctx.fillRect(gx + 8, 208, 10, 8);
     }
 
-    const starPal = { "1": "#182040", "2": "#e83820", "3": "#ffe830" };
-    const gioPal = { "1": "#141c34", "2": "#e83028", "3": "#fff8e0" };
-    drawSprite(sctx, 96, 32, STAR_ART, starPal);
-    drawSprite(sctx, 120, 32, GIO_ART, gioPal);
-    drawSprite(sctx, 152, 32, STAR_ART, starPal);
+    // 2. Top 16-bit Pixel Title Ribbon (100% crisp integer bitmap font!)
+    sctx.fillStyle = "#0f1c2e"; sctx.fillRect(10, 8, 236, 36);
+    sctx.fillStyle = "#facc15"; sctx.fillRect(12, 10, 232, 2); sctx.fillRect(12, 40, 232, 2);
+    sctx.fillStyle = "#1d4ed8"; sctx.fillRect(12, 12, 232, 28);
+    drawPxText(sctx, "NEURAL ENDLESS SMW", 128, 16, 2, "#fffce0", "#0f172a");
+    drawPxText(sctx, "658B AI - 32X32 BATTLE MECH", 128, 31, 1, "#fde047", "#0f172a");
 
-    sctx.textAlign = "center";
-    sctx.font = "bold 11px ui-monospace, Menlo, monospace";
-    drawOutlined(sctx, "SUPER MARIO WORLD", 128, 66, "#fffcf0");
-    drawOutlined(sctx, "NEURAL ENDLESS", 128, 82, "#ffe830");
+    // 3. Original Clean-Room Sprites on Stage: Pixel-Bot Giovanni (left) vs 32x32 Armored Battle Mech (right)
+    const gioPal = { "1": "#0f172a", "2": "#ef4444", "3": "#fff8e0" };
+    const mechPal = {
+      "1": "#101820", "2": "#304058", "3": "#587090", "4": "#a8c0d8",
+      "5": "#f82018", "6": "#f8b818", "7": "#fff8f0",
+    };
+    const bob = reducedMotion ? 0 : (Math.floor(pulseTick / 12) % 2);
+    drawSprite(sctx, 32, 147 - bob * 2, GIO_ART, gioPal, 2);
+    drawSprite(sctx, 152, 115 - bob, MECH_ART, mechPal, 2);
 
-    sctx.font = "bold 10px ui-monospace, Menlo, monospace";
-    drawOutlined(sctx, "65816 AI LIVE!", 128, 112, "#e0ffb0", "#104018");
-    drawOutlined(sctx, "4 WORLDS AND BOSSES", 128, 128, "#fffcf0");
-    drawOutlined(sctx, "GIOVANNI INSIDE!", 128, 144, "#e0ffb0", "#104018");
+    // Animated Rail-Cannon Plasma Shot between Mech & Giovanni
+    const shotX = reducedMotion ? 116 : (144 - ((pulseTick * 2) % 80));
+    drawSprite(sctx, shotX, 142, ORB_ART, mechPal, 1);
 
-    const pulseCol = (reducedMotion || Math.floor(pulseTick / 16) % 2 === 0) ? "#fffce0" : "#f8c010";
-    drawOutlined(sctx, "PRESS START!", 128, 184, pulseCol);
+    // 6-Segment Battle Mech Armor Bar (top-right inside arena)
+    for (let i = 0; i < 6; i++) {
+      drawSprite(sctx, 234, 62 + i * 10, ORB_ART, mechPal, 1);
+    }
+
+    // 4. Bottom crisp pixel CTA badge
+    const pulseCol = (reducedMotion || Math.floor(pulseTick / 18) % 2 === 0) ? "#fef08a" : "#ffffff";
+    drawPxText(sctx, "PRESS START!", 128, 202, 2, pulseCol, "#3b230c");
+
     if (!reducedMotion) {
       pulseTick++;
       requestAnimationFrame(drawSplashPreview);
